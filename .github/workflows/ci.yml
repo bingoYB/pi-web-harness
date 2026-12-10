@@ -33,6 +33,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Size budget of the chat's first load, and one copy of React in the React example.
+      - run: pnpm check:bundle
 
   browser:
     name: Browser smoke (web)

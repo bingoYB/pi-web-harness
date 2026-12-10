@@ -35,7 +35,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "node e2e/browser-smoke.mjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:bundle"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
@@ -43,6 +44,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "axe-core": "^4.14.1",
     "fake-indexeddb": "^6.2.4",
     "playwright-core": "^1.58.0",
     "typescript": "~5.9.3",

@@ -41,6 +41,11 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       );
     return registry;
   }
+  /** Tell every client that what it read about providers and models is out of date. */
+  function changed<T>(_done: unknown, result?: T): T {
+    publish({ kind: "providers.changed" });
+    return (result === undefined ? _done : result) as T;
+  }
   const info: HostInfo = {
     protocol: [PROTOCOL_VERSION],
     capabilities: [
@@ -107,22 +112,25 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
         case "provider.list":
           return providers().listProviders();
         case "provider.put":
-          return providers().putProvider(c.provider);
+          return changed(await providers().putProvider(c.provider));
         case "provider.delete":
-          await providers().deleteProvider(c.providerId);
-          return null;
+          return changed(await providers().deleteProvider(c.providerId), null);
         case "provider.test":
-          return providers().testProvider(
-            c.providerId,
-            c.modelId,
-            lifetime.signal,
+          // A test that passes may have learned which models the endpoint has.
+          return changed(
+            await providers().testProvider(
+              c.providerId,
+              c.modelId,
+              lifetime.signal,
+            ),
           );
         case "credential.set":
-          await providers().setCredential(c.providerId, c.apiKey);
-          return null;
+          return changed(
+            await providers().setCredential(c.providerId, c.apiKey),
+            null,
+          );
         case "credential.clear":
-          await providers().clearCredential(c.providerId);
-          return null;
+          return changed(await providers().clearCredential(c.providerId), null);
         // A host with one fixed model has nothing to choose from, which is not an error.
         case "model.list":
           return (
@@ -135,8 +143,7 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
         case "model.default":
           return registry?.getDefaultModel() ?? null;
         case "model.setDefault":
-          await providers().setDefaultModel(c.model);
-          return null;
+          return changed(await providers().setDefaultModel(c.model), null);
         case "storage.usage":
           return storageUsage();
         case "storage.persist":

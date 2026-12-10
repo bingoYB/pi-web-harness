@@ -12,7 +12,7 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.3, experimental.** The runtime, both adapters and the examples
+> **Status: v0.4, experimental.** The runtime, both adapters and the examples
 > work and are covered by tests. Packages are not published to npm yet and the
 > API will change. See [what works today](#what-works-today).
 
@@ -36,7 +36,7 @@ Pi Web Harness takes the other route:
 
 ```mermaid
 flowchart LR
-  UI["Your UI<br/>(@pi-web/ui-react or your own)"] --> Client["@pi-web/client"]
+  UI["Your UI<br/>(the chat app, or your own)"] --> Client["@pi-web/client"]
   Client -->|transport| Host["@pi-web/runtime-host"]
   Host --> Agent["pi-agent-core"]
   Host --> Store[("IndexedDB")]
@@ -72,12 +72,12 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Tasks: single-purpose model calls with typed input and checked output  | Yes                                                                                                                                         |
 | Direct model access: providers the user adds, with keys sealed at rest | Yes, for OpenAI-compatible and Anthropic-compatible endpoints. Checked against a local fixture, not yet against hosted APIs with real keys. |
 | Connection test that says why an endpoint cannot be used               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                |
-| React hooks, conversation panel and provider settings                  | Yes, with Chinese labels only                                                                                                               |
+| Chat app to embed: sessions, Markdown, tool calls, settings            | Yes, as a React component, a function call or a custom element, in English and Simplified Chinese                                           |
+| Style isolation, strict CSP, keyboard use, accessibility check         | Yes, each with a browser test                                                                                                               |
 | Structured messages (thinking, tool arguments, images, usage)          | Yes for thinking, tool calls with arguments, tool results and usage. Images not yet.                                                        |
 | Incremental events, with resynchronization after a missed one          | Yes                                                                                                                                         |
 | Model history kept when a run fails or is cancelled                    | Yes, up to the last finished message                                                                                                        |
 | Tool approval prompts, content-script tools, MCP                       | Not yet                                                                                                                                     |
-| Embeddable chat window for any web app                                 | Not yet. `SessionPanel` is a minimal React panel.                                                                                           |
 | Generative UI through A2UI, opt-in                                     | Not yet                                                                                                                                     |
 | npm packages                                                           | Not yet                                                                                                                                     |
 
@@ -92,11 +92,14 @@ pnpm install
 pnpm dev:web
 ```
 
-Open the URL that Vite prints, edit the document and send a message. Until you
-add a provider the example uses an offline demo model, so no key is needed: it
-calls the `read_document` tool and quotes what it read. To use a real model, add
-a provider in the settings under the document, test it and pick its model above
-the transcript. The page must be a secure context, which `localhost` is.
+Open the URL that Vite prints, edit the document, open the assistant with the
+button in the corner and send a message. Until you add a provider the example
+uses an offline demo model, so no key is needed: it calls the `read_document`
+tool and quotes what it read. To use a real model, open the settings in the
+assistant's header, add a provider, test it and pick its model next to the send
+button. The page must be a secure context, which `localhost` is. Two more pages
+show the same chat without a framework: `/embed.html` with a function call and
+`/element.html` with a custom element.
 
 For the extension:
 
@@ -106,8 +109,9 @@ pnpm build:extension
 
 Load `examples/extension/dist` as an unpacked extension in Chrome or Edge 116 or
 newer. Open an ordinary web page, click the extension icon to grant access to
-that tab, and send a message from the side panel. Providers are added on the
-extension's options page, which asks for access to the host you enter.
+that tab, and send a message from the side panel. Providers are added in the
+panel's settings or on the extension's options page. Either asks for access to
+the host you enter.
 
 Each example has its own notes: [examples/web](./examples/web) and
 [examples/extension](./examples/extension).
@@ -166,22 +170,63 @@ The host only accepts connections from the extension's own pages. Content
 scripts are refused. Code in the worker itself uses the `client` that
 `startExtensionHost` returns.
 
-### With React
+### The chat app
+
+One component is the whole window: sessions, transcript, composer and settings.
+It renders into a shadow root, so its styles and your page's stay apart.
 
 ```tsx
-import { ProviderSettings, SessionPanel, useSession } from "@pi-web/ui-react";
-import "@pi-web/ui-react/styles.css";
+import { Chat } from "@pi-web/ui-react";
 
-// A complete conversation surface, with a model picker when there is a choice:
-<SessionPanel client={client} />;
-
-// Where the user adds a provider, stores its key and tests the connection:
-<ProviderSettings client={client} />;
-
-// Or build your own on the hooks:
-const { session, deleted, error } = useSession(client, sessionId);
-const { models, defaultModel } = useModels(client);
+// Fills the element it is in, or floats over the page behind a button.
+<Chat client={client} layout="floating" locale="en" theme="auto" />;
 ```
+
+An application that is not written in React mounts the same chat with one
+call, or as an element. `@pi-web/chat` carries its own React.
+
+```ts
+import { mountChat } from "@pi-web/chat";
+
+const chat = mountChat(document.querySelector("#assistant"), { client });
+chat.send("Summarize this page");
+```
+
+```html
+<pi-web-chat layout="floating"></pi-web-chat>
+<script type="module">
+  import "@pi-web/chat/element";
+  document.querySelector("pi-web-chat").client = client;
+</script>
+```
+
+Make it yours without forking it:
+
+```tsx
+<Chat
+  client={client}
+  // Hide what your users must not change.
+  features={{ sessions: true, settings: false, modelPicker: false }}
+  // Any label, by key. Pass all of them to add a language.
+  messages={{ "composer.placeholder": "Ask about this document" }}
+  // Your own card for one of your tools.
+  renderers={{ tools: { read_document: DocumentCard } }}
+  // Images in replies load from these origins only.
+  media={{ allowedOrigins: ["https://cdn.example.com"] }}
+/>;
+```
+
+```css
+/* Colour, type and radius cross the shadow boundary through custom properties. */
+.assistant {
+  --pi-color-accent: #7a3fb1;
+  --pi-radius: 14px;
+}
+```
+
+Or build your own UI on the hooks: `useSessions`, `useChat`, `useSession`,
+`useProviders` and `useModels`. The full list of options, custom properties and
+parts is in [packages/ui-react](./packages/ui-react).
 
 ### Tools
 
@@ -307,8 +352,9 @@ const { client } = await createWebHarness({
 ```
 
 Everything else is client code, so it works the same from a page and from an
-extension's options page. `<ProviderSettings client={client} />` is a ready
-form for it. Or call the client yourself:
+extension page. The chat app has a settings page for it, and
+`<ProviderSettings client={client} />` is the same form on its own. Or call the
+client yourself:
 
 ```ts
 await client.providers.put({
@@ -351,10 +397,10 @@ them apart from a wrong key:
   provider:
 
 ```tsx
-// options page
+// side panel or options page
 import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
 
-<ProviderSettings client={client} requestAccess={requestEndpointPermission} />;
+<Chat client={client} requestAccess={requestEndpointPermission} />;
 ```
 
 ```ts
@@ -415,7 +461,8 @@ const entries = await client.memory.search("user", "short", ["style"]);
 | [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model |
 | [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                            |
 | [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host and page client                                                 |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | Hooks, `SessionPanel` and `ProviderSettings`                                            |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                  |
+| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside         |
 
 ## Repository layout
 
@@ -423,6 +470,7 @@ const entries = await client.memory.search("user", "short", ["style"]);
 packages/    The SDK. One directory per published package.
 examples/    Runnable reference apps: web and extension.
 e2e/         Browser smoke tests that drive the built examples.
+scripts/     Checks on the built output: size budget and a single React.
 test/        Fixtures shared by the unit tests.
 docs/        Architecture, roadmap and endpoint compatibility.
 ```
@@ -430,7 +478,7 @@ docs/        Architecture, roadmap and endpoint compatibility.
 ## Development
 
 ```sh
-pnpm check                    # lint, typecheck, unit tests, build
+pnpm check                    # lint, typecheck, unit tests, build, bundle check
 pnpm test:browser             # smoke test in a real browser, after pnpm build
 pnpm test:browser --web-only  # skip the extension case
 pnpm format                   # apply formatting and safe lint fixes

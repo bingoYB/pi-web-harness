@@ -1,0 +1,93 @@
+import type { HarnessClient } from "@pi-web/client";
+import type { HostInfo, ModelRef } from "@pi-web/protocol";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { messageOf, useSession } from "./use-session.js";
+
+/**
+ * One conversation: the session, whether a run is going, and how to send to
+ * it and stop it. With no session id the first message creates a session and
+ * reports its id through `onSession`.
+ */
+export function useChat(
+  client: HarnessClient,
+  sessionId: string | null,
+  onSession?: (sessionId: string) => void,
+) {
+  const { session, deleted, error: loadError } = useSession(client, sessionId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const run = session?.run;
+  const running = run?.status === "running";
+  // An error belongs to the session it happened in.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `sessionId` is the trigger
+  useEffect(() => setError(""), [sessionId]);
+
+  /** Start a run. Resolves to whether the host accepted it. */
+  const send = useCallback(
+    async (input: string, model?: ModelRef) => {
+      const text = input.trim();
+      if (!text || busy.current) return false;
+      busy.current = true;
+      setPending(true);
+      setError("");
+      try {
+        let id = sessionId;
+        if (!id) {
+          id = (await client.sessions.create()).id;
+          onSession?.(id);
+        }
+        await client.runs.start({ sessionId: id, input: text, model });
+        return true;
+      } catch (reason) {
+        setError(messageOf(reason));
+        return false;
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
+    },
+    [client, sessionId, onSession],
+  );
+
+  const cancel = useCallback(() => {
+    if (run?.status !== "running") return;
+    client.runs.cancel(run.id).catch((reason) => setError(messageOf(reason)));
+  }, [client, run?.id, run?.status]);
+
+  return {
+    session,
+    /** True once the session was removed, here or anywhere else. */
+    deleted,
+    run,
+    status: run?.status ?? ("idle" as const),
+    running,
+    /** A message is on its way to the host. */
+    pending,
+    /** False while the session is loading, sending or running. */
+    canSend: !pending && !running && (!sessionId || !!session),
+    error: error || loadError,
+    send,
+    cancel,
+  };
+}
+
+/** What the host supports. Null until it answered. */
+export function useHostInfo(client: HarnessClient) {
+  const [info, setInfo] = useState<HostInfo | null>(null);
+  useEffect(() => {
+    let active = true;
+    setInfo(null);
+    client
+      .hello()
+      .then((answer) => {
+        if (active) setInfo(answer);
+      })
+      // A host that cannot say is treated as one without optional features.
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [client]);
+  return info;
+}

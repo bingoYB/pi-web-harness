@@ -1,12 +1,12 @@
 import type { HarnessClient } from "@pi-web/client";
 import type {
-  ProbeFailure,
   ProbeResult,
   ProviderInfo,
   ProviderKind,
   ProviderProfile,
 } from "@pi-web/protocol";
 import { type FormEvent, useEffect, useState } from "react";
+import { useText } from "./i18n.js";
 import {
   invalidateModels,
   modelKey,
@@ -16,26 +16,11 @@ import {
 } from "./use-models.js";
 import { messageOf } from "./use-session.js";
 
-type EndpointKind = Exclude<ProviderKind, "builtin">;
+export type EndpointKind = Exclude<ProviderKind, "builtin">;
 
-const kindLabels: Record<ProviderKind, string> = {
-  "openai-compatible": "OpenAI 兼容",
-  "anthropic-compatible": "Anthropic 兼容",
-  builtin: "内置",
-};
 const addressHints: Record<EndpointKind, string> = {
   "openai-compatible": "https://api.openai.com/v1",
   "anthropic-compatible": "https://api.anthropic.com",
-};
-const failureLabels: Record<ProbeFailure, string> = {
-  permission_required: "扩展没有访问该地址的权限，请在保存时允许访问。",
-  blocked_by_cors: "服务可以连通，但不允许当前页面的来源访问（CORS）。",
-  blocked_by_csp: "当前页面的内容安全策略（CSP）禁止连接该地址。",
-  unreachable: "无法连接，请检查地址、端口和网络。",
-  unauthorized: "API Key 无效，或没有访问权限。",
-  model_not_found: "服务端没有这个模型。",
-  rate_limited: "请求过于频繁，或额度不足。",
-  bad_response: "对方返回的不是预期的接口，请检查接口地址。",
 };
 
 interface Draft {
@@ -101,6 +86,7 @@ export function ProviderSettings({
   kinds = ["openai-compatible", "anthropic-compatible"],
   requestAccess,
 }: ProviderSettingsProps) {
+  const t = useText();
   const { providers, status, error: loadError } = useProviders(client);
   const { models, defaultModel } = useModels(client);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -148,9 +134,7 @@ export function ProviderSettings({
       requestAccess && !builtin && current.baseUrl.trim()
         ? await requestAccess(current.baseUrl.trim())
         : true;
-    setNotice(
-      granted ? "" : "未获得访问该地址的权限，连接测试和对话将无法进行。",
-    );
+    setNotice(granted ? "" : t("providers.denied"));
     const id =
       current.id ||
       slug(
@@ -201,26 +185,24 @@ export function ProviderSettings({
 
   if (status === "unavailable")
     return (
-      <section className="pi-settings" aria-label="模型设置">
-        <p>此应用使用固定的模型，不需要配置。</p>
+      <section className="pi-settings" aria-label={t("providers.label")}>
+        <p>{t("providers.fixed")}</p>
       </section>
     );
 
   return (
-    <section className="pi-settings" aria-label="模型设置">
+    <section className="pi-settings" aria-label={t("providers.label")}>
       <header className="pi-toolbar">
-        <strong>模型服务</strong>
+        <strong>{t("providers.title")}</strong>
         <button
           type="button"
           data-testid="provider-add"
           onClick={() => edit(blank(kinds[0]))}
         >
-          添加
+          {t("providers.add")}
         </button>
       </header>
-      {providers.length === 0 && !draft && (
-        <p>还没有配置模型服务。添加后，对话请求会直接从本机发往该服务。</p>
-      )}
+      {providers.length === 0 && !draft && <p>{t("providers.empty")}</p>}
       <ul className="pi-providers">
         {providers.map((provider) => (
           <li key={provider.id}>
@@ -234,8 +216,12 @@ export function ProviderSettings({
               {provider.name}
             </button>
             <small>
-              {kindLabels[provider.kind]} ·{" "}
-              {provider.credential.configured ? "已保存 Key" : "未设置 Key"}
+              {t(`providers.kind.${provider.kind}`)} ·{" "}
+              {t(
+                provider.credential.configured
+                  ? "providers.keySaved"
+                  : "providers.keyMissing",
+              )}
             </small>
           </li>
         ))}
@@ -247,7 +233,7 @@ export function ProviderSettings({
           onSubmit={(event) => submit(event, false)}
         >
           <label>
-            名称
+            {t("providers.name")}
             <input
               data-testid="provider-name"
               required
@@ -259,7 +245,7 @@ export function ProviderSettings({
           {!builtin && (
             <>
               <label>
-                接口类型
+                {t("providers.kind")}
                 <select
                   data-testid="provider-kind"
                   value={draft.kind}
@@ -269,13 +255,13 @@ export function ProviderSettings({
                 >
                   {kinds.map((kind) => (
                     <option key={kind} value={kind}>
-                      {kindLabels[kind]}
+                      {t(`providers.kind.${kind}`)}
                     </option>
                   ))}
                 </select>
               </label>
               <label>
-                接口地址
+                {t("providers.url")}
                 <input
                   data-testid="provider-url"
                   required
@@ -288,27 +274,27 @@ export function ProviderSettings({
             </>
           )}
           <label>
-            API Key
+            {t("providers.key")}
             <input
               data-testid="provider-key"
               type="password"
               autoComplete="off"
-              placeholder={
+              placeholder={t(
                 saved?.credential.configured
-                  ? "已保存。留空则保持不变"
-                  : "本地服务可留空"
-              }
+                  ? "providers.keyKeep"
+                  : "providers.keyOptional",
+              )}
               value={draft.apiKey}
               onChange={(e) => change({ apiKey: e.target.value })}
             />
           </label>
           {!builtin && (
             <label>
-              模型
+              {t("providers.models")}
               <textarea
                 data-testid="provider-models"
                 rows={3}
-                placeholder="每行一个模型 ID。可留空，连接测试通过后会自动获取。"
+                placeholder={t("providers.modelsHint")}
                 value={draft.models}
                 onChange={(e) => change({ models: e.target.value })}
               />
@@ -316,20 +302,22 @@ export function ProviderSettings({
           )}
           {offered.length > 0 && (
             <p data-testid="provider-offered">
-              可用模型：{offered.map((model) => model.id).join("、")}
+              {t("providers.offered", {
+                models: offered.map((model) => model.id).join(", "),
+              })}
             </p>
           )}
           <label>
-            测试方式
+            {t("providers.testMode")}
             <select
               data-testid="probe-model"
               value={testModel}
               onChange={(e) => setTestModel(e.target.value)}
             >
-              <option value="">仅检查连接和 Key</option>
+              <option value="">{t("providers.testBasic")}</option>
               {offered.map((model) => (
                 <option key={model.id} value={model.id}>
-                  用 {model.id} 发一条最小请求
+                  {t("providers.testModel", { model: model.id })}
                 </option>
               ))}
             </select>
@@ -348,7 +336,7 @@ export function ProviderSettings({
                   })
                 }
               >
-                删除
+                {t("providers.delete")}
               </button>
             )}
             {saved?.credential.configured && (
@@ -361,11 +349,11 @@ export function ProviderSettings({
                   void act(() => client.providers.clearCredential(saved.id))
                 }
               >
-                清除 Key
+                {t("providers.clearKey")}
               </button>
             )}
             <button type="submit" data-testid="provider-save" disabled={busy}>
-              保存
+              {t("providers.save")}
             </button>
             <button
               type="button"
@@ -377,7 +365,7 @@ export function ProviderSettings({
                   submit(event, true);
               }}
             >
-              保存并测试
+              {t("providers.saveAndTest")}
             </button>
           </div>
           {probe && (
@@ -388,8 +376,8 @@ export function ProviderSettings({
               data-reason={probe.ok ? "" : probe.reason}
             >
               {probe.ok
-                ? `连接正常，耗时 ${probe.latencyMs} 毫秒。`
-                : failureLabels[probe.reason]}
+                ? t("providers.ok", { ms: probe.latencyMs })
+                : t(`probe.${probe.reason}`)}
               {!probe.ok && <small>{probe.detail}</small>}
             </p>
           )}
@@ -398,7 +386,7 @@ export function ProviderSettings({
       )}
       {models.length > 0 && (
         <label className="pi-default-model">
-          默认模型
+          {t("providers.default")}
           <select
             data-testid="default-model"
             value={defaultModel ? modelKey(defaultModel) : ""}
@@ -408,7 +396,7 @@ export function ProviderSettings({
               )
             }
           >
-            <option value="">未设置</option>
+            <option value="">{t("providers.noDefault")}</option>
             {models.map((model) => {
               const key = modelKey({
                 providerId: model.providerId,

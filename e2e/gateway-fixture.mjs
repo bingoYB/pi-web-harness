@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { completeRun } from "./chat.mjs";
 
 /** Exercise the production pi-ai OpenAI stream parser against a local SSE fixture. */
 export async function checkGateway(page, baseUrl) {
@@ -58,15 +59,18 @@ export async function checkGateway(page, baseUrl) {
   });
   await page.goto(`${baseUrl}/?model=${model}`);
   await page.getByTestId("document").fill("fixture-document");
-  await page.getByRole("combobox").selectOption("");
-  await page.getByTestId("send").click();
-  await page
-    .locator('[data-testid="run-status"][data-status="completed"]')
-    .waitFor();
+  // The fixture's answer does not quote the document. Its tool result does.
+  await completeRun(page, "", {
+    answer: "Gateway parsed the fixture.",
+    toolResult: false,
+  });
   assert.match(
-    await page.locator('[data-role="assistant"]').last().textContent(),
-    /Gateway parsed the fixture/,
+    await page.locator('[data-part="tool-result"]').last().textContent(),
+    /fixture-document/,
   );
+  // A host with one fixed model offers neither a model choice nor provider settings.
+  assert.equal(await page.getByTestId("model").count(), 0);
+  assert.equal(await page.getByTestId("settings-open").count(), 0);
   assert.equal(requests, 2);
   assert.ok(tokenRequests > 0);
 }

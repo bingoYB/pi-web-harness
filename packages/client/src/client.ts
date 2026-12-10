@@ -2,6 +2,7 @@ import {
   type ClientTransport,
   type Command,
   HarnessError,
+  type HarnessEvent,
   type HostInfo,
   isHostInfo,
   isMemoryEntry,
@@ -126,6 +127,14 @@ export function createClient(transport: ClientTransport) {
     }
   }
   return {
+    /**
+     * Every event the host sends, as it arrives: changes to any session,
+     * progress of tasks, and notices such as `providers.changed`. To follow
+     * one session, `sessions.subscribe` is easier: it keeps the state for you.
+     */
+    subscribe(listener: (event: HarnessEvent) => void) {
+      return transport.subscribe(listener);
+    },
     /** The protocol versions and optional features of the host. */
     async hello(): Promise<HostInfo> {
       const info = await send({ type: "hello" });

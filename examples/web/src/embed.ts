@@ -1,0 +1,33 @@
+import { mountChat } from "@pi-web/chat";
+import { startHarness } from "./harness";
+
+// A page without a framework. `mountChat` brings what the chat draws with.
+const field = document.querySelector<HTMLTextAreaElement>("#document");
+const target = document.querySelector("#assistant");
+if (!field || !target) throw new Error("Missing page elements");
+
+const { client } = await startHarness(() => field.value);
+const chat = mountChat(target, {
+  client,
+  layout: "inline",
+  locale: "zh-CN",
+  renderers: {
+    tools: {
+      // The page's own card for one of its tools, built with plain DOM calls.
+      read_document(element, { call, result }) {
+        const card = document.createElement("p");
+        card.dataset.testid = "document-card";
+        card.style.margin = "8px 10px";
+        // Tool output is page content and model output. It is written as text, never parsed.
+        card.textContent = result
+          ? `已读取当前文档，共 ${result.text.length} 个字符。`
+          : call.status === "failed"
+            ? "读取文档失败。"
+            : "正在读取当前文档…";
+        element.append(card);
+      },
+    },
+  },
+});
+// The handle drives the chat from the page, for example from a button of the application.
+Object.assign(window, { chat });

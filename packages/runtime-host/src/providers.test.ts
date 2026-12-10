@@ -187,6 +187,49 @@ describe("providers through the protocol", () => {
     expect(JSON.stringify(await store.list())).not.toContain(key);
   });
 
+  it("tells every client when providers, keys or the default model change", async () => {
+    const { client, host } = setup();
+    const notices: string[] = [];
+    // The raw stream is what a settings page in another tab listens to.
+    const off = client.subscribe((event) => {
+      if (!("sessionId" in event) && !("taskId" in event))
+        notices.push(event.kind);
+    });
+    const changes = async (work: () => Promise<unknown>) => {
+      notices.length = 0;
+      await work();
+      return notices.length;
+    };
+    expect(await changes(() => client.providers.put(profile))).toBe(1);
+    expect(
+      await changes(() => client.providers.setCredential("lab", key)),
+    ).toBe(1);
+    // A test may learn the endpoint's models, which changes what a picker offers.
+    expect(await changes(() => client.providers.test("lab"))).toBe(1);
+    expect(await changes(() => client.models.setDefault(small))).toBe(1);
+    expect(await changes(() => client.providers.clearCredential("lab"))).toBe(
+      1,
+    );
+    expect(await changes(() => client.providers.delete("lab"))).toBe(1);
+    expect(notices).toEqual(["providers.changed"]);
+    // Reading changes nothing.
+    expect(
+      await changes(async () => {
+        await client.providers.list();
+        await client.models.list();
+        await client.models.getDefault();
+        await host.request({ v: 2, type: "hello" });
+      }),
+    ).toBe(0);
+    // A change that was refused is not announced.
+    expect(
+      await changes(() =>
+        client.providers.setCredential("missing", key).catch(() => undefined),
+      ),
+    ).toBe(0);
+    off();
+  });
+
   it("rejects a run on an unknown model before recording anything", async () => {
     const { client } = setup(false);
     const session = await client.sessions.create();

@@ -10,7 +10,7 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.3，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> **状态：v0.4，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
 > 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -29,7 +29,7 @@ Pi Web Harness 走另一条路：
 
 ```mermaid
 flowchart LR
-  UI["你的 UI<br/>(@pi-web/ui-react 或自行实现)"] --> Client["@pi-web/client"]
+  UI["你的 UI<br/>(对话应用，或自行实现)"] --> Client["@pi-web/client"]
   Client -->|transport| Host["@pi-web/runtime-host"]
   Host --> Agent["pi-agent-core"]
   Host --> Store[("IndexedDB")]
@@ -53,25 +53,25 @@ flowchart LR
 
 ## 当前可用的能力
 
-| 领域                                          | 现状                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 支持流式输出和工具调用的 Agent 循环           | 可用                                                                                              |
-| 网页适配器，含多标签页协调                    | 可用                                                                                              |
-| MV3 扩展适配器，含自动重连的客户端            | 可用                                                                                              |
-| 会话持久化到 IndexedDB                        | 可用，按最近使用排序，可重命名和删除                                                              |
-| 幂等的 `run.start`、取消、中断运行恢复        | 可用                                                                                              |
-| 显式长期记忆（`put`、`search`、`delete`）     | 可用                                                                                              |
-| 任务：输入有类型、输出经过校验的单项模型调用  | 可用                                                                                              |
-| 模型直连：用户自行添加 Provider，密钥加密存储 | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。 |
-| 能说明端点为什么不能用的连接测试              | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                       |
-| React Hook、会话面板与 Provider 设置          | 可用，界面文案目前只有中文                                                                        |
-| 结构化消息（思考过程、工具参数、图片、用量）  | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                      |
-| 增量事件，漏掉事件后自动重新同步              | 可用                                                                                              |
-| 运行失败或取消后保留模型历史                  | 可用，保留到最后一条完成的消息                                                                    |
-| 工具审批、内容脚本工具、MCP                   | 尚未支持                                                                                          |
-| 可嵌入任意网页应用的完整对话窗口              | 尚未支持，`SessionPanel` 只是一个简易 React 面板                                                  |
-| 基于 A2UI 的生成式 UI（可选开启）             | 尚未支持                                                                                          |
-| npm 包                                        | 尚未发布                                                                                          |
+| 领域                                             | 现状                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| 支持流式输出和工具调用的 Agent 循环              | 可用                                                                                              |
+| 网页适配器，含多标签页协调                       | 可用                                                                                              |
+| MV3 扩展适配器，含自动重连的客户端               | 可用                                                                                              |
+| 会话持久化到 IndexedDB                           | 可用，按最近使用排序，可重命名和删除                                                              |
+| 幂等的 `run.start`、取消、中断运行恢复           | 可用                                                                                              |
+| 显式长期记忆（`put`、`search`、`delete`）        | 可用                                                                                              |
+| 任务：输入有类型、输出经过校验的单项模型调用     | 可用                                                                                              |
+| 模型直连：用户自行添加 Provider，密钥加密存储    | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。 |
+| 能说明端点为什么不能用的连接测试                 | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                       |
+| 可嵌入的对话应用：会话、Markdown、工具调用、设置 | 可用，形式为 React 组件、函数调用或自定义元素，有英文和简体中文                                   |
+| 样式隔离、严格 CSP、键盘操作、无障碍检查         | 可用，每一项都有浏览器测试                                                                        |
+| 结构化消息（思考过程、工具参数、图片、用量）     | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                      |
+| 增量事件，漏掉事件后自动重新同步                 | 可用                                                                                              |
+| 运行失败或取消后保留模型历史                     | 可用，保留到最后一条完成的消息                                                                    |
+| 工具审批、内容脚本工具、MCP                      | 尚未支持                                                                                          |
+| 基于 A2UI 的生成式 UI（可选开启）                | 尚未支持                                                                                          |
+| npm 包                                           | 尚未发布                                                                                          |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
 
@@ -84,9 +84,11 @@ pnpm install
 pnpm dev:web
 ```
 
-打开 Vite 输出的地址，编辑文档并发送消息。在你添加 Provider 之前，示例使用离线演示模型，不需要密钥：
-它会调用 `read_document` 工具并引用读到的内容。要使用真实模型，在文档下方的设置中添加一个 Provider，
-测试它，然后在消息记录上方选择它的模型。页面必须处于安全上下文，`localhost` 满足这一条件。
+打开 Vite 输出的地址，编辑文档，点击角落的按钮打开助手并发送消息。在你添加 Provider 之前，
+示例使用离线演示模型，不需要密钥：它会调用 `read_document` 工具并引用读到的内容。
+要使用真实模型，打开助手标题栏中的设置，添加一个 Provider，测试它，然后在发送按钮旁选择它的模型。
+页面必须处于安全上下文，`localhost` 满足这一条件。另有两个页面展示不使用框架时的同一个对话应用：
+`/embed.html` 使用函数调用，`/element.html` 使用自定义元素。
 
 扩展示例：
 
@@ -96,7 +98,7 @@ pnpm build:extension
 
 在 Chrome 或 Edge 116 及以上版本中，以“加载已解压的扩展程序”方式加载 `examples/extension/dist`。
 打开一个普通网页，点击扩展图标授权访问该标签页，然后在侧边栏发送消息。
-Provider 在扩展的选项页中添加，选项页会请求访问你所填写的主机。
+Provider 可以在侧边栏的设置中添加，也可以在扩展的选项页中添加，两者都会请求访问你所填写的主机。
 
 两个示例各有说明：[examples/web](./examples/web) 和 [examples/extension](./examples/extension)。
 
@@ -151,22 +153,61 @@ const client = connectExtensionClient();
 
 Host 只接受来自扩展自身页面的连接，内容脚本会被拒绝。Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
 
-### 配合 React
+### 对话应用
+
+一个组件就是整个窗口：会话、消息记录、输入框和设置。
+它渲染在 shadow root 中，所以它的样式和你页面的样式互不影响。
 
 ```tsx
-import { ProviderSettings, SessionPanel, useSession } from "@pi-web/ui-react";
-import "@pi-web/ui-react/styles.css";
+import { Chat } from "@pi-web/ui-react";
 
-// 完整的会话界面，有模型可选时带模型选择器：
-<SessionPanel client={client} />;
-
-// 用户添加 Provider、保存密钥、测试连接的地方：
-<ProviderSettings client={client} />;
-
-// 或基于 Hook 自行实现：
-const { session, deleted, error } = useSession(client, sessionId);
-const { models, defaultModel } = useModels(client);
+// 填满所在的元素，或者以按钮的形式浮在页面上。
+<Chat client={client} layout="floating" locale="zh-CN" theme="auto" />;
 ```
+
+不使用 React 的应用用一次调用挂载同一个对话应用，或者把它当作一个元素来用。`@pi-web/chat` 自带 React。
+
+```ts
+import { mountChat } from "@pi-web/chat";
+
+const chat = mountChat(document.querySelector("#assistant"), { client });
+chat.send("总结这个页面");
+```
+
+```html
+<pi-web-chat layout="floating"></pi-web-chat>
+<script type="module">
+  import "@pi-web/chat/element";
+  document.querySelector("pi-web-chat").client = client;
+</script>
+```
+
+无需 fork 就能把它变成你自己的：
+
+```tsx
+<Chat
+  client={client}
+  // 把用户不该改的东西藏起来。
+  features={{ sessions: true, settings: false, modelPicker: false }}
+  // 按 key 替换任意文案。全部传入就等于添加了一种语言。
+  messages={{ "composer.placeholder": "针对这篇文档提问" }}
+  // 为你自己的某个工具绘制专属卡片。
+  renderers={{ tools: { read_document: DocumentCard } }}
+  // 回复中的图片只从这些来源加载。
+  media={{ allowedOrigins: ["https://cdn.example.com"] }}
+/>;
+```
+
+```css
+/* 颜色、字体和圆角通过自定义属性穿过 shadow 边界。 */
+.assistant {
+  --pi-color-accent: #7a3fb1;
+  --pi-radius: 14px;
+}
+```
+
+也可以基于 Hook 自行实现 UI：`useSessions`、`useChat`、`useSession`、`useProviders` 和 `useModels`。
+完整的选项、自定义属性和部件列表见 [packages/ui-react](./packages/ui-react)。
 
 ### 工具
 
@@ -285,8 +326,8 @@ const { client } = await createWebHarness({
 });
 ```
 
-其余都是客户端代码，所以在页面中和在扩展的选项页中写法相同。
-`<ProviderSettings client={client} />` 是现成的表单。也可以自己调用客户端：
+其余都是客户端代码，所以在页面中和在扩展页面中写法相同。
+对话应用自带一个设置页，`<ProviderSettings client={client} />` 则是可以单独使用的同一个表单。也可以自己调用客户端：
 
 ```ts
 await client.providers.put({
@@ -325,10 +366,10 @@ await client.runs.start({
   在 manifest 中声明 `optional_host_permissions`，并在用户保存 Provider 时发起请求：
 
 ```tsx
-// 选项页
+// 侧边栏或选项页
 import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
 
-<ProviderSettings client={client} requestAccess={requestEndpointPermission} />;
+<Chat client={client} requestAccess={requestEndpointPermission} />;
 ```
 
 ```ts
@@ -375,16 +416,17 @@ const entries = await client.memory.search("user", "简短", ["style"]);
 
 ## 包
 
-| 包                                                                | 职责                                                       |
-| ----------------------------------------------------------------- | ---------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                     |
-| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                   |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务             |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库             |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型 |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                               |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host 与页面客户端                       |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | Hook、`SessionPanel` 和 `ProviderSettings`                 |
+| 包                                                                | 职责                                                                 |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                               |
+| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                             |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                       |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                       |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型           |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                                         |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host 与页面客户端                                 |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook             |
+| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React |
 
 ## 仓库结构
 
@@ -392,6 +434,7 @@ const entries = await client.memory.search("user", "简短", ["style"]);
 packages/    SDK 本体，每个发布包一个目录。
 examples/    可运行的参考应用：网页和扩展。
 e2e/         驱动已构建示例的浏览器冒烟测试。
+scripts/     对构建产物的检查：体积预算和只有一份 React。
 test/        单元测试共用的夹具。
 docs/        架构、路线图与端点兼容性。
 ```
@@ -399,7 +442,7 @@ docs/        架构、路线图与端点兼容性。
 ## 开发
 
 ```sh
-pnpm check                    # lint、类型检查、单元测试、构建
+pnpm check                    # lint、类型检查、单元测试、构建、构建产物检查
 pnpm test:browser             # 在真实浏览器中运行冒烟测试，需先执行 pnpm build
 pnpm test:browser --web-only  # 跳过扩展用例
 pnpm format                   # 应用格式化和安全的 lint 修复

@@ -23,6 +23,7 @@ export {
   type ClientTransport,
   type Command,
   type HarnessEvent,
+  type HostEvent,
   type HostInfo,
   type MemoryEntry,
   type Message,

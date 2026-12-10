@@ -1,30 +1,36 @@
 # Web example
 
-A document assistant that runs entirely in the page. Edit the text on the left,
-ask about it on the right, and the agent reads the document through a tool.
+A document assistant that runs entirely in the page. The page has content of
+its own, a document you edit, and the assistant floats over it. The agent reads
+the document through a tool.
 
 ```sh
 pnpm dev:web
 ```
 
-Open the URL that Vite prints.
+Open the URL that Vite prints, and open the assistant with the button in the
+corner.
 
-| File                   | Shows                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| `src/main.tsx`         | Creating the harness with a provider registry, registering a tool, rendering the UI |
-| `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend        |
+| Page            | File                   | Shows                                                                                        |
+| --------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
+| `/`             | `src/main.tsx`         | A React application that renders `Chat` as a floating window, on its own React               |
+| `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own |
+| `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                             |
+| all three       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                         |
+| `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                 |
 
 ## Models
 
 Until you add a provider the example uses the offline demo model, so it needs no
 key.
 
-**Your own provider.** Under the document, add a provider: a name, the base URL
-of an OpenAI-compatible or Anthropic-compatible endpoint, and a key. Save and
-test it. The test says why when it fails, for example that the endpoint does not
-allow this origin. Then pick the model above the transcript, or set it as the
-default. Requests go from the page straight to that endpoint. The key is stored
-encrypted in this origin's IndexedDB.
+**Your own provider.** Open the settings with the gear in the assistant's
+header and add a provider: a name, the base URL of an OpenAI-compatible or
+Anthropic-compatible endpoint, and a key. Save and test it. The test says why
+when it fails, for example that the endpoint does not allow this origin. Then go
+back and pick the model next to the send button, or set it as the default.
+Requests go from the page straight to that endpoint. The key is stored encrypted
+in this origin's IndexedDB.
 
 For a local server, allow the page's origin first. With Ollama that is
 `OLLAMA_ORIGINS=http://localhost:5173 ollama serve`, and the base URL is
@@ -37,11 +43,16 @@ origin to serve:
 - `POST /api/agent/v1/chat/completions`, an OpenAI-compatible streaming endpoint
 
 In gateway mode the conversation and any tool result the model reads are sent to
-that gateway.
+that gateway. The chat shows neither a model picker nor settings, because the
+host has one fixed model.
 
 ## Things to try
 
 - Reload the page. The session and its transcript are still there.
-- Open the same session in two tabs. A run started in one shows up in the other.
+- Open the same session in two tabs. A run started in one shows up in the other,
+  and so does a session you rename or delete.
+- Add a provider in one tab. The model picker in the other tab offers it at once.
+- Open `/embed.html` and compare its tool card with the one on `/`. The page
+  draws it itself.
 
 Part of [Pi Web Harness](../../README.md).

@@ -1,0 +1,489 @@
+import type { HarnessClient } from "@pi-web/client";
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { Composer } from "./composer.js";
+import {
+  browserLocale,
+  createTranslator,
+  type Locale,
+  type Messages,
+  TextContext,
+} from "./i18n.js";
+import {
+  BackIcon,
+  ChatIcon,
+  CloseIcon,
+  GearIcon,
+  MenuIcon,
+  PlusIcon,
+} from "./icons.js";
+import type { EndpointKind } from "./provider-settings.js";
+import type { PartRenderers } from "./renderers.js";
+import { SessionList } from "./session-list.js";
+import { chatRoot } from "./shadow.js";
+import { Transcript } from "./transcript.js";
+import { useChat, useHostInfo } from "./use-chat.js";
+import { modelKey, parseModelKey, useModels } from "./use-models.js";
+import { useSessions } from "./use-sessions.js";
+
+// The forms load when the user opens the settings.
+const SettingsView = lazy(() => import("./settings-view.js"));
+
+export interface ChatFeatures {
+  /** The list of sessions with search, rename and delete. Default true. */
+  sessions?: boolean;
+  /** The page where the user adds model providers. Shown only on a host that has them. Default true. */
+  settings?: boolean;
+  /** The model choice next to the send button. Default true. */
+  modelPicker?: boolean;
+}
+
+export interface ChatOptions {
+  client: HarnessClient;
+  /**
+   * `"inline"` fills the element it is in, which needs a height. `"floating"`
+   * is a button in the corner of the page that opens a window. Default
+   * `"inline"`.
+   */
+  layout?: "inline" | "floating";
+  /** The language of the labels. `"auto"` follows the browser. Default `"auto"`. */
+  locale?: Locale | "auto";
+  /** Replacements for single labels, by message key. */
+  messages?: Partial<Messages>;
+  /** `"auto"` follows the system setting. Default `"auto"`. */
+  theme?: "light" | "dark" | "auto";
+  features?: ChatFeatures;
+  /** Your own drawing of a kind of part, or of one tool's calls. */
+  renderers?: PartRenderers;
+  /** Images in replies load only from these origins, for example `https://cdn.example.com`. */
+  media?: { allowedOrigins?: readonly string[] };
+  /** Floating layout: whether the window starts open. Default false. */
+  defaultOpen?: boolean;
+  /** Floating layout: called when the window opens or closes. */
+  onOpenChange?: (open: boolean) => void;
+  /** The endpoint kinds the settings offer. Default: both compatible kinds. */
+  providerKinds?: EndpointKind[];
+  /**
+   * Called with the base URL when the user saves a provider. An extension
+   * passes `requestEndpointPermission` here.
+   */
+  requestAccess?: (baseUrl: string) => Promise<boolean>;
+}
+
+/** What an application can tell a mounted chat to do. */
+export interface ChatHandle {
+  /** Floating layout: show the window. */
+  open(): void;
+  /** Floating layout: hide the window. */
+  close(): void;
+  /** Send a message as the user, in the session on screen. Resolves to whether the host accepted it. */
+  send(text: string): Promise<boolean>;
+  /** Show an empty conversation. The session is created with its first message. */
+  newSession(): void;
+  /** Show one of the user's sessions. */
+  select(sessionId: string): void;
+}
+
+const NO_FEATURES: ChatFeatures = {};
+
+/**
+ * The chat itself, without the shadow root around it. `Chat` and `mountChat`
+ * provide that root. Use this directly only inside a shadow root that adopted
+ * the styles with `adoptChatStyles`.
+ */
+export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
+  {
+    client,
+    layout = "inline",
+    locale = "auto",
+    messages,
+    theme = "auto",
+    features = NO_FEATURES,
+    renderers,
+    media,
+    defaultOpen = false,
+    onOpenChange,
+    providerKinds,
+    requestAccess,
+  },
+  ref,
+) {
+  const language = locale === "auto" ? browserLocale() : locale;
+  const t = useMemo(
+    () => createTranslator(language, messages),
+    [language, messages],
+  );
+  const floating = layout === "floating";
+  const [open, setOpen] = useState(defaultOpen);
+  // A floating chat does nothing until it is first opened, then keeps its state while hidden.
+  const [used, setUsed] = useState(defaultOpen);
+  const visible = !floating || open;
+  const active = !floating || used;
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<"chat" | "settings">("chat");
+  const [sidebar, setSidebar] = useState(false);
+  const [draft, setDraft] = useState("");
+  // What the user picked for the session on screen. Null follows the session's last model.
+  const [choice, setChoice] = useState<string | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const frame = useRef<HTMLElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const gear = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
+
+  const list = useSessions(client);
+  const info = useHostInfo(client);
+  const { models, defaultModel } = useModels(client);
+  const select = useCallback((id: string | null) => {
+    setSelected(id);
+    setChoice(null);
+    setView("chat");
+    setSidebar(false);
+  }, []);
+  const chat = useChat(client, selected, setSelected);
+  const { session, running } = chat;
+
+  // The newest session opens first, as the place the user most likely left off.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || list.status !== "ready") return;
+    opened.current = true;
+    if (list.sessions[0])
+      setSelected((current) => current ?? list.sessions[0].id);
+  }, [list.status, list.sessions]);
+  // The session on screen was deleted, here or in another tab.
+  useEffect(() => {
+    if (chat.deleted) select(null);
+  }, [chat.deleted, select]);
+
+  const show = useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (next) setUsed(true);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
+  // Opening puts the cursor where the user will type. Closing gives it back to the button.
+  const wasVisible = useRef(visible);
+  useLayoutEffect(() => {
+    if (floating && visible !== wasVisible.current)
+      (visible ? input.current : launcher.current)?.focus();
+    wasVisible.current = visible;
+  }, [floating, visible]);
+
+  // A control that leaves the screen takes the keyboard focus with it. Give
+  // the focus to what replaced it, unless the user is busy elsewhere on the page.
+  const refocus = useCallback((target: HTMLElement | null | undefined) => {
+    const section = frame.current;
+    if (!section || !target) return;
+    const root = section.getRootNode() as Document | ShadowRoot;
+    const page = section.ownerDocument;
+    const lost = page.activeElement === page.body;
+    const ours = "host" in root && page.activeElement === root.host;
+    if (lost || ours) target.focus();
+  }, []);
+  const lastView = useRef(view);
+  useLayoutEffect(() => {
+    if (view !== lastView.current)
+      refocus(view === "settings" ? back.current : gear.current);
+    lastView.current = view;
+  }, [view, refocus]);
+  const lastSidebar = useRef(sidebar);
+  useLayoutEffect(() => {
+    if (sidebar !== lastSidebar.current)
+      refocus(sidebar ? drawer.current?.querySelector("input") : menu.current);
+    lastSidebar.current = sidebar;
+  }, [sidebar, refocus]);
+
+  const keys = models.map((model) =>
+    modelKey({ providerId: model.providerId, modelId: model.id }),
+  );
+  const remembered = session?.model ? modelKey(session.model) : "";
+  // A model that no longer exists falls back to the default, instead of failing the next run.
+  const known = [choice, remembered].find(
+    (key) => key !== null && key !== undefined && keys.includes(key),
+  );
+  const model = choice === "" ? "" : (known ?? "");
+
+  const { send: start } = chat;
+  const send = useCallback(
+    async (text: string) => {
+      const accepted = await start(text, parseModelKey(model));
+      return accepted;
+    },
+    [start, model],
+  );
+  useImperativeHandle(
+    ref,
+    () => ({
+      open: () => show(true),
+      close: () => show(false),
+      send: (text) => {
+        if (floating) show(true);
+        setView("chat");
+        return send(text);
+      },
+      newSession: () => select(null),
+      select,
+    }),
+    [floating, select, send, show],
+  );
+
+  const settings =
+    features.settings !== false &&
+    (info?.capabilities.includes("providers") ?? false);
+  const title = session?.title || t("chat.title");
+  return (
+    <TextContext.Provider value={t}>
+      <div
+        className="pi-root"
+        data-theme={theme}
+        data-layout={layout}
+        lang={language}
+      >
+        {floating && (
+          <button
+            ref={launcher}
+            type="button"
+            className="pi-launcher"
+            part="launcher"
+            data-testid="chat-launcher"
+            aria-expanded={open}
+            aria-label={t(open ? "chat.close" : "chat.open")}
+            title={t(open ? "chat.close" : "chat.open")}
+            onClick={() => show(!open)}
+          >
+            {open ? <CloseIcon /> : <ChatIcon />}
+          </button>
+        )}
+        {active && (
+          <section
+            ref={frame}
+            className="pi-window"
+            part="window"
+            data-testid="chat-window"
+            role={floating ? "dialog" : undefined}
+            aria-label={t("chat.label")}
+            hidden={!visible}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || event.defaultPrevented) return;
+              if (sidebar) setSidebar(false);
+              else if (view === "settings") setView("chat");
+              else if (floating) show(false);
+            }}
+          >
+            <header className="pi-header" part="header">
+              {view === "settings" ? (
+                <button
+                  ref={back}
+                  type="button"
+                  className="pi-icon"
+                  data-testid="settings-back"
+                  aria-label={t("settings.back")}
+                  title={t("settings.back")}
+                  onClick={() => setView("chat")}
+                >
+                  <BackIcon />
+                </button>
+              ) : (
+                features.sessions !== false && (
+                  <button
+                    ref={menu}
+                    type="button"
+                    className="pi-icon pi-menu"
+                    data-testid="sessions-toggle"
+                    aria-label={t("sessions.toggle")}
+                    title={t("sessions.toggle")}
+                    aria-expanded={sidebar}
+                    onClick={() => setSidebar(!sidebar)}
+                  >
+                    <MenuIcon />
+                  </button>
+                )
+              )}
+              <h2 className="pi-title" data-testid="chat-title">
+                {view === "settings" ? t("settings.open") : title}
+              </h2>
+              {view === "chat" && (
+                <span
+                  className="pi-status"
+                  role="status"
+                  data-testid="run-status"
+                  data-status={chat.status}
+                >
+                  {t(`status.${chat.status}`)}
+                </span>
+              )}
+              {view === "chat" && (
+                <button
+                  type="button"
+                  className="pi-icon"
+                  data-testid="chat-new"
+                  aria-label={t("sessions.new")}
+                  title={t("sessions.new")}
+                  onClick={() => {
+                    select(null);
+                    input.current?.focus();
+                  }}
+                >
+                  <PlusIcon />
+                </button>
+              )}
+              {settings && view === "chat" && (
+                <button
+                  ref={gear}
+                  type="button"
+                  className="pi-icon"
+                  data-testid="settings-open"
+                  aria-label={t("settings.open")}
+                  title={t("settings.open")}
+                  onClick={() => {
+                    setSidebar(false);
+                    setView("settings");
+                  }}
+                >
+                  <GearIcon />
+                </button>
+              )}
+              {floating && (
+                <button
+                  type="button"
+                  className="pi-icon"
+                  data-testid="chat-close"
+                  aria-label={t("chat.close")}
+                  title={t("chat.close")}
+                  onClick={() => show(false)}
+                >
+                  <CloseIcon />
+                </button>
+              )}
+            </header>
+            <div className="pi-body">
+              {features.sessions !== false && view === "chat" && (
+                <>
+                  <nav
+                    ref={drawer}
+                    className="pi-sidebar"
+                    part="sidebar"
+                    data-open={sidebar}
+                    aria-label={t("sessions.title")}
+                  >
+                    <SessionList
+                      client={client}
+                      list={list}
+                      selected={selected}
+                      onSelect={select}
+                      onNew={() => {
+                        select(null);
+                        input.current?.focus();
+                      }}
+                      onDeleted={(id) => {
+                        if (id === selected) select(null);
+                      }}
+                    />
+                  </nav>
+                  {sidebar && (
+                    <button
+                      type="button"
+                      className="pi-scrim"
+                      tabIndex={-1}
+                      aria-label={t("sessions.toggle")}
+                      onClick={() => setSidebar(false)}
+                    />
+                  )}
+                </>
+              )}
+              {view === "settings" ? (
+                <Suspense fallback={null}>
+                  <SettingsView
+                    client={client}
+                    kinds={providerKinds}
+                    requestAccess={requestAccess}
+                  />
+                </Suspense>
+              ) : (
+                <div className="pi-main">
+                  <Transcript
+                    session={session}
+                    error={chat.error}
+                    renderers={renderers}
+                    allowedOrigins={media?.allowedOrigins}
+                  />
+                  <Composer
+                    value={draft}
+                    onChange={setDraft}
+                    onSend={() => {
+                      const text = draft;
+                      setDraft("");
+                      void send(text).then((accepted) => {
+                        // What could not be sent goes back into the field.
+                        if (!accepted) setDraft((now) => now || text);
+                      });
+                    }}
+                    onCancel={chat.cancel}
+                    disabled={!chat.canSend}
+                    running={running}
+                    models={features.modelPicker === false ? [] : models}
+                    defaultModel={defaultModel}
+                    model={model}
+                    onModel={setChoice}
+                    inputRef={input}
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </TextContext.Provider>
+  );
+});
+
+export interface ChatProps extends ChatOptions {
+  /** A class for the element that holds the chat, to size and place it. */
+  className?: string;
+  /**
+   * The nonce of the page's Content Security Policy. Needed only in a browser
+   * without constructable stylesheets, where the styles go into a `style`
+   * element.
+   */
+  nonce?: string;
+}
+
+/**
+ * A complete chat: sessions, transcript, composer and settings. It renders
+ * into a shadow root, so the page's styles do not change it and its styles do
+ * not change the page. Colours, type and corner radius are set through the
+ * `--pi-*` custom properties, and `::part()` reaches the window, header,
+ * sidebar, transcript, composer and launcher.
+ */
+export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat(
+  { className, nonce, ...options },
+  ref,
+) {
+  const host = useRef<HTMLDivElement>(null);
+  const [root, setRoot] = useState<ShadowRoot | null>(null);
+  useLayoutEffect(() => {
+    if (host.current) setRoot(chatRoot(host.current, nonce));
+  }, [nonce]);
+  return (
+    <div ref={host} className={className} data-pi-web-chat="">
+      {root && createPortal(<ChatView ref={ref} {...options} />, root)}
+    </div>
+  );
+});

@@ -4,7 +4,7 @@ import {
   type ClientTransport,
   HarnessError,
   type HarnessEvent,
-  isSessionEvent,
+  isHarnessEvent,
   PROTOCOL_VERSION,
 } from "@pi-web/protocol";
 import { createRuntimeHost } from "@pi-web/runtime-host";
@@ -44,8 +44,8 @@ export async function createWebHarness(options: WebHarnessOptions) {
     for (const listener of listeners) listener(event);
   }
   const off = host.subscribe((event) => {
-    // Other tabs follow sessions. A task's progress concerns the tab that started it.
-    if ("sessionId" in event) channel.postMessage({ type: "event", event });
+    // Other tabs follow sessions and settings. A task's progress concerns the tab that started it.
+    if (!("taskId" in event)) channel.postMessage({ type: "event", event });
     emit(event);
   });
   channel.onmessage = async ({ data }: MessageEvent<unknown>) => {
@@ -53,7 +53,8 @@ export async function createWebHarness(options: WebHarnessOptions) {
     if (
       data.type === "event" &&
       "event" in data &&
-      isSessionEvent(data.event)
+      isHarnessEvent(data.event) &&
+      !("taskId" in data.event)
     ) {
       emit(data.event);
       return;

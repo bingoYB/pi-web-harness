@@ -110,7 +110,8 @@ interface on the far side.
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                      | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model |
 | `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`     | In-page host plus cross-tab event relay and cancel routing                                                      |
 | `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`     | Service worker host, port wire format, reconnecting page client, host permission helpers                        |
-| `ui-react`             | `client`, `protocol`, React (peer)                      | `useSession`, `useProviders`, `useModels`, `SessionPanel` and `ProviderSettings`                                |
+| `ui-react`             | `client`, `protocol`, React and React DOM (peers)       | Hooks over the client, the `Chat` component and its parts, the message catalog                                  |
+| `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM      | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                   |
 
 ```mermaid
 flowchart BT
@@ -124,6 +125,7 @@ flowchart BT
   ext["adapter-webextension"] --> client
   ext --> runtime
   ui["ui-react"] --> client
+  chat --> ui
   model["model-pi-ai"] --> protocol
   model --> persistence
 ```
@@ -142,14 +144,16 @@ The dependency rules are deliberate and should stay true:
   was made. The registry in `model-pi-ai` matches the host's interfaces by
   shape, without importing them.
 - Adapters assemble. They contain no agent logic.
+- `chat` is the one package that bundles React. `ui-react` leaves React to the
+  application, so a React application never gets a second copy.
 
 Each package exposes its API from `src/index.ts`, which only re-exports. Inside
 the workspace, `exports` points at the TypeScript source so nothing needs
 building during development. `publishConfig.exports` points at `dist` for
 publishing.
 
-Two more packages are planned for the UI layer, `chat` and `a2ui`. Section 12
-describes them.
+One more package is planned for the UI layer, `a2ui`. Section 12.3 describes
+it.
 
 ## 4. Topologies
 
@@ -371,6 +375,16 @@ loading a snapshot after every reconnect.
 A task that asked for it reports `task.delta` and `task.tool` events, keyed by
 `taskId`. They have no sequence and are not stored. See
 [section 11](#11-tasks).
+
+One event belongs to no session and no task: `providers.changed`. The host
+sends it after a command changed a provider, a key or the default model, and
+after a connection test, which may have learned which models an endpoint has.
+It carries no detail, so no setting travels in an event: a client that shows
+providers or models reads them again.
+
+`client.subscribe(listener)` hands every event to a listener as it arrives.
+That is how a list of sessions follows sessions it has not opened, and how a
+settings page learns of a change made elsewhere.
 
 **Validation.** Both directions are checked at the boundary. The host rejects
 anything that is not a well-formed `Command` (`INVALID_COMMAND`). The client
@@ -759,14 +773,15 @@ answers with the **default model**, which the user sets through
 no default, the registry uses the binding passed as `fallback` if there is one,
 and fails with `MODEL_REQUIRED` otherwise. A session records the model of its
 last run as `session.model`, so a client can keep a conversation on the model it
-started with, and `SessionPanel` does. The host does not do it on its own: a run
+started with, and the chat app does. The host does not do it on its own: a run
 that names no model always gets the default.
 
 **Across contexts.** Each host has its own registry over the shared store. A
 registry reads the profile from the store whenever it resolves, so a provider
-that another tab added or changed is seen without a restart. There is no event
-for such a change yet. `ui-react` loads its lists again when a page regains
-focus.
+that another tab added or changed is seen without a restart. The host that made
+the change announces it with `providers.changed`. The web adapter passes the
+event to the other tabs, and the extension worker sends it to every page, so a
+model picker that is open elsewhere offers the new model at once.
 
 ### 8.2 Credentials
 
@@ -983,44 +998,15 @@ is a run.
 
 ## 12. UI
 
-### 12.1 What exists today
+### 12.1 Layers
 
-`ui-react` is a thin layer over the client:
+The UI is built in three layers, and an application can stop at any of them:
 
-- `useSession(client, id)` follows one session and returns its latest state,
-  and whether it has been deleted. Messages that did not change keep their
-  identity from one state to the next, so a list keyed by message id re-renders
-  only the message that is being written.
-- `useProviders(client)` and `useModels(client)` load what the user configured,
-  and load it again when a component reports a change or the page regains
-  focus.
-- `SessionPanel` is a complete surface: session picker, model picker,
-  transcript, composer, status and a stop button. The model picker appears when
-  the host has models to choose from. The transcript shows every part of a
-  message: text, thinking behind a disclosure, each tool call with its arguments
-  and state, each tool result, and the tokens a model request used. Sessions are
-  listed by title and can be renamed and deleted.
-- `ProviderSettings` is where the user adds a provider, stores its key, tests
-  the connection and picks the default model. Its `requestAccess` prop is the
-  hook for an extension's permission request.
-
-The components work identically on both targets because they only know the
-client. Their labels are currently fixed in Chinese.
-
-They are a demonstration, not a product surface. They render every part as
-plain text, with no Markdown and no code highlighting, they need React in the
-application that hosts them, and their styles are ordinary global CSS. The hooks are what the chat app of section 12.2 will be built on.
-
-### 12.2 Target: a conversation window you embed
-
-_Planned. Nothing in this section is built yet. The milestone is
-[v0.4 in the roadmap](./roadmap.md#v04-embeddable-chat-app)._
-
-The UI this project is heading for is a complete conversation window, at the
-level of [Pi Web](https://github.com/agegr/pi-web), the browser UI for the pi
-coding agent. The difference is in how it is delivered. Pi Web is an application
-with its own server. The chat app here is a part that another application
-mounts. It has no page, no route and no server of its own.
+| Layer       | Package    | What it is                                                                                   | For                                        |
+| ----------- | ---------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Hooks       | `ui-react` | State with no markup: one session, the list of sessions, a conversation, providers, models   | Applications that draw their own UI        |
+| Components  | `ui-react` | `Chat` and its parts: transcript, composer, session list, settings                           | React applications                         |
+| Embed shell | `chat`     | `mountChat(element, options)` and the `<pi-web-chat>` custom element. Carries its own React. | Any application, whatever it is written in |
 
 ```mermaid
 flowchart TB
@@ -1031,16 +1017,67 @@ flowchart TB
   Shell --> Components["ui-react components: Chat and its parts"]
   Components --> Hooks["ui-react hooks"]
   Hooks --> Client["@pi-web/client"]
-  Components -.->|"part renderers"| A2UI["a2ui, optional"]
+  Components -.->|"part renderers"| A2UI["a2ui, optional, planned"]
 ```
 
-It is built in three layers, and an application can stop at any of them:
+The hooks hold state and render nothing:
 
-| Layer       | Package               | What it is                                                                                 | For                                        |
-| ----------- | --------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| Hooks       | `ui-react`            | State with no markup: sessions, a run, providers, models, approvals                        | Applications that draw their own UI        |
-| Components  | `ui-react`            | `Chat` and its parts: transcript, composer, session list, settings, model picker           | React applications                         |
-| Embed shell | `chat`, a new package | `mountChat(element, options)` and a `<pi-web-chat>` custom element. Carries its own React. | Any application, whatever it is written in |
+- `useSession(client, id)` follows one session and returns its latest state,
+  and whether it has been deleted. Messages that did not change keep their
+  identity from one state to the next, so a list keyed by message id re-renders
+  only the message that is being written.
+- `useSessions(client)` is the list of sessions, newest first and a page at a
+  time. It listens to every event of the host, so a title that changes, a run
+  that starts and a session that another tab deletes show without a reload. An
+  event for a session the list does not know makes it load again.
+- `useChat(client, sessionId)` is one conversation: the session, whether a run
+  is going, `send` and `cancel`. With no session id the first message creates
+  the session.
+- `useProviders(client)` and `useModels(client)` load what the user configured,
+  and load it again when the host sends `providers.changed`.
+- `useHostInfo(client)` is the host's answer to `hello`.
+
+The components are `Chat`, its parts `Transcript`, `Composer` and `SessionList`,
+and `ProviderSettings`. They work identically on both targets because they only
+know the client. `SessionPanel`, the panel of v0.1, is still exported and is
+deprecated: it is removed in v1.0.
+
+### 12.2 The chat app
+
+`Chat` is a complete conversation window, at the level of
+[Pi Web](https://github.com/agegr/pi-web), the browser UI for the pi coding
+agent. The difference is in how it is delivered. Pi Web is an application with
+its own server. The chat app here is a part that another application mounts. It
+has no page, no route and no server of its own.
+
+```tsx
+// A React application uses the component and shares its own React.
+import { Chat } from "@pi-web/ui-react";
+
+<Chat client={client} layout="floating" locale="zh-CN" />;
+```
+
+```ts
+// Any other application. No framework is required.
+import { mountChat } from "@pi-web/chat";
+
+const chat = mountChat(document.querySelector("#assistant"), {
+  client, // harness.client, or connectExtensionClient() in an extension page
+  layout: "inline",
+  features: { sessions: true, settings: true, modelPicker: true },
+});
+chat.send("Summarize this page");
+chat.unmount();
+```
+
+```html
+<!-- Or as an element. The client is a property, because it is an object. -->
+<pi-web-chat layout="floating" theme="dark"></pi-web-chat>
+<script type="module">
+  import "@pi-web/chat/element";
+  document.querySelector("pi-web-chat").client = client;
+</script>
+```
 
 The design holds to these rules:
 
@@ -1050,44 +1087,104 @@ The design holds to these rules:
   package imports the host or the store. The same chat app therefore runs in a
   web page, an extension side panel, a popup, or an extension page framed into
   a site.
-- **It does not leak.** The chat app renders into a shadow root. Its styles
-  do not reach the application, and the application's styles do not reach it.
-  Theming crosses that boundary on purpose, through CSS custom properties.
-  Menus and dialogs stay inside the same root. The chat app adds no global
-  styles and nothing on `window`.
+- **It does not leak.** The chat app renders into a shadow root: on the element
+  `mountChat` was given, on the custom element, or on an element `Chat`
+  creates. Its styles are one constructed stylesheet that the root adopts, so
+  they reach nothing outside, and the application's rules do not reach inside.
+  What a page's rules could still pass down by inheritance stops at the root of
+  the chat, which resets every property. Sizes are in pixels and `em`, never
+  `rem`, so a page that changes its root font size does not resize the chat.
+  The chat adds no stylesheet to the document and nothing on `window`.
+- **Three things cross on purpose.** CSS custom properties, named parts, and
+  the light or dark scheme. The table below lists them.
 - **It fits the space it is given.** Layout responds to the size of its
   container, not of the viewport, because the container may be a sidebar 320
-  pixels wide. There are two layouts: `inline` fills the element the
-  application provides, and `floating` is a launcher button with a window above
-  the page.
+  pixels wide. From 720 pixels the list of sessions sits beside the
+  transcript, and below that it is a drawer behind a button. There are two
+  layouts: `inline` fills the element the application provides, which needs a
+  height, and `floating` is a launcher button with a window above the page.
 - **The application stays in charge.** The session list, the settings and the
   model picker can each be switched off, so an application that fixes the model
-  hides what its users must not change. A handle lets the application open the
-  window, select a session or send a message. Callbacks report what the user
-  did.
-- **Parts are drawn through a registry.** Every kind of message part has a
-  renderer, and an application can replace one, for example to draw its own
-  card for one of its tools. The registry is also where A2UI plugs in.
-- **It loads in pieces.** Markdown, syntax highlighting, settings and A2UI are
-  separate chunks, loaded on first use.
+  hides what its users must not change. The settings also hide themselves on a
+  host that has no provider registry. A handle lets the application open and
+  close the window, send a message as the user, start a new session or select
+  one.
+- **Parts are drawn through a registry.** `renderers` replaces the drawing of
+  text, of thinking, of every tool call, or of the calls of one tool by name,
+  which is how an application shows its own card for one of its tools. In
+  React a renderer is a component. With `mountChat` it is a function that fills
+  an element. The registry is also where A2UI will plug in.
+- **It loads in pieces.** Reply formatting, code highlighting and the settings
+  are separate chunks, loaded on first use. A script in CI holds the first load
+  of `@pi-web/chat` to a budget, currently 92 kB gzipped, of which about 60 kB
+  is React DOM. A React application that renders `Chat` adds no second React.
+- **It needs no exception from a Content Security Policy.** There is no inline
+  script, no `eval`, no inline style and no style element. The chat runs under
+  `script-src 'self'; style-src 'self'`. A browser without constructable
+  stylesheets is the one case that needs a style element, and `nonce` is the
+  option for it.
+- **It works without a pointer.** Every control is a button, a field or a
+  disclosure, in tab order. Opening the window puts the focus in the message
+  field, Escape closes the innermost thing that is open, and a control that
+  leaves the screen hands the focus to what replaced it. Enter sends,
+  Shift+Enter breaks the line, and Enter that confirms an input method's
+  choice does neither.
+
+What crosses the shadow boundary:
+
+| Kind             | Names                                                                                                                                                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Colours          | `--pi-color-bg`, `-surface`, `-text`, `-muted`, `-border`, `-accent`, `-on-accent`, `-danger`, `-user`, `-code`, `-token-string`, `-token-number`, `-token-keyword`. Each has a twin ending in `-dark` for the dark theme. |
+| Type and shape   | `--pi-font`, `--pi-font-mono`, `--pi-font-size`, `--pi-radius`                                                                                                                                                             |
+| Placement        | `--pi-z-index` for the floating window, `--pi-max-height` for an inline chat in an element without a height                                                                                                                |
+| Parts (`::part`) | `launcher`, `window`, `header`, `sidebar`, `transcript`, `composer`                                                                                                                                                        |
+| Scheme           | `theme` is `light`, `dark` or `auto`, which follows `prefers-color-scheme`                                                                                                                                                 |
+
+Every label comes from a message catalog that ships in English and Simplified
+Chinese. `locale` picks the language, and `auto` follows the browser.
+`messages` replaces single labels by key, and an application that passes all of
+them has added a language. A test fails when a component holds a label of its
+own, when a language misses a key, and when a key is no longer used.
 
 What the window contains:
 
-| Area       | Content                                                                                                                     |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Sessions   | List, create, switch, rename, delete, search, running state                                                                 |
-| Transcript | Streaming Markdown, code blocks, thinking, tool calls with arguments, results and status, errors, usage, compaction markers |
-| Composer   | Multi-line input, send and stop, model picker, image attachments, input while a run is active                               |
-| Approvals  | A prompt in the transcript when a tool asks first                                                                           |
-| Settings   | Providers, keys, connection test, models, language, theme                                                                   |
+| Area       | Today                                                                                                                              | Later                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                        |                                                          |
+| Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage | Compaction markers (v0.7), generative UI (v0.5)          |
+| Composer   | Multi-line input, send and stop, model picker                                                                                      | Image attachments and input while a run is active (v0.7) |
+| Approvals  |                                                                                                                                    | A prompt in the transcript when a tool asks first (v0.6) |
+| Settings   | Providers, keys, connection test, models, default model                                                                            |                                                          |
 
-Each area arrives when the protocol under it does, and the roadmap says when.
 Pi Web's file browser, Git views, terminal and plugin management depend on a
 server and a file system. They have no counterpart here.
 
-The transcript renders model output, which is untrusted. Markdown is sanitized
-and raw HTML in it is not rendered. Remote images are not loaded unless their
-origin is allowed, because an image URL can carry data out of the page.
+**Untrusted content.** What the transcript shows was written by a model, or by
+a web page that a tool read. None of it becomes markup:
+
+- Markdown is parsed into a tree and drawn from elements the renderer chooses.
+  There is no `innerHTML`. Raw HTML in a reply is shown as the text it is.
+- A link is followed only when it is an absolute `http`, `https` or `mailto`
+  address. It opens in a new tab with `noopener noreferrer`. Any other link,
+  including `javascript:`, `data:` and a relative address that would resolve
+  against the application's own pages, leaves its text behind and no link.
+- A remote image loads only from an origin in `media.allowedOrigins`, and
+  without a referrer. Any other is shown as a link, because loading an image
+  address tells its server whatever the address contains. Inline PNG, JPEG, GIF
+  and WebP images are drawn. Inline SVG is not, because it can carry script and
+  remote references.
+- Tool arguments and tool results are shown as preformatted text. They are
+  never parsed as Markdown.
+- Nesting stops at a fixed depth, so a hostile text cannot exhaust the stack.
+
+A renderer the application supplies receives the same untrusted values. It has
+to write them as text too.
+
+**Long transcripts.** The transcript draws the latest 60 messages and adds
+earlier ones on request, keeping the reader's place. The browser skips layout
+for messages that are off screen (`content-visibility`). The view follows new
+output until the reader scrolls away, then offers a button back to the latest
+message.
 
 ### 12.3 Optional: generative UI with A2UI
 
@@ -1175,8 +1272,9 @@ steer it. These rules do not depend on the model behaving:
 The protocol carries a tool call's arguments and its result to clients, where
 the panel shows both as plain text. They are model output and page content, so a
 client must not interpret them as markup or as instructions. The planned UI
-layer adds one more boundary, from model output to rendered UI. Sections 12.2
-and 12.3 cover it.
+layer adds one more boundary, from model output to rendered UI.
+[Section 12.2](#122-the-chat-app) states the rules the chat app applies to it,
+and section 12.3 the ones planned for generative UI.
 
 **Credentials.** A fixed binding gets its credentials from the application, and
 the harness never sees them. With a provider registry the harness stores the
@@ -1221,7 +1319,8 @@ harness has no telemetry.
 | Layer             | Tool                                            | What it covers                                                                                                                                                                                                                                                                                                                                                                            |
 | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
-| Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the panel, session rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets                                                                                                                                    |
+| Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the chat, session search, rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets, and the chat app's own guarantees listed below                                                                             |
+| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, and one copy of React in the React example                                                                                                                                                                                                                                                          |
 
 Node 22 has no `navigator.locks`, so the web adapter test installs a stub with
 the same `ifAvailable` contract. Node 24 runs the real implementation. The CI
@@ -1256,6 +1355,26 @@ entered host only. The grant itself comes from the test copy of the manifest.
 The gateway fixture intercepts requests in the browser and replays OpenAI-style
 SSE, so the gateway route is exercised the same way.
 
+The chat app is tested at two levels. In Node, its parts are rendered to
+markup: what the Markdown renderer does with hostile input, how the transcript
+pairs tool calls with results and windows a long session, and the rules of the
+message catalog. In the browser, the smoke test checks what only a browser can
+show:
+
+- A page without a framework mounts the chat with one call, completes a run
+  that uses a tool, draws its own card for that tool, and drives the chat
+  through the handle. A second page does the same with the custom element.
+- Style isolation in both directions. The computed style of every element of
+  the chat is the same on a page whose stylesheet attacks every element, and
+  page elements that carry the chat's class names look the same with the chat
+  mounted and without.
+- Both ways to embed run under a Content Security Policy with no exception,
+  with no violation reported.
+- The whole flow with the keyboard alone, including where the focus goes.
+- An accessibility check by axe-core of every view, in both themes. The check
+  asserts that it reached inside the shadow root.
+- The transcript follows output until the reader scrolls away.
+
 ## 15. Known limitations
 
 These are properties of the current design, not bugs to be patched one by one.
@@ -1263,7 +1382,6 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 
 | Limitation                                                             | Effect                                                                                                                            |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Provider changes raise no event                                        | Another tab or page sees a new provider when it regains focus, not at once                                                        |
 | Only API keys can be stored through the protocol                       | No OAuth sign-in for providers that offer one                                                                                     |
 | Passphrase mode has no protocol and no UI                              | The application asks for the passphrase itself, and a service worker needs it again after every restart                           |
 | `ProviderSettings` does not offer built-in providers                   | They are enabled through `client.providers.put`                                                                                   |
@@ -1282,6 +1400,10 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | Tools run only in the host context                                     | No DOM tools from a worker host, no content-script tools                                                                          |
 | No approval protocol                                                   | A tool with side effects cannot ask the user first                                                                                |
 | A task is neither recorded nor deduplicated                            | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
-| UI labels are fixed in Chinese                                         | Not usable as is for other languages                                                                                              |
-| The UI is one minimal React panel with global styles                   | No complete conversation window to embed, and nothing for applications without React                                              |
+| The message catalog ships two languages                                | English and Simplified Chinese. An application adds another by passing every message                                              |
+| Session search reads titles, in the browser                            | It loads the rest of the list first, and does not look inside messages                                                            |
+| The transcript is windowed, not virtualized                            | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                      |
+| Markdown is a subset                                                   | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language        |
+| The floating window is positioned against the viewport                 | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                              |
+| The chat cannot be drawn on a server                                   | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                |
 | No generative UI                                                       | The model can answer with text only                                                                                               |

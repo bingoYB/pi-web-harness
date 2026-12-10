@@ -388,7 +388,11 @@ function isTaskEvent(e: unknown): e is TaskEvent {
 }
 
 export function isHarnessEvent(e: unknown): e is HarnessEvent {
-  return isSessionEvent(e) || isTaskEvent(e);
+  return (
+    isSessionEvent(e) ||
+    isTaskEvent(e) ||
+    (record(e) && e.kind === "providers.changed")
+  );
 }
 
 export function isHostInfo(h: unknown): h is HostInfo {

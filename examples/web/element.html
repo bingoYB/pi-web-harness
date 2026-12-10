@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>自定义元素示例 · Pi Web Harness</title>
+    <link rel="stylesheet" href="/src/embed.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>自定义元素示例</h1>
+        <p>
+          页面里写一个 <code>&lt;pi-web-chat&gt;</code>
+          元素，再把客户端交给它，对话应用就出现在右下角。<a href="./">返回 React 示例</a>
+        </p>
+      </header>
+      <section class="pi-document">
+        <label>
+          当前文档
+          <textarea id="document" data-testid="document" rows="6" maxlength="12000">
+元素记录
+自定义元素可以用在任何框架里，也可以不用框架。</textarea
+          >
+        </label>
+      </section>
+    </main>
+    <pi-web-chat layout="floating" locale="zh-CN"></pi-web-chat>
+    <script type="module" src="/src/element.ts"></script>
+  </body>
+</html>

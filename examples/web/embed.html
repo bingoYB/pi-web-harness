@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>嵌入示例 · Pi Web Harness</title>
+    <link rel="stylesheet" href="/src/embed.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>嵌入示例</h1>
+        <p>
+          这个页面不使用任何前端框架：一次 <code>mountChat()</code>
+          调用把对话应用放进下面的元素。<a href="./">返回 React 示例</a>
+        </p>
+      </header>
+      <section class="pi-document">
+        <label>
+          当前文档
+          <textarea id="document" data-testid="document" rows="6" maxlength="12000">
+嵌入记录
+对话应用通过一次调用挂载到页面，样式与页面互不影响。</textarea
+          >
+        </label>
+      </section>
+      <div id="assistant" class="assistant"></div>
+    </main>
+    <script type="module" src="/src/embed.ts"></script>
+  </body>
+</html>

@@ -18,7 +18,7 @@ Then, in Chrome or Edge 116 or newer:
 | File                        | Shows                                                                                                     |
 | --------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `src/background.ts`         | Starting the host in the service worker, with a provider registry and a tool that uses `chrome.scripting` |
-| `src/main.tsx`              | Connecting from the side panel and rendering `SessionPanel`                                               |
+| `src/main.tsx`              | Connecting from the side panel and filling it with `Chat`, with labels of its own                         |
 | `src/options.tsx`           | The options page: `ProviderSettings`, with a permission request for the endpoint                          |
 | `public/manifest.json`      | The permissions: `sidePanel`, `activeTab`, `scripting`, and optional host access for endpoints            |
 | `vite.config.ts`            | Building the two pages                                                                                    |
@@ -29,10 +29,12 @@ Then, in Chrome or Edge 116 or newer:
 Until you add a provider the example uses the offline demo model, so it makes no
 network requests.
 
-To use your own model, open **模型设置** in the side panel, which is the
-extension's options page. Add an OpenAI-compatible endpoint and a key, then save.
-Chrome asks whether the extension may access that host. Allow it, test the
-connection, and pick the model in the side panel.
+To use your own model, open the settings with the gear in the side panel's
+header, or open the extension's options page. Both show the same form. Add an
+OpenAI-compatible endpoint and a key, then save. Chrome asks whether the
+extension may access that host. Allow it, test the connection, and pick the
+model next to the send button. A panel that is already open offers the new
+model at once, because the service worker tells every page about the change.
 
 The model request is made by the service worker. With the host permission it is
 not subject to CORS, so endpoints that refuse web pages work here. The example

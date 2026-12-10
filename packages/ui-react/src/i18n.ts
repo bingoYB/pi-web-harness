@@ -1,0 +1,299 @@
+import { createContext, useContext } from "react";
+
+/**
+ * Every piece of text the components show. `{name}` marks a value that is
+ * filled in. An application can replace any entry through the `messages`
+ * option, and add a language by supplying all of them.
+ */
+export const en = {
+  "chat.label": "Assistant",
+  "chat.title": "Assistant",
+  "chat.open": "Open assistant",
+  "chat.close": "Close assistant",
+  "chat.empty": "Send a message to start.",
+  "chat.jumpToLatest": "Jump to latest",
+  "chat.transcript": "Messages",
+  "chat.earlier": "Show {count} earlier messages",
+
+  "sessions.title": "Chats",
+  "sessions.toggle": "Chats",
+  "sessions.new": "New chat",
+  "sessions.search": "Search chats",
+  "sessions.empty": "No chats yet.",
+  "sessions.noMatch": "No chat matches.",
+  "sessions.untitled": "New chat",
+  "sessions.more": "Load more",
+  "sessions.running": "Running",
+  "sessions.rename": "Rename “{title}”",
+  "sessions.renameField": "Chat title",
+  "sessions.delete": "Delete “{title}”",
+  "sessions.confirmDelete": "Delete this chat? This cannot be undone.",
+
+  "action.save": "Save",
+  "action.cancel": "Cancel",
+  "action.delete": "Delete",
+  "action.copy": "Copy",
+  "action.copied": "Copied",
+
+  "composer.label": "Message",
+  "composer.placeholder": "Ask anything",
+  "composer.send": "Send",
+  "composer.stop": "Stop",
+  "composer.model": "Model",
+  "composer.defaultModel": "Default model",
+  "composer.defaultModelNamed": "Default ({model})",
+
+  "status.idle": "Ready",
+  "status.running": "Generating",
+  "status.completed": "Done",
+  "status.cancelled": "Stopped",
+  "status.interrupted": "Interrupted",
+  "status.failed": "Failed",
+
+  "role.user": "You",
+  "role.assistant": "Assistant",
+  "role.tool": "Tool result",
+
+  "part.thinking": "Thinking",
+  "tool.arguments": "Arguments",
+  "tool.result": "Result",
+  "tool.pending": "Waiting",
+  "tool.running": "Running",
+  "tool.completed": "Done",
+  "tool.failed": "Failed",
+  "tool.unknown": "Outcome unknown",
+
+  "usage.tokens": "{input} in · {output} out",
+  "usage.tokensCached": "{input} in, {cached} cached · {output} out",
+  "usage.run": "This run: {usage} tokens",
+  "usage.message": "{usage} tokens",
+
+  "error.PROVIDER_ERROR": "The model provider reported an error.",
+  "error.STORAGE_QUOTA": "The browser's storage for this site is full.",
+  "error.RUN_FAILED": "The run failed.",
+  "error.interrupted":
+    "This run was interrupted. A tool call marked “outcome unknown” may or may not have taken effect.",
+
+  "media.blocked": "Image from {host} was not loaded",
+  "code.label": "Code",
+
+  "settings.open": "Settings",
+  "settings.back": "Back to chat",
+
+  "providers.label": "Model settings",
+  "providers.title": "Model providers",
+  "providers.add": "Add",
+  "providers.fixed":
+    "This application uses a fixed model. There is nothing to configure.",
+  "providers.empty":
+    "No model provider yet. Once you add one, requests go straight from this device to it.",
+  "providers.name": "Name",
+  "providers.kind": "API type",
+  "providers.kind.openai-compatible": "OpenAI compatible",
+  "providers.kind.anthropic-compatible": "Anthropic compatible",
+  "providers.kind.builtin": "Built in",
+  "providers.url": "Base URL",
+  "providers.key": "API key",
+  "providers.keySaved": "Key saved",
+  "providers.keyMissing": "No key",
+  "providers.keyKeep": "Saved. Leave empty to keep it",
+  "providers.keyOptional": "Optional for a local server",
+  "providers.models": "Models",
+  "providers.modelsHint":
+    "One model ID per line. Leave empty to fetch them after the connection test passes.",
+  "providers.offered": "Available models: {models}",
+  "providers.testMode": "Test",
+  "providers.testBasic": "Connection and key only",
+  "providers.testModel": "Send a minimal request to {model}",
+  "providers.delete": "Delete",
+  "providers.clearKey": "Clear key",
+  "providers.save": "Save",
+  "providers.saveAndTest": "Save and test",
+  "providers.ok": "Connected in {ms} ms.",
+  "providers.denied":
+    "Access to this address was not granted. The connection test and chats will not work.",
+  "providers.default": "Default model",
+  "providers.noDefault": "Not set",
+  "probe.permission_required":
+    "The extension has no access to this address. Allow it when you save.",
+  "probe.blocked_by_cors":
+    "The server answers, but does not allow requests from this page (CORS).",
+  "probe.blocked_by_csp":
+    "This page's Content Security Policy forbids connecting to this address.",
+  "probe.unreachable":
+    "No connection. Check the address, the port and the network.",
+  "probe.unauthorized": "The API key is invalid or has no access.",
+  "probe.model_not_found": "The server does not have this model.",
+  "probe.rate_limited": "Too many requests, or the quota is used up.",
+  "probe.bad_response":
+    "The answer is not the expected API. Check the base URL.",
+} as const;
+
+export type MessageKey = keyof typeof en;
+export type Messages = Record<MessageKey, string>;
+
+export const zhCN: Messages = {
+  "chat.label": "助手",
+  "chat.title": "助手",
+  "chat.open": "打开助手",
+  "chat.close": "关闭助手",
+  "chat.empty": "发送一条消息开始对话。",
+  "chat.jumpToLatest": "回到最新消息",
+  "chat.transcript": "消息记录",
+  "chat.earlier": "显示更早的 {count} 条消息",
+
+  "sessions.title": "对话",
+  "sessions.toggle": "对话列表",
+  "sessions.new": "新对话",
+  "sessions.search": "搜索对话",
+  "sessions.empty": "还没有对话。",
+  "sessions.noMatch": "没有匹配的对话。",
+  "sessions.untitled": "新对话",
+  "sessions.more": "加载更多",
+  "sessions.running": "运行中",
+  "sessions.rename": "重命名“{title}”",
+  "sessions.renameField": "对话标题",
+  "sessions.delete": "删除“{title}”",
+  "sessions.confirmDelete": "删除这个对话？此操作无法撤销。",
+
+  "action.save": "保存",
+  "action.cancel": "取消",
+  "action.delete": "删除",
+  "action.copy": "复制",
+  "action.copied": "已复制",
+
+  "composer.label": "消息",
+  "composer.placeholder": "输入消息",
+  "composer.send": "发送",
+  "composer.stop": "停止",
+  "composer.model": "模型",
+  "composer.defaultModel": "默认模型",
+  "composer.defaultModelNamed": "默认（{model}）",
+
+  "status.idle": "就绪",
+  "status.running": "生成中",
+  "status.completed": "已完成",
+  "status.cancelled": "已停止",
+  "status.interrupted": "已中断",
+  "status.failed": "运行失败",
+
+  "role.user": "你",
+  "role.assistant": "助手",
+  "role.tool": "工具结果",
+
+  "part.thinking": "思考过程",
+  "tool.arguments": "参数",
+  "tool.result": "结果",
+  "tool.pending": "等待执行",
+  "tool.running": "执行中",
+  "tool.completed": "已完成",
+  "tool.failed": "失败",
+  "tool.unknown": "结果未知",
+
+  "usage.tokens": "输入 {input} · 输出 {output}",
+  "usage.tokensCached": "输入 {input}（缓存命中 {cached}）· 输出 {output}",
+  "usage.run": "本次运行：{usage} token",
+  "usage.message": "{usage} token",
+
+  "error.PROVIDER_ERROR": "模型服务返回了错误。",
+  "error.STORAGE_QUOTA": "浏览器为此站点分配的存储空间已满。",
+  "error.RUN_FAILED": "运行失败。",
+  "error.interrupted":
+    "这次运行被中断。标记为“结果未知”的工具调用可能已经生效，也可能没有。",
+
+  "media.blocked": "未加载来自 {host} 的图片",
+  "code.label": "代码",
+
+  "settings.open": "设置",
+  "settings.back": "返回对话",
+
+  "providers.label": "模型设置",
+  "providers.title": "模型服务",
+  "providers.add": "添加",
+  "providers.fixed": "此应用使用固定的模型，不需要配置。",
+  "providers.empty":
+    "还没有配置模型服务。添加后，对话请求会直接从本机发往该服务。",
+  "providers.name": "名称",
+  "providers.kind": "接口类型",
+  "providers.kind.openai-compatible": "OpenAI 兼容",
+  "providers.kind.anthropic-compatible": "Anthropic 兼容",
+  "providers.kind.builtin": "内置",
+  "providers.url": "接口地址",
+  "providers.key": "API Key",
+  "providers.keySaved": "已保存 Key",
+  "providers.keyMissing": "未设置 Key",
+  "providers.keyKeep": "已保存。留空则保持不变",
+  "providers.keyOptional": "本地服务可留空",
+  "providers.models": "模型",
+  "providers.modelsHint": "每行一个模型 ID。可留空，连接测试通过后会自动获取。",
+  "providers.offered": "可用模型：{models}",
+  "providers.testMode": "测试方式",
+  "providers.testBasic": "仅检查连接和 Key",
+  "providers.testModel": "用 {model} 发一条最小请求",
+  "providers.delete": "删除",
+  "providers.clearKey": "清除 Key",
+  "providers.save": "保存",
+  "providers.saveAndTest": "保存并测试",
+  "providers.ok": "连接正常，耗时 {ms} 毫秒。",
+  "providers.denied": "未获得访问该地址的权限，连接测试和对话将无法进行。",
+  "providers.default": "默认模型",
+  "providers.noDefault": "未设置",
+  "probe.permission_required": "扩展没有访问该地址的权限，请在保存时允许访问。",
+  "probe.blocked_by_cors": "服务可以连通，但不允许当前页面的来源访问（CORS）。",
+  "probe.blocked_by_csp": "当前页面的内容安全策略（CSP）禁止连接该地址。",
+  "probe.unreachable": "无法连接，请检查地址、端口和网络。",
+  "probe.unauthorized": "API Key 无效，或没有访问权限。",
+  "probe.model_not_found": "服务端没有这个模型。",
+  "probe.rate_limited": "请求过于频繁，或额度不足。",
+  "probe.bad_response": "对方返回的不是预期的接口，请检查接口地址。",
+};
+
+/** The languages that ship with the components. */
+export const catalogs = { en, "zh-CN": zhCN } satisfies Record<
+  string,
+  Messages
+>;
+export type Locale = keyof typeof catalogs;
+/** The name of each language in that language, for a language picker. */
+export const localeNames: Record<Locale, string> = {
+  en: "English",
+  "zh-CN": "简体中文",
+};
+
+/** The shipped language that fits a BCP 47 tag best. Anything unknown gets English. */
+export function matchLocale(tag: string | undefined): Locale {
+  return tag?.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+}
+
+/** The language of the browser, for `locale: "auto"`. */
+export function browserLocale(): Locale {
+  return matchLocale(globalThis.navigator?.language);
+}
+
+/** Look a message up and fill in its values. */
+export type Translate = (
+  key: MessageKey,
+  values?: Record<string, string | number>,
+) => string;
+
+export function createTranslator(
+  locale: Locale,
+  overrides: Partial<Messages> = {},
+): Translate {
+  const messages = { ...catalogs[locale], ...overrides };
+  return (key, values) => {
+    const template = messages[key] ?? en[key] ?? key;
+    if (!values) return template;
+    return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
+      name in values ? String(values[name]) : whole,
+    );
+  };
+}
+
+/** The language a component speaks when nothing above it chose one. */
+export const TextContext = createContext<Translate>(createTranslator("zh-CN"));
+
+/** The translator of the nearest `Chat`, or the default one outside of it. */
+export function useText(): Translate {
+  return useContext(TextContext);
+}

@@ -1,8 +1,47 @@
 export {
+  Chat,
+  type ChatFeatures,
+  type ChatHandle,
+  type ChatOptions,
+  type ChatProps,
+  ChatView,
+} from "./chat.js";
+export { chatStyles } from "./chat-styles.js";
+export { Composer, type ComposerProps } from "./composer.js";
+export {
+  browserLocale,
+  catalogs,
+  createTranslator,
+  en,
+  type Locale,
+  localeNames,
+  type MessageKey,
+  type Messages,
+  matchLocale,
+  TextContext,
+  type Translate,
+  useText,
+  zhCN,
+} from "./i18n.js";
+export {
+  type EndpointKind,
   ProviderSettings,
   type ProviderSettingsProps,
 } from "./provider-settings.js";
+export type {
+  PartProps,
+  PartRenderers,
+  TextPart,
+  ThinkingPart,
+  ToolCallPart,
+  ToolProps,
+  ToolResultPart,
+} from "./renderers.js";
+export { SessionList, type SessionListProps } from "./session-list.js";
 export { SessionPanel } from "./session-panel.js";
+export { adoptChatStyles, chatRoot } from "./shadow.js";
+export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
+export { useChat, useHostInfo } from "./use-chat.js";
 export {
   invalidateModels,
   modelKey,
@@ -11,3 +50,4 @@ export {
   useProviders,
 } from "./use-models.js";
 export { useSession } from "./use-session.js";
+export { applyToSessions, useSessions } from "./use-sessions.js";

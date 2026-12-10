@@ -1,7 +1,7 @@
 {
   "name": "@pi-web/ui-react",
   "version": "0.1.0",
-  "description": "React bindings for Pi Web Harness: a session hook and a ready-made conversation panel.",
+  "description": "React components for Pi Web Harness: a complete chat app, its parts, and the hooks under them.",
   "keywords": [
     "pi",
     "agent",
@@ -38,11 +38,14 @@
     "@pi-web/protocol": "workspace:*"
   },
   "peerDependencies": {
-    "react": ">=18 <20"
+    "react": ">=18 <20",
+    "react-dom": ">=18 <20"
   },
   "devDependencies": {
     "@types/react": "catalog:",
-    "react": "catalog:"
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "publishConfig": {
     "exports": {

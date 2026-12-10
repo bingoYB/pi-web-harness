@@ -1,5 +1,7 @@
 import "fake-indexeddb/auto";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createIndexedDBStore } from "@pi-web/persistence";
 import type { Session } from "@pi-web/protocol";
 import { defineTask } from "@pi-web/runtime-host";
 import { afterEach, expect, it, vi } from "vitest";
@@ -87,5 +89,42 @@ it("runs a task registered through the harness options", async () => {
     expect(await harness.client.sessions.list()).toEqual({ sessions: [] });
   } finally {
     await harness.dispose();
+  }
+});
+
+it("tells the other tabs when providers change", async () => {
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: {} });
+  const name = crypto.randomUUID();
+  const harness = () => {
+    const store = createIndexedDBStore(name);
+    return createWebHarness({
+      store,
+      models: createProviderRegistry({
+        store,
+        kinds: [openAICompatible],
+        fallback: createDemoModel(),
+      }),
+    });
+  };
+  const first = await harness();
+  const second = await harness();
+  const seen: string[] = [];
+  const off = second.client.subscribe((event) => seen.push(event.kind));
+  try {
+    await first.client.providers.put({
+      id: "lab",
+      name: "Lab",
+      kind: "openai-compatible",
+      baseUrl: "https://lab.example/v1",
+      models: [{ id: "small" }],
+    });
+    // The settings open in the second tab read the list again on this notice.
+    await expect.poll(() => seen).toEqual(["providers.changed"]);
+    expect(
+      (await second.client.providers.list()).map((provider) => provider.id),
+    ).toEqual(["lab"]);
+  } finally {
+    off();
+    await Promise.all([first.dispose(), second.dispose()]);
   }
 });

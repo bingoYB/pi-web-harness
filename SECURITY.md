@@ -50,6 +50,20 @@ Deleting a session removes its records from that database.
 read a provider profile. Store a key as the provider's credential, never in a
 header or in the base URL. The registry refuses the common cases.
 
+**The chat app shows model output as text, never as markup.** A reply, a tool
+argument and a tool result are untrusted: a model wrote them, or a web page a
+tool read. The chat app draws Markdown from elements it chooses and never sets
+`innerHTML`, so raw HTML in a reply is shown as text. Links are limited to
+`http`, `https` and `mailto` and open in a new tab. A remote image loads only
+from an origin the application listed in `media.allowedOrigins`, because
+loading an image address sends whatever the address contains to its server. A
+part renderer that an application supplies receives the same untrusted values
+and has to treat them the same way.
+
+**The chat app needs no exception in your Content Security Policy.** It uses no
+inline script, no `eval` and no inline style, and runs under
+`script-src 'self'; style-src 'self'`.
+
 **Tool input comes from the model, and model input can come from a page.** Text
 that a tool reads from a web page may try to instruct the agent. Give tools with
 side effects a policy in `beforeToolCall` that does not depend on the model

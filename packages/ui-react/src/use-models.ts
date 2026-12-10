@@ -8,7 +8,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { messageOf } from "./use-session.js";
 
-// Provider changes have no protocol event yet, so the components on one page tell each other.
+// The hooks of one client share their reloads: a change one component makes shows in the others at once.
 const watchers = new WeakMap<HarnessClient, Set<() => void>>();
 
 /** Make every provider and model hook of this client load again. */
@@ -17,9 +17,10 @@ export function invalidateModels(client: HarnessClient) {
 }
 
 /**
- * Load a list from the host, and load it again when a component reports a
- * change or the page regains focus. The second covers settings edited in
- * another tab or in an extension's options page.
+ * Load a list from the host, and load it again when the host says that
+ * providers changed, when a component reports a change, or when the page
+ * regains focus. The first covers settings edited in another tab or in an
+ * extension's options page.
  */
 function useHostList<T>(client: HarnessClient, load: () => Promise<T[]>) {
   const [items, setItems] = useState<T[]>([]);
@@ -50,11 +51,15 @@ function useHostList<T>(client: HarnessClient, load: () => Promise<T[]>) {
     watchers.set(client, set);
     set.add(run);
     window.addEventListener("focus", run);
+    const off = client.subscribe((event) => {
+      if (event.kind === "providers.changed") run();
+    });
     run();
     return () => {
       active = false;
       set.delete(run);
       window.removeEventListener("focus", run);
+      off();
     };
   }, [client, reload]);
   return { items, status, error, reload };

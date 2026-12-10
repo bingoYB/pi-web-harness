@@ -6,59 +6,37 @@
 // CHROMIUM_PATH selects the executable. The MV3 case needs a browser that can
 // load unpacked extensions over CDP, which branded Chrome builds may refuse.
 
-import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { extname, join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { checkSession, completeRun, openChat } from "./chat.mjs";
+import {
+  checkAccessibility,
+  checkElement,
+  checkEmbed,
+  checkFollowing,
+  checkIsolation,
+  checkKeyboard,
+  checkStrictCsp,
+  isolationPages,
+  STRICT_POLICY,
+} from "./chat-fixture.mjs";
 import { checkGateway } from "./gateway-fixture.mjs";
 import { startModelEndpoint } from "./model-endpoint.mjs";
-import { checkSession, completeRun } from "./panel.mjs";
 import {
   checkExtensionProviders,
   checkWebProviders,
 } from "./provider-fixture.mjs";
+import { serveStatic } from "./static-server.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRoot = resolve(root, "examples/web/dist");
 const temp = await mkdtemp(join(tmpdir(), "pi-browser-test-"));
 const extension = join(temp, "extension");
 const webOnly = process.argv.includes("--web-only");
-const mime = {
-  ".html": "text/html",
-  ".js": "application/javascript",
-  ".css": "text/css",
-};
-const server = createServer(async (req, res) => {
-  try {
-    const path = new URL(req.url, "http://localhost").pathname;
-    if (path === "/test-document") {
-      res.writeHead(200, { "Content-Type": "text/html" });
-      res.end(
-        "<title>Test document</title><article>Extension document marker 7281</article>",
-      );
-      return;
-    }
-    // The same application, served under a policy that allows no outside connection.
-    const strict = path === "/strict-csp";
-    const file = resolve(
-      webRoot,
-      `.${path === "/" || strict ? "/index.html" : path}`,
-    );
-    assert.ok(file.startsWith(webRoot + sep));
-    const bytes = await readFile(file);
-    res.writeHead(200, {
-      "Content-Type": mime[extname(file)] || "application/octet-stream",
-      ...(strict && { "Content-Security-Policy": "connect-src 'self'" }),
-    });
-    res.end(bytes);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
 
 function findChromium() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
@@ -89,11 +67,29 @@ function findChromium() {
 
 let context;
 let endpoint;
+let server;
 try {
-  await new Promise((ok, fail) =>
-    server.once("error", fail).listen(0, "127.0.0.1", ok),
-  );
-  const url = `http://127.0.0.1:${server.address().port}`;
+  server = await serveStatic(webRoot, {
+    "/test-document": {
+      body: "<title>Test document</title><article>Extension document marker 7281</article>",
+    },
+    // The same application, served under a policy that allows no outside connection.
+    "/strict-csp": {
+      file: "/index.html",
+      headers: { "Content-Security-Policy": "connect-src 'self'" },
+    },
+    // Both ways to embed the chat, under a policy with no exception at all.
+    "/csp": {
+      file: "/index.html",
+      headers: { "Content-Security-Policy": STRICT_POLICY },
+    },
+    "/csp-embed": {
+      file: "/embed.html",
+      headers: { "Content-Security-Policy": STRICT_POLICY },
+    },
+    ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
+  });
+  const url = server.url;
   endpoint = await startModelEndpoint();
   context = await chromium.launchPersistentContext(join(temp, "profile"), {
     executablePath: findChromium(),
@@ -109,6 +105,7 @@ try {
   await page.getByTestId("document").fill(marker);
   await completeRun(page, marker);
   await page.reload();
+  await openChat(page);
   await page
     .locator('[data-role="assistant"]')
     .filter({ hasText: marker })
@@ -123,6 +120,29 @@ try {
   await checkGateway(page, url);
   console.log("PASS browser pi-ai gateway streaming and tool result");
   await checkWebProviders(page, url, endpoint);
+
+  await checkEmbed(page, url);
+  console.log(
+    "PASS page without a framework: one call, tool run, own tool card, handle, labels replaced",
+  );
+  await checkElement(page, url);
+  console.log(
+    "PASS custom element: attributes, client property, methods, event",
+  );
+  await checkIsolation(page, url);
+  console.log(
+    "PASS style isolation both ways, with custom properties and parts crossing",
+  );
+  await checkStrictCsp(context, url);
+  console.log("PASS strict Content Security Policy without an exception");
+  await checkKeyboard(page, url);
+  console.log(
+    "PASS keyboard only: open, write, send, reach every control, close",
+  );
+  await checkFollowing(page, url);
+  console.log("PASS transcript follows output until the reader scrolls away");
+  await checkAccessibility(page, url);
+  console.log("PASS automated accessibility check, every view, light and dark");
   if (!webOnly) {
     await cp(resolve(root, "examples/extension/dist"), extension, {
       recursive: true,
@@ -152,6 +172,7 @@ try {
       background: true,
     });
     await panel.reload();
+    await openChat(panel, { background: true });
     await panel
       .locator('[data-role="assistant"]')
       .filter({ hasText: "Extension document marker 7281" })
@@ -168,6 +189,6 @@ try {
 } finally {
   await context?.close();
   endpoint?.close();
-  server.close();
+  server?.close();
   await rm(temp, { recursive: true, force: true });
 }

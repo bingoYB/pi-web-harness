@@ -9,6 +9,15 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- Both examples use the chat app. The web example floats it over the document,
+  and the extension's side panel is filled with it. Provider settings are a
+  page of the chat. The extension keeps its options page as well.
+- `ProviderSettings` takes its labels from the message catalog. Outside a
+  `Chat` they are Chinese as before, until a `TextContext` says otherwise.
+- `@pi-web/ui-react` has `react-dom` as a peer dependency.
+- `HarnessEvent` includes `{ kind: "providers.changed" }`, which has neither a
+  `sessionId` nor a `taskId`. Code that tells events apart by those two fields
+  has a third case to handle.
 - The protocol is at version 2. Every command carries `v: 2`, and a command of
   another version fails with `UNSUPPORTED_VERSION`. Version 1 was never
   published, so nothing keeps it working.
@@ -59,8 +68,46 @@ then, anything may change between minor versions.
   public API.
 - Shared dependency versions moved to the pnpm catalog.
 
+### Deprecated
+
+- `SessionPanel` and `@pi-web/ui-react/styles.css`. `Chat` replaces the panel.
+  Both are removed in v1.0.
+
 ### Added
 
+- A chat app to embed. `Chat` in `@pi-web/ui-react` is a complete conversation
+  window: a list of sessions with search, rename and delete, a transcript with
+  streaming Markdown, code blocks, thinking, tool calls and usage, a composer
+  with a model picker, and provider settings. It has an inline and a floating
+  layout, light and dark themes, and labels in English and Simplified Chinese
+  that an application can replace.
+- `@pi-web/chat`, a new package for applications that are not written in React:
+  `mountChat(element, options)` and the `<pi-web-chat>` custom element. It
+  carries its own React.
+- The chat renders into a shadow root. Page styles do not change it and it adds
+  none to the page. Colours, type and radius are set through `--pi-*` custom
+  properties, and `::part()` reaches the launcher, window, header, sidebar,
+  transcript and composer.
+- A registry of part renderers: an application draws text, thinking, every tool
+  call, or the calls of one tool by name. A renderer is a React component, or
+  with `mountChat` a function that fills an element.
+- Model output is drawn as text and never as markup. Markdown is parsed into a
+  tree, raw HTML stays text, links are limited to `http`, `https` and `mailto`
+  and open in a new tab, and a remote image loads only from an origin in
+  `media.allowedOrigins`.
+- The hooks `useSessions`, `useChat` and `useHostInfo`, and the parts
+  `Transcript`, `Composer` and `SessionList`.
+- The event `providers.changed`. The host sends it when a provider, a key or
+  the default model changes. The web adapter passes it to other tabs and the
+  extension worker to every page, so settings and model pickers update at once.
+- `client.subscribe(listener)`, which delivers every event of the host.
+- Two more pages in the web example, `embed.html` and `element.html`, that
+  embed the chat without a framework.
+- Browser tests for the chat app: style isolation in both directions, a strict
+  Content Security Policy, use with the keyboard alone, an accessibility check
+  by axe-core in both themes, and a transcript that follows output.
+- `pnpm check:bundle`, run in CI: a size budget for the first load of
+  `@pi-web/chat`, and a check that the React example has one copy of React.
 - `session.rename` and `session.delete`, as `client.sessions.rename` and
   `client.sessions.delete`. A session is named after its first input until it
   is renamed.

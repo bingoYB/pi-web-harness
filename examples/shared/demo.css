@@ -22,31 +22,8 @@ h1 {
 header p {
   color: #45564f;
 }
-.pi-grid {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (min-width: 50rem) {
-  .pi-grid {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-    align-items: start;
-  }
-}
-
-.pi-column {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
-}
-.pi-link {
-  cursor: pointer;
-  padding: 0;
-  border: 0;
-  background: none;
+a {
   color: #13654b;
-  font: inherit;
-  text-decoration: underline;
 }
 .pi-document {
   padding: 1rem;

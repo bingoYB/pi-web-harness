@@ -39,6 +39,17 @@ together with the event that caused the change.
 `applyEvent(session, event)` is the reducer behind it, for code that keeps its
 own state.
 
+`client.subscribe(listener)` delivers every event of the host as it arrives:
+changes to any session, the progress of tasks, and `providers.changed`, which
+says that providers, keys or the default model are no longer what you last
+read. A list of sessions and a settings page are built on it.
+
+```ts
+const off = client.subscribe((event) => {
+  if (event.kind === "providers.changed") reloadModelPicker();
+});
+```
+
 ```ts
 const { sessions, nextCursor } = await client.sessions.list({ limit: 20 });
 const older = await client.sessions.list({ limit: 20, cursor: nextCursor });

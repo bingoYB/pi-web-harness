@@ -98,7 +98,11 @@ const MessageView = memo(function MessageView({
   );
 });
 
-/** A complete conversation surface: session picker, transcript and composer. */
+/**
+ * A conversation surface with fixed Chinese labels and global styles.
+ *
+ * @deprecated Use `Chat`. This panel is removed in v1.0.
+ */
 export function SessionPanel({ client }: { client: HarnessClient }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [selected, setSelected] = useState<string | null>(null);

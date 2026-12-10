@@ -178,8 +178,15 @@ export type TaskEvent = {
   | { kind: "task.tool"; tool: ToolCallRecord }
 );
 
+/**
+ * Something changed that belongs to no session. `providers.changed` says that
+ * the providers, their keys, their models or the default model are no longer
+ * what a client last read. It carries no detail: the client reads again.
+ */
+export type HostEvent = { kind: "providers.changed" };
+
 /** Everything a host pushes to its clients. */
-export type HarnessEvent = SessionEvent | TaskEvent;
+export type HarnessEvent = SessionEvent | TaskEvent | HostEvent;
 
 /** Token counts summed over every model request of one task invocation. */
 export type TaskUsage = Usage;

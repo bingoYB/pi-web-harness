@@ -1,0 +1,331 @@
+import type { Message, Session, Usage } from "@pi-web/protocol";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type Translate, useText } from "./i18n.js";
+import { DownIcon } from "./icons.js";
+import type { PartRenderers, ToolProps, ToolResultPart } from "./renderers.js";
+import { useStickToBottom } from "./use-stick-to-bottom.js";
+
+// Formatting is needed only once an answer arrives, so it loads on its own.
+const Markdown = lazy(() => import("./markdown-view.js"));
+
+/** How many messages are drawn at first. Earlier ones are a click away. */
+const WINDOW = 60;
+const NO_ORIGINS: readonly string[] = [];
+
+/** Providers count cached input apart. To a reader it is all input. */
+export function usageText(t: Translate, usage: Usage) {
+  const input = usage.input + usage.cacheRead + usage.cacheWrite;
+  return usage.cacheRead
+    ? t("usage.tokensCached", {
+        input,
+        cached: usage.cacheRead,
+        output: usage.output,
+      })
+    : t("usage.tokens", { input, output: usage.output });
+}
+
+/** Arguments are model output. They are shown as text and never interpreted. */
+function argumentsText(args: unknown) {
+  try {
+    return JSON.stringify(args, null, 2) ?? "";
+  } catch {
+    return String(args);
+  }
+}
+
+function ResultView({ result }: { result: ToolResultPart }) {
+  const t = useText();
+  return (
+    <div data-part="tool-result" data-error={result.isError}>
+      <span className="pi-tool-label">{t("tool.result")}</span>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a block that scrolls has to be reachable by keyboard */}
+      <pre tabIndex={0}>{result.text}</pre>
+    </div>
+  );
+}
+
+/** A tool call and its result, folded. Both are untrusted and stay plain text. */
+function ToolCard({ call, result }: ToolProps) {
+  const t = useText();
+  return (
+    <details>
+      <summary>
+        <span className="pi-tool-name">{call.name}</span>
+        <span className="pi-tool-status">{t(`tool.${call.status}`)}</span>
+      </summary>
+      <span className="pi-tool-label">{t("tool.arguments")}</span>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a block that scrolls has to be reachable by keyboard */}
+      <pre tabIndex={0}>{argumentsText(call.args)}</pre>
+      {result && <ResultView result={result} />}
+    </details>
+  );
+}
+
+interface MessageProps {
+  message: Message;
+  /** The result of each tool call in the message, by position among its tool calls. */
+  results: (ToolResultPart | undefined)[];
+  /** Ids of tool calls that are drawn with their call, so their result is not drawn twice. */
+  paired: ReadonlySet<string>;
+  renderers: PartRenderers;
+  allowedOrigins: readonly string[];
+}
+
+// A message that did not change keeps its identity, so only the one being written is drawn again.
+const MessageView = memo(
+  function MessageView({
+    message,
+    results,
+    paired,
+    renderers,
+    allowedOrigins,
+  }: MessageProps) {
+    const t = useText();
+    let call = 0;
+    const parts = message.parts.map((part, i) => {
+      // Parts are only ever appended to or replaced in place, so the position is the identity.
+      const key = i;
+      switch (part.type) {
+        case "text": {
+          if (message.role === "user" || !part.text)
+            return (
+              <p key={key} className="pi-text">
+                {part.text}
+              </p>
+            );
+          const Custom = renderers.text;
+          if (Custom) return <Custom key={key} part={part} message={message} />;
+          return (
+            <Suspense
+              key={key}
+              fallback={<p className="pi-text">{part.text}</p>}
+            >
+              <Markdown text={part.text} allowedOrigins={allowedOrigins} />
+            </Suspense>
+          );
+        }
+        case "thinking": {
+          const Custom = renderers.thinking;
+          if (Custom) return <Custom key={key} part={part} message={message} />;
+          return (
+            <details key={key} className="pi-details" data-part="thinking">
+              <summary>{t("part.thinking")}</summary>
+              <p className="pi-text">{part.text}</p>
+            </details>
+          );
+        }
+        case "tool-call": {
+          const result = results[call++];
+          const Custom = renderers.tools?.[part.name] ?? renderers.toolCall;
+          return (
+            <div
+              key={key}
+              className="pi-tool"
+              data-part="tool-call"
+              data-tool={part.name}
+              data-status={part.status}
+            >
+              {Custom ? (
+                <Custom call={part} result={result} message={message} />
+              ) : (
+                <ToolCard call={part} result={result} message={message} />
+              )}
+            </div>
+          );
+        }
+        case "tool-result":
+          // A result whose call is on screen was drawn there.
+          return paired.has(part.toolCallId) ? null : (
+            <div key={key} className="pi-tool" data-tool={part.name}>
+              <span className="pi-tool-name pi-tool-label">{part.name}</span>
+              <ResultView result={part} />
+            </div>
+          );
+        default:
+          return null;
+      }
+    });
+    if (parts.every((part) => part === null)) return null;
+    return (
+      <article
+        className="pi-message"
+        data-role={message.role}
+        data-message-id={message.id}
+      >
+        <span className="pi-sr">{t(`role.${message.role}`)}</span>
+        {parts}
+        {message.usage && (
+          <small className="pi-meta" data-testid="usage">
+            {t("usage.message", { usage: usageText(t, message.usage) })}
+          </small>
+        )}
+      </article>
+    );
+  },
+  (before, after) =>
+    before.message === after.message &&
+    before.paired === after.paired &&
+    before.renderers === after.renderers &&
+    before.allowedOrigins === after.allowedOrigins &&
+    before.results.length === after.results.length &&
+    before.results.every((result, i) => result === after.results[i]),
+);
+
+const NO_RENDERERS: PartRenderers = {};
+
+export interface TranscriptProps {
+  session: Session | null;
+  /** Shown above the messages: an error of the surrounding chat. */
+  error?: string;
+  renderers?: PartRenderers;
+  /** Origins that images in a reply may be loaded from. */
+  allowedOrigins?: readonly string[];
+}
+
+/**
+ * The messages of a session. It follows new output until the reader scrolls
+ * away, pairs every tool call with its result, and draws the latest messages
+ * first: earlier ones are added on request, so a long session opens quickly.
+ */
+export function Transcript({
+  session,
+  error,
+  renderers = NO_RENDERERS,
+  allowedOrigins = NO_ORIGINS,
+}: TranscriptProps) {
+  const t = useText();
+  const scroller = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState(WINDOW);
+  // Distance from the end before earlier messages were added, to keep the reader's place.
+  const anchor = useRef<number | null>(null);
+  const id = session?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `id` is the trigger
+  useLayoutEffect(() => setShown(WINDOW), [id]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `shown` is the trigger
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element && anchor.current !== null)
+      element.scrollTop = element.scrollHeight - anchor.current;
+    anchor.current = null;
+  }, [shown]);
+  const { atEnd, resume } = useStickToBottom(scroller, session);
+
+  const all = session?.messages ?? [];
+  const hidden = Math.max(0, all.length - shown);
+  const messages = hidden ? all.slice(hidden) : all;
+  // The set changes only when a tool call or a result is added, not with every word.
+  const signature = messages
+    .map((message) =>
+      message.role === "user"
+        ? ""
+        : message.parts
+            .map((part) =>
+              part.type === "tool-call"
+                ? `c${part.id}`
+                : part.type === "tool-result"
+                  ? `r${part.toolCallId}`
+                  : "",
+            )
+            .join(""),
+    )
+    .join("|");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `signature` stands for the parts that matter
+  const paired = useMemo(() => {
+    const calls = new Set<string>();
+    for (const message of messages)
+      for (const part of message.parts)
+        if (part.type === "tool-call") calls.add(part.id);
+    return calls;
+  }, [signature]);
+  const resultOf = new Map<string, ToolResultPart>();
+  for (const message of messages)
+    for (const part of message.parts)
+      if (part.type === "tool-result") resultOf.set(part.toolCallId, part);
+
+  const run = session?.run;
+  return (
+    <div className="pi-main-body">
+      <section
+        ref={scroller}
+        className="pi-transcript"
+        part="transcript"
+        aria-label={t("chat.transcript")}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls has to be reachable by keyboard
+        tabIndex={0}
+      >
+        {hidden > 0 && (
+          <button
+            type="button"
+            className="pi-button pi-earlier"
+            data-quiet=""
+            data-testid="earlier"
+            onClick={() => {
+              const element = scroller.current;
+              if (element)
+                anchor.current = element.scrollHeight - element.scrollTop;
+              setShown((count) => count + WINDOW);
+            }}
+          >
+            {t("chat.earlier", { count: Math.min(hidden, WINDOW) })}
+          </button>
+        )}
+        {session && all.length === 0 && (
+          <p className="pi-note">{t("chat.empty")}</p>
+        )}
+        {!session && !error && <p className="pi-note">{t("chat.empty")}</p>}
+        {messages.map((message) => (
+          <MessageView
+            key={message.id}
+            message={message}
+            results={message.parts.flatMap((part) =>
+              part.type === "tool-call" ? [resultOf.get(part.id)] : [],
+            )}
+            paired={paired}
+            renderers={renderers}
+            allowedOrigins={allowedOrigins}
+          />
+        ))}
+        {run?.status === "interrupted" && (
+          <p className="pi-alert" role="alert">
+            {t("error.interrupted")}
+          </p>
+        )}
+        {run?.error && (
+          <p className="pi-alert" role="alert" data-testid="run-error">
+            {t(`error.${run.error.code}`)}
+            <small>{run.error.message}</small>
+          </p>
+        )}
+        {error && (
+          <p className="pi-alert" role="alert" data-testid="chat-error">
+            {error}
+          </p>
+        )}
+        {run?.usage && run.status !== "running" && (
+          <small className="pi-meta" data-testid="run-usage">
+            {t("usage.run", { usage: usageText(t, run.usage) })}
+          </small>
+        )}
+      </section>
+      {!atEnd && (
+        <button
+          type="button"
+          className="pi-jump"
+          aria-label={t("chat.jumpToLatest")}
+          title={t("chat.jumpToLatest")}
+          onClick={resume}
+        >
+          <DownIcon />
+        </button>
+      )}
+    </div>
+  );
+}

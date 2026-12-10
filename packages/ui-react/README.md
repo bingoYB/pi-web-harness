@@ -1,40 +1,151 @@
 # @pi-web/ui-react
 
-React bindings for the client. They work the same on the web and in an
-extension, because they only depend on `@pi-web/client`.
+The chat app as a React component, the parts it is made of, and the hooks under
+them. Everything here works the same on the web and in an extension, because it
+only depends on `@pi-web/client`.
 
 ```tsx
-import { ProviderSettings, SessionPanel } from "@pi-web/ui-react";
-import "@pi-web/ui-react/styles.css";
+import { Chat } from "@pi-web/ui-react";
 
 function Assistant({ client }) {
-  return (
-    <>
-      <SessionPanel client={client} />
-      <ProviderSettings client={client} />
-    </>
-  );
+  return <Chat client={client} layout="floating" />;
 }
 ```
 
-| Export                          | Purpose                                                                                                                                                                                                 |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SessionPanel`                  | Session picker, model picker, transcript, composer, run status and a stop button. Shows thinking, tool calls with arguments, tool results and usage as plain text. Sessions can be renamed and deleted. |
-| `ProviderSettings`              | Add a provider, store its key, test the connection, pick the default model                                                                                                                              |
-| `useSession(client, sessionId)` | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity between renders.                                                                                      |
-| `useProviders(client)`          | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                                                                                                          |
-| `useModels(client)`             | The models a run can name, and `defaultModel`                                                                                                                                                           |
-| `invalidateModels(client)`      | Make the two hooks above load again, after your own code changed a provider                                                                                                                             |
-| `styles.css`                    | Default styles, scoped under `.pi-panel` and `.pi-settings`                                                                                                                                             |
+That is the whole window: a list of sessions, a transcript with Markdown, code,
+thinking and tool calls, a composer with a model picker, and the settings where
+the user adds a model provider. It renders into a shadow root, so your styles
+do not change it and its styles do not change your page. It uses your
+application's React. For an application without React, see
+[`@pi-web/chat`](../chat).
 
-`ProviderSettings` takes two optional props. `kinds` lists the endpoint kinds
-the host supports. `requestAccess` is called with the base URL from the click
-that saves a provider, and an extension passes `requestEndpointPermission`
-there.
+## Options
 
-The model picker appears when the host has models to choose from. It follows the
-model of the session's last run until the user picks another.
+| Prop            | Default    | Meaning                                                                                                                  |
+| --------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                   |
+| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window. |
+| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                     |
+| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                           |
+| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                    |
+| `features`      | all on     | `{ sessions, settings, modelPicker }`. Set one to `false` to hide it.                                                    |
+| `renderers`     |            | Your own drawing of a kind of part, or of one tool's calls                                                               |
+| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                         |
+| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                              |
+| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                  |
+| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                   |
+| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                |
+| `className`     |            | A class for the element that holds the chat, to size and place it                                                        |
+| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                              |
 
-The peer range covers React 18 and 19. The labels are currently in Chinese.
+A ref gives a handle: `open()`, `close()`, `send(text)`, `newSession()` and
+`select(sessionId)`.
 
-Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md) for how the packages fit together.
+```tsx
+const chat = useRef<ChatHandle>(null);
+
+<button onClick={() => chat.current?.send("Summarize this page")}>Summarize</button>
+<Chat ref={chat} client={client} layout="floating" />
+```
+
+## Making it yours
+
+**Colours, type and shape** are CSS custom properties. Set them on the chat's
+element or on any ancestor.
+
+```css
+.assistant {
+  height: 36rem;
+  --pi-color-accent: #7a3fb1;
+  --pi-color-accent-dark: #c9a3f0;
+  --pi-radius: 14px;
+  --pi-font: "Inter", system-ui, sans-serif;
+}
+```
+
+| Custom property                                                                  | Sets                                                         |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `--pi-color-bg`, `--pi-color-surface`                                            | The window, and its header and sidebar                       |
+| `--pi-color-text`, `--pi-color-muted`, `--pi-color-border`                       | Text, secondary text and lines                               |
+| `--pi-color-accent`, `--pi-color-on-accent`                                      | Buttons, links and focus rings, and the text on the accent   |
+| `--pi-color-danger`                                                              | Errors and destructive actions                               |
+| `--pi-color-user`, `--pi-color-code`                                             | The user's messages, and code blocks                         |
+| `--pi-color-token-string`, `--pi-color-token-number`, `--pi-color-token-keyword` | Code highlighting                                            |
+| `--pi-font`, `--pi-font-mono`, `--pi-font-size`, `--pi-radius`                   | Type and corner radius                                       |
+| `--pi-z-index`                                                                   | The stacking order of the floating window                    |
+| `--pi-max-height`                                                                | How tall an inline chat grows in an element without a height |
+
+Every colour has a twin for the dark theme, with `-dark` at the end of its
+name. For anything the properties do not cover, `::part()` reaches `launcher`,
+`window`, `header`, `sidebar`, `transcript` and `composer`.
+
+**Labels** come from a catalog in English and Simplified Chinese. Replace any
+of them by key, or pass all of them to add a language.
+
+```tsx
+<Chat
+  client={client}
+  messages={{ "chat.empty": "Ask about this document." }}
+/>;
+```
+
+**Your own tool cards.** A renderer receives the call and, once there is one,
+its result. Both are model output or page content: show them as text.
+
+```tsx
+function DocumentCard({ call, result }: ToolProps) {
+  return <p>{result ? `Read ${result.text.length} characters` : "Reading…"}</p>;
+}
+
+<Chat client={client} renderers={{ tools: { read_document: DocumentCard } }} />;
+```
+
+`renderers` also takes `text`, `thinking` and `toolCall`, which draws every
+tool call that has no renderer of its own.
+
+## What it does with model output
+
+A reply is untrusted. So is a tool result, which may quote a web page.
+
+- Markdown becomes elements the renderer chooses. Raw HTML in a reply is shown
+  as text. Nothing is ever set as `innerHTML`.
+- Links open in a new tab, and only `http`, `https` and `mailto` addresses are
+  links at all.
+- A remote image loads only from an origin in `media.allowedOrigins`, because
+  loading an image address tells its server whatever the address contains.
+- Tool arguments and results are shown as preformatted text.
+
+## Parts and hooks
+
+| Export                                                     | Purpose                                                                                                         |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `Chat`                                                     | The whole chat app, in a shadow root                                                                            |
+| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.    |
+| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.         |
+| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.   |
+| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                     |
+| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `cancel`, `error`                          |
+| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.              |
+| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                  |
+| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                   |
+| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                   |
+| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                   |
+| `SessionPanel`, `styles.css`                               | Deprecated. The panel of v0.1, removed in v1.0. `styles.css` also styles a `ProviderSettings` outside the chat. |
+
+The model picker appears when the host has models to choose from. It follows
+the model of the session's last run until the user picks another. The settings
+appear when the host has a provider registry.
+
+## Limits
+
+- `Chat` needs a browser. On a server it renders an empty element.
+- The floating window is positioned against the viewport. An ancestor with a
+  CSS transform captures it, so mount a floating chat outside such elements.
+- Markdown is a subset: no footnotes, task lists, math or HTML. Code
+  highlighting marks comments, strings, numbers and keywords, without a grammar
+  per language.
+- Search in the session list goes by title.
+
+The peer range covers React 18 and 19, with React DOM.
+
+Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md#12-ui) for how the UI is built.

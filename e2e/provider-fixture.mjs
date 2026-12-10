@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
+import { completeRun, openChat, openSettings } from "./chat.mjs";
 import { closedPort, FIXTURE_KEY, FIXTURE_MODEL } from "./model-endpoint.mjs";
-import { completeRun } from "./panel.mjs";
 
 const MODEL_OPTION = `fixture/${FIXTURE_MODEL}`;
 
@@ -63,6 +63,8 @@ function readDatabase(page, name) {
 export async function checkWebProviders(page, appUrl, endpoint) {
   const open = `${endpoint.url}/open/v1`;
   await page.goto(appUrl);
+  // The settings are a page of the chat itself.
+  await openSettings(page);
   await addProvider(page, "Fixture", open, FIXTURE_KEY);
   assert.equal(await probe(page), "ok");
   // A passed test lists the endpoint's models, and the form never shows the key again.
@@ -76,9 +78,15 @@ export async function checkWebProviders(page, appUrl, endpoint) {
   endpoint.requests.length = 0;
   const marker = "Direct access marker 5148";
   await page.getByTestId("document").fill(marker);
-  await page.getByLabel("选择会话").selectOption("");
-  await page.getByTestId("model").selectOption(MODEL_OPTION);
-  await completeRun(page, marker, { answer: "Fixture read" });
+  await page.getByTestId("settings-back").click();
+  // The composer offers the new model without a reload, because the host announced the change.
+  await page
+    .locator(`[data-testid="model"] option[value="${MODEL_OPTION}"]`)
+    .waitFor({ state: "attached" });
+  await completeRun(page, marker, {
+    answer: "Fixture read",
+    model: MODEL_OPTION,
+  });
   const completions = endpoint.requests.filter(
     (request) => request.path === "/v1/chat/completions",
   );
@@ -89,12 +97,8 @@ export async function checkWebProviders(page, appUrl, endpoint) {
   }
 
   // After a reload the provider, its key and the session's model are still there.
-  const session = await page.getByLabel("选择会话").inputValue();
   await page.reload();
-  await page
-    .locator(`[aria-label="选择会话"] option[value="${session}"]`)
-    .waitFor({ state: "attached" });
-  await page.getByLabel("选择会话").selectOption(session);
+  await openChat(page);
   await page
     .locator('[data-role="assistant"]')
     .filter({ hasText: marker })
@@ -104,6 +108,7 @@ export async function checkWebProviders(page, appUrl, endpoint) {
     .locator(`[data-testid="model"] option[value="${MODEL_OPTION}"]`)
     .waitFor({ state: "attached" });
   assert.equal(await page.getByTestId("model").inputValue(), MODEL_OPTION);
+  await openSettings(page);
   await page
     .getByTestId("provider-item")
     .filter({ hasText: "Fixture" })
@@ -146,10 +151,12 @@ export async function checkWebProviders(page, appUrl, endpoint) {
 
   // The same working endpoint from a page whose policy forbids the connection.
   await page.goto(`${appUrl}/strict-csp`);
+  await openSettings(page);
   await page.getByTestId("provider-url").waitFor();
   for (const model of ["", FIXTURE_MODEL])
     assert.equal(await probeAt(page, open, model), "blocked_by_csp");
   await page.goto(appUrl);
+  await openSettings(page);
   await page.getByTestId("provider-url").waitFor();
   assert.equal(await probeAt(page, open, FIXTURE_MODEL), "ok");
   console.log(
@@ -203,14 +210,15 @@ export async function checkExtensionProviders(
   // The tool reads the tab in front, which must be the document again.
   await page.bringToFront();
   endpoint.requests.length = 0;
-  await panel.reload();
+  // The panel stayed open while the options page changed the providers. It
+  // offers the new model without a reload, because the worker told every page.
   await panel
     .locator(`[data-testid="model"] option[value="${MODEL_OPTION}"]`)
     .waitFor({ state: "attached" });
-  await panel.getByTestId("model").selectOption(MODEL_OPTION);
   await completeRun(panel, "Extension document marker 7281", {
     background: true,
     answer: "Fixture read",
+    model: MODEL_OPTION,
   });
   const completions = endpoint.requests.filter(
     (request) => request.path === "/v1/chat/completions",
@@ -221,6 +229,12 @@ export async function checkExtensionProviders(
       (request) => request.headers.authorization === `Bearer ${FIXTURE_KEY}`,
     ),
   );
+  // The panel's own settings page shows what the options page saved.
+  await openSettings(panel, { background: true });
+  await panel
+    .getByTestId("provider-item")
+    .filter({ hasText: "Fixture" })
+    .waitFor({ state: "attached" });
   console.log(
     "PASS extension direct access: host permission, worker request without CORS, tool run",
   );

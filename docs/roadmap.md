@@ -34,21 +34,22 @@ v0.1 built the hard foundation under that promise, which is a runtime that
 behaves correctly when tabs and service workers disappear. v0.2 built the
 promise itself in its first form: providers, keys and a connection test. v0.3
 rebuilt what travels and what is stored, so that a client can show what a run
-did and a long session stays cheap. The rest of the plan makes that agent
+did and a long session stays cheap. v0.4 built the window all of that appears
+in, as a part an application mounts. The rest of the plan makes that agent
 better.
 
-| Area           | Has today                                                                                                                  | The promise needs                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                          | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys.                 |
-| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                    | A way around endpoints whose CORS policy refuses a client library's headers                                                  |
-| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors. | Images and files. Approvals. An event for provider changes.                                                                  |
-| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.       | Attachments. Compaction of long sessions.                                                                                    |
-| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.       | Runs that survive a closed tab. Resume.                                                                                      |
-| Tools          | Host-context tools and a veto hook                                                                                         | Tools that run in the page or a content script. A way to ask the user. MCP.                                                  |
-| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks       | Partial values of a structured result                                                                                        |
-| Context        | The whole transcript, every turn                                                                                           | Budgeting, pruning and compaction                                                                                            |
-| UI             | A session panel that shows every part as plain text, and a provider settings form, with fixed Chinese labels               | A complete conversation window that an application embeds: sessions, rich rendering, settings, i18n. Optional generative UI. |
-| Distribution   | A workspace                                                                                                                | Published, versioned packages with a stable API                                                                              |
+| Area           | Has today                                                                                                                               | The promise needs                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                                       | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys. |
+| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                                 | A way around endpoints whose CORS policy refuses a client library's headers                                  |
+| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors.              | Images and files. Approvals.                                                                                 |
+| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.                    | Attachments. Compaction of long sessions.                                                                    |
+| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.                    | Runs that survive a closed tab. Resume.                                                                      |
+| Tools          | Host-context tools and a veto hook                                                                                                      | Tools that run in the page or a content script. A way to ask the user. MCP.                                  |
+| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                    | Partial values of a structured result                                                                        |
+| Context        | The whole transcript, every turn                                                                                                        | Budgeting, pruning and compaction                                                                            |
+| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages | Generative UI. Approval prompts. Attachments.                                                                |
+| Distribution   | A workspace                                                                                                                             | Published, versioned packages with a stable API                                                              |
 
 ## 2. Target architecture
 
@@ -299,6 +300,9 @@ stay cheap, and a failed run does not make the model forget.
 
 ### v0.4 Embeddable chat app
 
+**Status.** Built. The event for provider changes that v0.2 and v0.3 left open
+came with it.
+
 **Outcome.** An application adds a complete conversation window with a few
 lines of code, in a web page or an extension page. The window behaves like part
 of that application, and the application did not have to build it.
@@ -315,9 +319,9 @@ of that application, and the application did not have to build it.
 
 **Design**
 
-The target design is in
-[section 12.2 of the architecture](./architecture.md#122-target-a-conversation-window-you-embed).
-This section covers what the milestone commits to.
+The design is now a description of the code, in
+[section 12 of the architecture](./architecture.md#12-ui). What follows is the
+plan as it was written, kept for the comparison below.
 
 _Reference._ The bar for "complete" is the conversation experience of
 [Pi Web](https://github.com/agegr/pi-web), the browser UI for the pi coding
@@ -399,22 +403,52 @@ _Size._ Markdown, highlighting and settings are separate chunks. This milestone
 sets a size budget for the initial chunk of each build, and CI enforces it from
 then on.
 
+**What changed from the plan**
+
+| Planned                                                         | Built                                                                                                                                              | Why                                                                                                                                                                       |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Markdown is sanitized                                           | Markdown is parsed into a tree and drawn from elements the renderer chooses. Nothing is sanitized, because no HTML is ever produced from the text. | A sanitizer is a list of what to remove. A renderer that never makes markup has nothing to forget.                                                                        |
+| A Markdown library and a highlighting library                   | A parser and a tokenizer written for this, about 4 kB gzipped together                                                                             | The size budget, and the rule above. The cost is a subset of Markdown and highlighting that is not per language.                                                          |
+| Long transcripts are virtualized                                | The latest 60 messages are drawn, earlier ones on request, and the browser skips layout off screen                                                 | Virtualizing messages of unknown and changing height while one of them streams is a source of scroll bugs. A window covers the case that matters, opening a long session. |
+| Menus, dialogs and tooltips are portaled inside the shadow root | There are none. The session list is a drawer, and rename and delete happen in the row.                                                             | Nothing needs to escape its container, so nothing needs a portal                                                                                                          |
+| The handle has `open`, `send` and `unmount`                     | Also `close`, `newSession`, `select` and, for `mountChat`, `update`                                                                                | An application needs to change the language or the theme without losing the conversation                                                                                  |
+| Callbacks report what the user did                              | One callback, `onOpenChange`. The element fires `pi-open-change`.                                                                                  | The others had no use yet. Everything else the user does is an event of the client.                                                                                       |
+| Settings include language and theme                             | They are options of the application, not settings of the user                                                                                      | The application around the chat already has a language and a theme, and the chat should match it                                                                          |
+| A size budget for the initial chunk of each build               | A budget for `@pi-web/chat`, the one build this project ships whole. For `ui-react` the check is that the React example has one React.             | What a React application loads depends on its own bundler                                                                                                                 |
+| A visual test asserts isolation                                 | A test compares the computed style of every element, on a clean page and on a hostile one                                                          | It names the property that leaked, and it does not depend on how a font is drawn                                                                                          |
+| An event for provider changes, left over from v0.2              | `providers.changed`, and `client.subscribe` for every event of the host                                                                            | The session list needs the same raw stream                                                                                                                                |
+
 **Done when**
 
-- A page with no framework mounts the chat app with one call and completes a
-  run that uses a tool.
-- A React application renders `Chat` without a second copy of React.
-- The extension example's side panel is the same chat app, with no changes.
-- A host page with aggressive global styles does not change how the chat app
-  looks, and the chat app changes nothing outside its root. A visual test
-  asserts both.
-- The chat app runs under a strict Content Security Policy with no exception
-  added for it.
-- Every label comes from the message catalog, in English and Simplified
-  Chinese, and an application can replace any of them.
-- The window can be used with the keyboard alone and passes an automated
-  accessibility check.
-- The initial chunk of each build is within the budget this milestone sets.
+| Criterion                                                                                        | State                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A page with no framework mounts the chat app with one call and completes a run that uses a tool  | Done. `examples/web/embed.html` does it with `mountChat`, and `element.html` with `<pi-web-chat>`. The browser test runs both.                                                                   |
+| A React application renders `Chat` without a second copy of React                                | Done. `scripts/check-bundle.mjs` counts the copies in the built example.                                                                                                                         |
+| The extension example's side panel is the same chat app, with no changes                         | Done. The panel is one `Chat` element, and the MV3 browser test drives it.                                                                                                                       |
+| Aggressive page styles do not change the chat, and the chat changes nothing outside its root     | Done, by computed style in both directions. See "What changed from the plan".                                                                                                                    |
+| The chat app runs under a strict Content Security Policy with no exception added for it          | Done. `default-src 'none'; script-src 'self'; style-src 'self'`, with no violation reported, for the component and for `mountChat`.                                                              |
+| Every label comes from the message catalog, in two languages, and an application can replace any | Done. Unit tests hold the catalog to it, and the browser test switches the language and replaces a label on a mounted chat.                                                                      |
+| The window can be used with the keyboard alone and passes an automated accessibility check       | Done. The keyboard test covers opening, writing, sending, every control, the session list and where the focus goes. axe-core checks every view in both themes, with the WCAG 2.1 A and AA rules. |
+| The initial chunk of each build is within the budget this milestone sets                         | Done for `@pi-web/chat`: 85 kB gzipped against a budget of 92 kB, checked in CI.                                                                                                                 |
+
+**Not verified**
+
+- A screen reader. The automated check finds missing names, roles and
+  contrast. It does not tell whether the window is pleasant to use with one.
+- A browser other than Chrome. The tests run in Chrome 155.
+- The fallback for a browser without constructable stylesheets. Every current
+  browser has them, so the style element and its `nonce` are untested.
+- A transcript of thousands of messages. The window is tested with 150.
+- Thinking parts and image rules in a browser. Unit tests cover both. The demo
+  model writes neither.
+
+**Left for later milestones**
+
+- Approval prompts in the transcript, with v0.6.
+- Attachments, input during a run and compaction markers, with v0.7.
+- Search inside messages. The host would have to do it.
+- More languages in the catalog.
+- Removing `SessionPanel` and its stylesheet, in v1.0.
 
 ### v0.5 Generative UI with A2UI
 
@@ -764,12 +798,19 @@ v0.5: an exact pin, and imports from the `a2ui` package only.
 
 **Bundle size.** From the example builds, for reference:
 
-| Artifact                                                         | v0.1              | v0.2, direct model access | v0.3              |
-| ---------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- |
-| Web example, main chunk                                          | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz |
-| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  |
-| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  |
-| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz |
+| Artifact                                                         | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 |
+| ---------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ |
+| Web example, loaded with the page                                | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks |
+| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     |
+| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     |
+| Extension example, side panel page                               | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     |
+| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    |
+| `@pi-web/chat`, first load, with React inside                    |                   |                           |                   | 271 kB, 85 kB gz                     |
+| Chat app, on demand: reply formatting, highlighting, settings    |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                |
+
+The web example's page grew in v0.4 by the chat app: the message catalog in two
+languages, the session list and the transcript. Its Markdown renderer, code
+highlighting and settings are not in that number. They load on first use.
 
 The extension's service worker grew because it now carries the
 OpenAI-compatible API. v0.1 shipped the demo model only.

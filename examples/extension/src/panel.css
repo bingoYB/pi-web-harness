@@ -1,0 +1,11 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+/* The chat fills the element it is in. Here that is the whole side panel. */
+.panel {
+  height: 100%;
+  --pi-radius: 0px;
+}
