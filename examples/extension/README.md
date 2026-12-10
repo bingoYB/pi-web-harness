@@ -12,18 +12,29 @@ Then, in Chrome or Edge 116 or newer:
 2. Choose **Load unpacked** and select `examples/extension/dist`.
 3. Open an ordinary web page and click the extension icon. This opens the side
    panel and grants the extension access to that tab.
-4. Send a message. The agent reads your selection, or the page text if nothing
-   is selected.
+4. Send a message. The panel asks whether the assistant may use
+   `read_page_text`. Allow it, and the agent reads the page.
 
-| File                                          | Shows                                                                                                     |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `src/background.ts`                           | Starting the host in the service worker, with a provider registry and a tool that uses `chrome.scripting` |
-| `src/main.tsx`                                | Connecting from the side panel and filling it with `Chat`, with labels of its own                         |
-| `src/options.tsx`                             | The options page: `ProviderSettings`, with a permission request for the endpoint                          |
-| `public/manifest.json`                        | The permissions: `sidePanel`, `activeTab`, `scripting`, and optional host access for endpoints            |
-| `vite.config.ts`                              | Building the two pages                                                                                    |
-| `vite.background.config.ts`                   | Building the service worker as a single classic script                                                    |
-| `src/a2ui-host.on.ts`, `src/a2ui-panel.on.ts` | The two halves of generated interface, swapped in by `--mode a2ui`                                        |
+| File                                          | Shows                                                                                          |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `src/background.ts`                           | Starting the host in the service worker, with a provider registry and `contentTools`           |
+| `src/content.ts`                              | The content script: two tools that read the page, and nothing else                             |
+| `src/main.tsx`                                | Connecting from the side panel and filling it with `Chat`, with labels of its own              |
+| `src/options.tsx`                             | The options page: `ProviderSettings`, with a permission request for the endpoint               |
+| `public/manifest.json`                        | The permissions: `sidePanel`, `activeTab`, `scripting`, and optional host access for endpoints |
+| `vite.config.ts`                              | Building the two pages                                                                         |
+| `vite.background.config.ts`                   | Building the service worker as a single classic script                                         |
+| `vite.content.config.ts`                      | Building the content script as a single classic script                                         |
+| `src/a2ui-host.on.ts`, `src/a2ui-panel.on.ts` | The two halves of generated interface, swapped in by `--mode a2ui`                             |
+
+## Reading the page
+
+The manifest lists no content script and asks for no site. When a run starts,
+the service worker puts `content.js` into the tab in front, which `activeTab`
+allows once you have clicked the extension's icon on that tab. The script then
+offers `read_page_text` and `read_selection`, and the panel asks before either
+runs. The script's connection can provide tools and do nothing else: it cannot
+list sessions or read provider settings.
 
 ## Generated interface
 

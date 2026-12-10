@@ -79,9 +79,27 @@ inline script, no `eval` and no inline style, and runs under
 `script-src 'self'; style-src 'self'`.
 
 **Tool input comes from the model, and model input can come from a page.** Text
-that a tool reads from a web page may try to instruct the agent. Give tools with
-side effects a policy in `beforeToolCall` that does not depend on the model
-behaving well.
+that a tool reads from a web page, or gets from an MCP server, may try to
+instruct the agent. Give a tool that changes anything `policy: "ask"`, or decide
+in `toolPolicy`, so that the user sees the call and its arguments before it
+runs. That does not depend on the model behaving well. A tool that a client
+provides and a tool of an MCP server ask by default. `"auto"` is for tools that
+only read, and for servers you run yourself. A tool also checks its own
+arguments before it acts on them: a schema says what the model should write,
+not what it wrote.
+
+**A content script can provide tools and nothing else.** It runs in a process
+that the page can influence, so the extension host treats it as the least
+trusted part of the extension. It is refused unless `contentTools` is on. Its
+connection is then refused every command but tool provision, receives no
+session and no setting, and is opened only when the background invites it. What
+its tools return is page content.
+
+**An MCP server is someone else's code, speaking to your model.** The
+descriptions of its tools and the results of its calls are read by the model.
+Its token is set in your code, stays in the host, is returned by no command and
+is not carried over a redirect. Do not ship your own token to other people's
+browsers, for the same reason as a provider key.
 
 The trust boundaries are described in
 [docs/architecture.md](./docs/architecture.md#13-security-model).

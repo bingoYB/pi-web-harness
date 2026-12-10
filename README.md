@@ -12,7 +12,7 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.5, experimental.** The runtime, both adapters and the examples
+> **Status: v0.6, experimental.** The runtime, both adapters and the examples
 > work and are covered by tests. Packages are not published to npm yet and the
 > API will change. See [what works today](#what-works-today).
 
@@ -61,25 +61,25 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 
 ## What works today
 
-| Area                                                                   | Today                                                                                                                                       |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Agent loop with streaming and tool calls                               | Yes                                                                                                                                         |
-| Web adapter with multi-tab coordination                                | Yes                                                                                                                                         |
-| MV3 extension adapter with reconnecting client                         | Yes                                                                                                                                         |
-| Sessions persisted in IndexedDB                                        | Yes, listed by last use, renamed and deleted                                                                                                |
-| Idempotent `run.start`, cancellation, interrupted-run recovery         | Yes                                                                                                                                         |
-| Explicit long-term memory (`put`, `search`, `delete`)                  | Yes                                                                                                                                         |
-| Tasks: single-purpose model calls with typed input and checked output  | Yes                                                                                                                                         |
-| Direct model access: providers the user adds, with keys sealed at rest | Yes, for OpenAI-compatible and Anthropic-compatible endpoints. Checked against a local fixture, not yet against hosted APIs with real keys. |
-| Connection test that says why an endpoint cannot be used               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                |
-| Chat app to embed: sessions, Markdown, tool calls, settings            | Yes, as a React component, a function call or a custom element, in English and Simplified Chinese                                           |
-| Style isolation, strict CSP, keyboard use, accessibility check         | Yes, each with a browser test                                                                                                               |
-| Structured messages (thinking, tool arguments, images, usage)          | Yes for thinking, tool calls with arguments, tool results and usage. Images not yet.                                                        |
-| Incremental events, with resynchronization after a missed one          | Yes                                                                                                                                         |
-| Model history kept when a run fails or is cancelled                    | Yes, up to the last finished message                                                                                                        |
-| Tool approval prompts, content-script tools, MCP                       | Not yet                                                                                                                                     |
-| Generative UI through A2UI, opt-in                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                        |
-| npm packages                                                           | Not yet                                                                                                                                     |
+| Area                                                                                   | Today                                                                                                                                                               |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent loop with streaming and tool calls                                               | Yes                                                                                                                                                                 |
+| Web adapter with multi-tab coordination                                                | Yes                                                                                                                                                                 |
+| MV3 extension adapter with reconnecting client                                         | Yes                                                                                                                                                                 |
+| Sessions persisted in IndexedDB                                                        | Yes, listed by last use, renamed and deleted                                                                                                                        |
+| Idempotent `run.start`, cancellation, interrupted-run recovery                         | Yes                                                                                                                                                                 |
+| Explicit long-term memory (`put`, `search`, `delete`)                                  | Yes                                                                                                                                                                 |
+| Tasks: single-purpose model calls with typed input and checked output                  | Yes                                                                                                                                                                 |
+| Direct model access: providers the user adds, with keys sealed at rest                 | Yes, for OpenAI-compatible and Anthropic-compatible endpoints. Checked against a local fixture, not yet against hosted APIs with real keys.                         |
+| Connection test that says why an endpoint cannot be used                               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                                        |
+| Chat app to embed: sessions, Markdown, tool calls, settings                            | Yes, as a React component, a function call or a custom element, in English and Simplified Chinese                                                                   |
+| Style isolation, strict CSP, keyboard use, accessibility check                         | Yes, each with a browser test                                                                                                                                       |
+| Structured messages (thinking, tool arguments, images, usage)                          | Yes for thinking, tool calls with arguments, tool results and usage. Images not yet.                                                                                |
+| Incremental events, with resynchronization after a missed one                          | Yes                                                                                                                                                                 |
+| Model history kept when a run fails or is cancelled                                    | Yes, up to the last finished message                                                                                                                                |
+| Tools that ask first, tools a page or a content script provides, MCP servers over HTTP | Yes. A policy for every call, a prompt in the chat, a cap on what a result may add. Checked with a scripted model and a fixture MCP server, not yet with real ones. |
+| Generative UI through A2UI, opt-in                                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                                                |
+| npm packages                                                                           | Not yet                                                                                                                                                             |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
 
@@ -99,7 +99,8 @@ tool and quotes what it read. To use a real model, open the settings in the
 assistant's header, add a provider, test it and pick its model next to the send
 button. The page must be a secure context, which `localhost` is. Two more pages
 show the same chat without a framework: `/embed.html` with a function call and
-`/element.html` with a custom element.
+`/element.html` with a custom element. `/tools.html` asks before every tool
+call, and `/a2ui.html` answers with a form.
 
 For the extension:
 
@@ -109,7 +110,8 @@ pnpm build:extension
 
 Load `examples/extension/dist` as an unpacked extension in Chrome or Edge 116 or
 newer. Open an ordinary web page, click the extension icon to grant access to
-that tab, and send a message from the side panel. Providers are added in the
+that tab, and send a message from the side panel. The panel asks before the
+page is read. Providers are added in the
 panel's settings or on the extension's options page. Either asks for access to
 the host you enter.
 
@@ -166,9 +168,10 @@ import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
 const client = connectExtensionClient();
 ```
 
-The host only accepts connections from the extension's own pages. Content
-scripts are refused. Code in the worker itself uses the `client` that
-`startExtensionHost` returns.
+The host only accepts connections from the extension's own pages. A content
+script is refused, unless you turn `contentTools` on, and then it can provide
+tools and do nothing else: see [Tools](#tools). Code in the worker itself uses
+the `client` that `startExtensionHost` returns.
 
 ### The chat app
 
@@ -285,7 +288,71 @@ const readDocument: HostTool = {
 };
 ```
 
-Pass `beforeToolCall` to the host to inspect or block a call before it runs.
+**Asking first.** Give a tool `policy: "ask"` and the run waits for the user
+before each call. The chat shows the tool and its arguments, with three
+answers: allow, allow in this chat, don't allow. A no reaches the model as a
+tool error, and the run goes on. `toolPolicy` on the host decides call by call,
+before the tool's own policy:
+
+```ts
+createWebHarness({
+  tools: [readDocument, { ...sendMail, policy: "ask" }],
+  toolPolicy: ({ tool, args, provided }) =>
+    tool === "delete_everything" ? "deny" : undefined,
+});
+```
+
+**Tools that run where the page is.** A client can lend the host its tools for
+as long as it is connected. The host asks the user before it runs one, unless
+your policy says otherwise:
+
+```ts
+const stop = client.tools.provide([
+  {
+    name: "highlight_text",
+    description: "Highlight a passage of the document on the page.",
+    parameters: { type: "object", properties: { text: { type: "string" } } },
+    execute: (args) => highlight(args), // check `args`: the model wrote them
+  },
+]);
+```
+
+In an extension the page can only be read from a content script. Turn
+`contentTools` on in the background and provide tools from the script. It is
+connected when a run starts, for the tab in front, and its connection can do
+nothing but provide tools:
+
+```ts
+// background.ts: `inject` puts the script into the tab on demand, which works with `activeTab`
+startExtensionHost({ ...model, contentTools: { inject: "content.js" } });
+
+// content.ts
+import { provideContentTools } from "@pi-web/adapter-webextension/content";
+import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+
+provideContentTools([readPageText(), readSelection()]);
+```
+
+**MCP servers.** Servers that are reachable over HTTP become tools through
+`toolSources`. Each of their tools asks first unless you say otherwise:
+
+```ts
+import { createMcpTools } from "@pi-web/mcp";
+
+const mcp = createMcpTools({
+  servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
+});
+createWebHarness({ toolSources: [mcp] /* ... */ });
+```
+
+In a page the server must allow the page's origin. In an extension the manifest
+must grant its host. What a tool returns is cut at `toolResultLimit`
+characters, 40 000 unless you set it, so one long page cannot fill the context.
+A tool result is page or server content: the model may be misled by it, which
+is the reason to ask before a tool that changes anything.
+
+Pass `beforeToolCall` to the host to inspect or block a call before any of
+this.
 
 ### Tasks
 
@@ -493,10 +560,12 @@ const entries = await client.memory.search("user", "short", ["style"]);
 | [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                             |
 | [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model             |
 | [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                                        |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host and page client                                                             |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry that can only provide tools        |
 | [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                              |
 | [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                     |
 | [`@pi-web/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat |
+| [`@pi-web/mcp`](./packages/mcp)                                   | MCP servers over HTTP as tools for the host                                                         |
+| [`@pi-web/extension-tools`](./packages/extension-tools)           | Ready-made tools for extensions: read the page, read the selection, capture and switch tabs         |
 
 ## Repository layout
 

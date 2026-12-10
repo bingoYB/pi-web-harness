@@ -115,6 +115,10 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 - A remote image loads only from an origin in `media.allowedOrigins`, because
   loading an image address tells its server whatever the address contains.
 - Tool arguments and results are shown as preformatted text.
+- A tool call that waits for the user is shown with the tool's name and its
+  arguments as text. The buttons work a moment after the question appears, and
+  the question does not take the focus, so a click or a key that was already
+  on its way cannot answer it.
 - Generated interface is drawn only with the `a2ui` option, by a renderer that
   has rules of its own for media and links. Without the option a part that
   holds interface is replaced by a line saying so.
@@ -128,7 +132,8 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 | `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.         |
 | `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.   |
 | `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                     |
-| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `cancel`, `error`                          |
+| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `cancel`, `error`, `approvals`, `decide`   |
+| `Approvals`                                                | The questions a run asks before it uses a tool. `Chat` shows it above the composer.                             |
 | `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.              |
 | `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                  |
 | `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                   |

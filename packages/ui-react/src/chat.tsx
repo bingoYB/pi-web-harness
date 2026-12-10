@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Approvals } from "./approvals.js";
 import { Composer } from "./composer.js";
 import {
   browserLocale,
@@ -442,6 +443,12 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     a2ui={a2ui}
                     interactive={chat.canSend}
                     onAction={act}
+                  />
+                  <Approvals
+                    approvals={chat.approvals}
+                    onDecide={(approval, decision, remember) =>
+                      chat.decide(approval.id, decision, remember)
+                    }
                   />
                   <Composer
                     value={draft}

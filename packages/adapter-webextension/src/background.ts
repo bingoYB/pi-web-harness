@@ -1,12 +1,38 @@
 import { createClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import { type Command, isCommand, PROTOCOL_VERSION } from "@pi-web/protocol";
+import {
+  type Command,
+  HarnessError,
+  isCommand,
+  PROTOCOL_VERSION,
+} from "@pi-web/protocol";
 import { createRuntimeHost } from "@pi-web/runtime-host";
-import { endpointPattern, PORT_NAME, record } from "./wire.js";
+import {
+  endpointPattern,
+  INVITE,
+  PORT_NAME,
+  record,
+  TOOLS_PORT,
+} from "./wire.js";
 
 export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
   databaseName?: string;
+  /**
+   * Let the content script of the tab in front provide tools. Off by default.
+   * A content script is the least trusted part of an extension: its port
+   * carries tool provision and nothing else, and the host asks the user before
+   * it runs one of its tools unless `toolPolicy` says otherwise.
+   *
+   * With `inject`, a tab that does not have the content script yet gets that
+   * file when a run starts, if the extension may access the tab. That needs
+   * the `scripting` permission, and works with `activeTab` alone, so the
+   * extension does not have to ask for every site in its manifest.
+   */
+  contentTools?: boolean | { inject: string };
 };
+
+/** How long the content script of a tab may take to offer its tools when a run starts. */
+const INVITE_TIMEOUT = 1000;
 
 /**
  * Whether the extension may call an endpoint. Pass it to a provider registry
@@ -18,21 +44,73 @@ export function hasEndpointPermission(url: string): Promise<boolean> {
 
 /** Register synchronously at the service worker's top level so Chrome can wake it. */
 export function startExtensionHost(options: ExtensionHostOptions) {
-  const { databaseName, ...hostOptions } = options;
+  const { databaseName, contentTools = false, ...hostOptions } = options;
+  const inject =
+    typeof contentTools === "object" ? contentTools.inject : undefined;
   const host = createRuntimeHost({
     ...hostOptions,
     store: options.store ?? createIndexedDBStore(databaseName),
   });
   const ports = new Set<chrome.runtime.Port>();
   const extensionRoot = chrome.runtime.getURL("");
+  /** Which connection provides the tools of a provider. An invocation goes to that one only. */
+  const owners = new Map<string, chrome.runtime.Port>();
+  /** Content-script connections, with the tab each is in and how to close it. */
+  const content = new Map<
+    chrome.runtime.Port,
+    { tabId?: number; close(): void }
+  >();
+
+  /**
+   * Ask the content script of the tab in front to offer its tools, and wait a
+   * bounded time for it. The tools of other tabs are withdrawn first: a tool
+   * that reads the page reads the page the user is looking at.
+   */
+  async function invite() {
+    try {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        lastFocusedWindow: true,
+      });
+      for (const [port, { tabId, close }] of [...content])
+        if (tabId !== tab?.id) {
+          close();
+          port.disconnect();
+        }
+      const tabId = tab?.id;
+      if (tabId === undefined) return;
+      const ask = () =>
+        Promise.race([
+          chrome.tabs.sendMessage(tabId, { type: INVITE }, { frameId: 0 }),
+          new Promise((resolve) => setTimeout(resolve, INVITE_TIMEOUT)),
+        ]);
+      try {
+        await ask();
+      } catch (missing) {
+        // Nothing in the tab listens. Put the script there if the extension may.
+        if (!inject) throw missing;
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          files: [inject],
+        });
+        await ask();
+      }
+    } catch {
+      // A tab without the content script, or one the extension may not access, has nothing to offer.
+    }
+  }
 
   function attach(port: chrome.runtime.Port) {
-    if (port.name !== PORT_NAME) return;
     const sender = port.sender;
-    if (
-      sender?.id !== chrome.runtime.id ||
-      !sender.url?.startsWith(extensionRoot)
-    ) {
+    // A content script may open the tools port, and only that one.
+    const restricted = port.name === TOOLS_PORT;
+    if (!restricted && port.name !== PORT_NAME) return;
+    const admitted =
+      sender?.id === chrome.runtime.id &&
+      (restricted
+        ? Boolean(contentTools)
+        : Boolean(sender.url?.startsWith(extensionRoot)));
+    if (!admitted) {
       port.disconnect();
       return;
     }
@@ -50,13 +128,37 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     // Task invocations this page is still waiting for.
     const tasks = new Set<string>();
     const unsubscribe = host.subscribe((event) => {
+      // A tool invocation goes to the connection that provides the tool.
+      if ("providerId" in event) {
+        if (owners.get(event.providerId) === port)
+          post({ type: "event", event });
+        return;
+      }
+      // A content script learns nothing about sessions or settings.
+      if (restricted) return;
       // A task's progress goes to the page that started it.
       if ("taskId" in event && !tasks.has(event.taskId)) return;
       post({ type: "event", event });
     });
+    if (restricted)
+      content.set(port, { tabId: sender?.tab?.id, close: detach });
 
     function detach() {
-      ports.delete(port);
+      if (!ports.delete(port)) return;
+      content.delete(port);
+      // What this connection provided is gone with it.
+      for (const [providerId, owner] of [...owners])
+        if (owner === port) {
+          owners.delete(providerId);
+          void host
+            .request({
+              v: PROTOCOL_VERSION,
+              type: "tools.provide",
+              providerId,
+              tools: [],
+            })
+            .catch(() => undefined);
+        }
       unsubscribe();
       port.onMessage.removeListener(onMessage);
       port.onDisconnect.removeListener(detach);
@@ -84,7 +186,35 @@ export function startExtensionHost(options: ExtensionHostOptions) {
           : undefined;
       if (task) tasks.add(task);
       try {
+        const provides =
+          isCommand(command) && command.type === "tools.provide"
+            ? command
+            : undefined;
+        if (
+          restricted &&
+          !provides &&
+          !(isCommand(command) && command.type === "tools.result")
+        )
+          throw new HarnessError(
+            "FORBIDDEN",
+            "A content script may provide tools and nothing else",
+          );
+        if (provides) {
+          const owner = owners.get(provides.providerId);
+          if (owner && owner !== port)
+            throw new HarnessError(
+              "FORBIDDEN",
+              "Another connection provides these tools",
+            );
+        }
+        // The page in front may have tools to offer for this run.
+        if (contentTools && isCommand(command) && command.type === "run.start")
+          await invite();
         const value = await host.request(command);
+        if (provides && ports.has(port)) {
+          if (provides.tools.length) owners.set(provides.providerId, port);
+          else owners.delete(provides.providerId);
+        }
         post({ type: "result", id, value });
       } catch (error) {
         post({
@@ -113,6 +243,8 @@ export function startExtensionHost(options: ExtensionHostOptions) {
       chrome.runtime.onConnect.removeListener(attach);
       for (const port of ports) port.disconnect();
       ports.clear();
+      owners.clear();
+      content.clear();
       await host.dispose();
     },
   };

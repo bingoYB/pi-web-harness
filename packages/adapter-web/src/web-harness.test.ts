@@ -12,8 +12,8 @@ import { createWebHarness } from "./web-harness.js";
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-it("admits a single run, deduplicates retries and routes cancellation to its owner", async () => {
-  // Node 22 predates navigator.locks. Reproduce the browser's ifAvailable contract.
+// Node 22 predates navigator.locks. Reproduce the browser's ifAvailable contract.
+function locks() {
   if (!navigator.locks) {
     const held = new Set<string>();
     vi.stubGlobal("navigator", {
@@ -34,6 +34,10 @@ it("admits a single run, deduplicates retries and routes cancellation to its own
       },
     });
   }
+}
+
+it("admits a single run, deduplicates retries and routes cancellation to its owner", async () => {
+  locks();
   const opts = { ...createDemoModel(), databaseName: crypto.randomUUID() };
   const first = await createWebHarness(opts);
   const second = await createWebHarness(opts);
@@ -71,6 +75,57 @@ it("admits a single run, deduplicates retries and routes cancellation to its own
     await Promise.all([first.dispose(), second.dispose()]);
   }
 });
+
+it("lets another tab answer the question of a run it does not own", async () => {
+  locks();
+  let reads = 0;
+  const opts = {
+    ...createDemoModel(),
+    databaseName: crypto.randomUUID(),
+    tools: [
+      {
+        name: "read_document",
+        label: "Read",
+        description: "Read the document",
+        parameters: { type: "object", properties: {} },
+        policy: "ask" as const,
+        async execute() {
+          reads++;
+          return {
+            content: [{ type: "text" as const, text: "The document" }],
+            details: null,
+          };
+        },
+      },
+    ],
+  };
+  const first = await createWebHarness(opts);
+  const second = await createWebHarness(opts);
+  const session = await first.client.sessions.create();
+  let followed: Session | undefined;
+  const off = second.client.sessions.subscribe(session.id, (update) => {
+    followed = update.session;
+  });
+  try {
+    await first.client.runs.start({ sessionId: session.id, input: "Read it" });
+    // The second tab learns of the question from the run, and answers it.
+    await expect.poll(() => followed?.run?.approvals?.length).toBe(1);
+    const approval = followed?.run?.approvals?.[0];
+    if (!approval) throw new Error("No approval");
+    expect(reads).toBe(0);
+    await second.client.approvals.resolve(approval.id, "allow");
+    await expect.poll(() => followed?.run?.status).toBe("completed");
+    expect(reads).toBe(1);
+    expect(followed?.run?.approvals).toBeUndefined();
+    // An answer to a question that no tab holds is an error, after a bounded wait.
+    await expect(
+      second.client.approvals.resolve("nobody-asked", "allow"),
+    ).rejects.toMatchObject({ code: "OWNER_UNAVAILABLE" });
+  } finally {
+    off();
+    await Promise.all([first.dispose(), second.dispose()]);
+  }
+}, 15000);
 
 it("runs a task registered through the harness options", async () => {
   if (!navigator.locks) vi.stubGlobal("navigator", { locks: {} });

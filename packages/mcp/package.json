@@ -1,0 +1,49 @@
+{
+  "name": "@pi-web/mcp",
+  "version": "0.1.0",
+  "description": "MCP servers over HTTP as tools for Pi Web Harness.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "mcp",
+    "tools"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/mcp#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/mcp"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@pi-web/runtime-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/client": "workspace:*",
+    "@pi-web/persistence": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { createClient } from "@pi-web/client";
+import { createClient, type StopProviding } from "@pi-web/client";
 import {
   type ClientTransport,
   type Command,
@@ -28,6 +28,8 @@ export function connectExtensionClient() {
   const pending = new Map<string, Pending>();
   const listeners = new Set<(event: HarnessEvent) => void>();
   const sessions = new Map<string, number>();
+  /** Tools this page provides. A worker that started anew has forgotten them. */
+  const provisions = new Set<StopProviding>();
   let port: chrome.runtime.Port | undefined;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let backoff = 100;
@@ -84,6 +86,8 @@ export function connectExtensionClient() {
       scheduleReconnect();
     });
     if (connectedBefore) {
+      for (const provision of provisions)
+        void provision.announce().catch(() => undefined);
       // Requests in flight may have committed before disconnect. Never replay a command.
       for (const sessionId of sessions.keys()) {
         void request({ v: PROTOCOL_VERSION, type: "session.get", sessionId })
@@ -150,6 +154,18 @@ export function connectExtensionClient() {
       else sessions.set(sessionId, count - 1);
     };
   };
+  const provide = client.tools.provide;
+  client.tools.provide = (tools) => {
+    const stop = provide(tools);
+    provisions.add(stop);
+    return Object.assign(
+      () => {
+        provisions.delete(stop);
+        stop();
+      },
+      { ready: stop.ready, announce: stop.announce },
+    );
+  };
   open();
   return Object.assign(client, {
     disconnect() {
@@ -160,6 +176,7 @@ export function connectExtensionClient() {
       port = undefined;
       current?.disconnect();
       sessions.clear();
+      provisions.clear();
       listeners.clear();
     },
   });

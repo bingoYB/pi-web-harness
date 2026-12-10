@@ -10,6 +10,7 @@ import {
 import { modelResolver, providerRegistry } from "./models.js";
 import { createRuns } from "./runs.js";
 import { createTaskRunner } from "./tasks.js";
+import { createToolBridge } from "./tool-bridge.js";
 import type { RuntimeHost, RuntimeOptions } from "./types.js";
 
 /** Create the agent runtime: command dispatch, run ownership, persistence and events. */
@@ -31,7 +32,15 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       }
     }
   }
-  const runs = createRuns(options, store, resolver, publish, lifetime.signal);
+  const bridge = createToolBridge(options, publish);
+  const runs = createRuns(
+    options,
+    store,
+    resolver,
+    publish,
+    lifetime.signal,
+    bridge,
+  );
   const tasks = createTaskRunner(options, resolver, publish);
   function providers() {
     if (!registry)
@@ -50,6 +59,8 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     protocol: [PROTOCOL_VERSION],
     capabilities: [
       "task-progress",
+      "approvals",
+      "provided-tools",
       ...(registry ? ["providers"] : []),
       ...(options.tasks?.length ? ["tasks"] : []),
     ],
@@ -150,6 +161,15 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
           return changed(await providers().setDefaultModel(c.model), null);
         case "storage.usage":
           return storageUsage();
+        case "approval.resolve":
+          runs.resolveApproval(c);
+          return null;
+        case "tools.provide":
+          bridge.provide(c.providerId, c.tools);
+          return null;
+        case "tools.result":
+          bridge.result(c.invocationId, c.text, c.isError);
+          return null;
         case "storage.persist":
           // Without the API the data is best-effort, which is what `false` says.
           return (await globalThis.navigator?.storage?.persist?.()) ?? false;
@@ -158,6 +178,7 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     async dispose() {
       disposed = true;
       lifetime.abort();
+      bridge.dispose();
       await Promise.all([runs.dispose(), tasks.dispose()]);
       listeners.clear();
     },

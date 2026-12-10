@@ -1,4 +1,8 @@
 export const PORT_NAME = "@pi-web/harness/v1";
+/** The port of a content script. It carries tool provision and nothing else. */
+export const TOOLS_PORT = "@pi-web/harness/tools/v1";
+/** The message that asks the content script of a tab to offer its tools. */
+export const INVITE = "@pi-web/harness/tools/invite";
 
 /**
  * The host permission that covers an endpoint: its scheme and host, on any

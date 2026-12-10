@@ -452,6 +452,10 @@ describe("runs", () => {
         tools: [
           { id: "call-1", name: "read_document", status: "running" as const },
         ],
+        // The second call was waiting for the user's answer.
+        approvals: [
+          { id: "a", toolCallId: "call-2", tool: "read_document", args: {} },
+        ],
       };
       tx.putMessage(0, {
         id: "m0",
@@ -498,6 +502,8 @@ describe("runs", () => {
       status: "interrupted",
       tools: [{ id: "call-1", status: "unknown" }],
     });
+    // A run that ended asks nothing any more.
+    expect(recovered.run?.approvals).toBeUndefined();
     // A call that had started may have taken effect. One that had not, did not.
     expect(recovered.messages[1].parts).toMatchObject([
       { id: "call-1", status: "unknown" },
@@ -710,7 +716,7 @@ describe("the host", () => {
     const { host, client } = setup(createDemoModel(), createMemoryStore());
     expect(await client.hello()).toEqual({
       protocol: [2],
-      capabilities: ["task-progress"],
+      capabilities: ["task-progress", "approvals", "provided-tools"],
     });
     // A client asks before it knows the version, so `hello` is answered at any.
     await expect(

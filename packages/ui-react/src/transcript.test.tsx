@@ -1,6 +1,7 @@
 import type { Message, Part, Session } from "@pi-web/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Approvals } from "./approvals.js";
 import { createTranslator, TextContext } from "./i18n.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { Transcript } from "./transcript.js";
@@ -195,5 +196,43 @@ describe("the transcript", () => {
   it("invites a first message when there is nothing yet", () => {
     expect(html(null)).toContain("Send a message to start.");
     expect(html(session([]))).toContain("Send a message to start.");
+  });
+});
+
+describe("Approvals", () => {
+  const render = (approvals: Parameters<typeof Approvals>[0]["approvals"]) =>
+    renderToStaticMarkup(
+      <TextContext.Provider value={createTranslator("en")}>
+        <Approvals approvals={approvals} onDecide={() => {}} />
+      </TextContext.Provider>,
+    );
+
+  it("asks about a waiting tool call, with its arguments as text and buttons that are not armed yet", () => {
+    const markup = render([
+      {
+        id: "a",
+        toolCallId: "c",
+        tool: "send_mail",
+        args: { to: "<img src=x onerror=alert(1)>" },
+      },
+    ]);
+    expect(markup).toContain("Allow the assistant to use send_mail?");
+    expect(markup).toContain('data-tool="send_mail"');
+    // What the model wrote is shown, not interpreted.
+    expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(markup).not.toContain("<img");
+    expect(markup).toContain('aria-live="polite"');
+    // A click that was on its way when the question appeared answers nothing.
+    expect(markup.match(/disabled=""/g)).toHaveLength(3);
+    for (const id of ["approval-allow", "approval-always", "approval-deny"])
+      expect(markup).toContain(`data-testid="${id}"`);
+  });
+
+  it("takes no room when nothing waits, and leaves out empty arguments", () => {
+    expect(render([])).toContain("hidden");
+    const markup = render([
+      { id: "a", toolCallId: "c", tool: "read_selection", args: {} },
+    ]);
+    expect(markup).not.toContain("approval-arguments");
   });
 });

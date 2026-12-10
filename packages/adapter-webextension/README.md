@@ -34,6 +34,49 @@ const client = connectExtensionClient();
 client.disconnect();
 ```
 
+## Tools from a content script
+
+A page can only be read from a content script. Turn `contentTools` on and the
+script may lend the host its tools:
+
+```ts
+// background.ts
+startExtensionHost({
+  // ...
+  contentTools: { inject: "content.js" },
+});
+```
+
+```ts
+// content.ts, built as one classic script
+import { provideContentTools } from "@pi-web/adapter-webextension/content";
+
+provideContentTools([
+  {
+    name: "read_page_title",
+    description: "Read the title of the page the user is looking at.",
+    parameters: { type: "object", properties: {} },
+    execute: () => document.title,
+  },
+]);
+```
+
+- The script connects when the background invites it, which happens when a run
+  starts, and only in the tab in front. It never wakes the service worker by
+  itself. The tools of other tabs are withdrawn at that moment.
+- `inject` names a file of the extension. A tab that does not have the script
+  yet gets it when a run starts, if the extension may access the tab. That
+  needs the `scripting` permission and works with `activeTab`, so the manifest
+  does not have to list every site. With `contentTools: true` the adapter
+  injects nothing, and you declare the script under `content_scripts`.
+- The script's connection is refused every command but `tools.provide` and
+  `tools.result`, and receives no session and no setting. A content script runs
+  in a process the page can influence, and this is all it can do with the host.
+- The host asks the user before it runs one of these tools, unless your
+  `toolPolicy` decides otherwise.
+
+[`@pi-web/extension-tools`](../extension-tools) has tools that read the page.
+
 ## Reaching a model endpoint
 
 The service worker makes the model request, and needs host permission for the

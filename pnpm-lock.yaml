@@ -80,6 +80,9 @@ importers:
       '@pi-web/adapter-webextension':
         specifier: workspace:*
         version: link:../../packages/adapter-webextension
+      '@pi-web/extension-tools':
+        specifier: workspace:*
+        version: link:../../packages/extension-tools
       '@pi-web/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
@@ -126,6 +129,9 @@ importers:
       '@pi-web/chat':
         specifier: workspace:*
         version: link:../../packages/chat
+      '@pi-web/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       '@pi-web/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
@@ -263,6 +269,35 @@ importers:
       '@pi-web/protocol':
         specifier: workspace:*
         version: link:../protocol
+
+  packages/extension-tools:
+    dependencies:
+      '@pi-web/client':
+        specifier: workspace:*
+        version: link:../client
+      '@pi-web/runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+    devDependencies:
+      '@types/chrome':
+        specifier: 'catalog:'
+        version: 0.1.43
+
+  packages/mcp:
+    dependencies:
+      '@pi-web/runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+    devDependencies:
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
+      '@pi-web/client':
+        specifier: workspace:*
+        version: link:../client
+      '@pi-web/persistence':
+        specifier: workspace:*
+        version: link:../persistence
 
   packages/model-pi-ai:
     dependencies:

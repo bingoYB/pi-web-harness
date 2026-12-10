@@ -1,6 +1,7 @@
 import type { HarnessClient } from "@pi-web/client";
 import type {
   A2uiCapabilities,
+  Approval,
   HostInfo,
   ModelRef,
   RunInput,
@@ -29,6 +30,8 @@ export function useChat(
   // An error belongs to the session it happened in.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `sessionId` is the trigger
   useEffect(() => setError(""), [sessionId]);
+
+  const NO_APPROVALS: readonly Approval[] = [];
 
   /** Start a run. Resolves to whether the host accepted it. */
   const send = useCallback(
@@ -63,6 +66,16 @@ export function useChat(
     [client, sessionId, onSession, a2ui],
   );
 
+  /** Answer a tool call that waits for the user. */
+  const decide = useCallback(
+    (approvalId: string, decision: "allow" | "deny", remember = false) => {
+      client.approvals
+        .resolve(approvalId, decision, remember ? { remember: "session" } : {})
+        .catch((reason) => setError(messageOf(reason)));
+    },
+    [client],
+  );
+
   const cancel = useCallback(() => {
     if (run?.status !== "running") return;
     client.runs.cancel(run.id).catch((reason) => setError(messageOf(reason)));
@@ -80,7 +93,10 @@ export function useChat(
     /** False while the session is loading, sending or running. */
     canSend: !pending && !running && (!sessionId || !!session),
     error: error || loadError,
+    /** Tool calls of the active run that wait for the user's answer. */
+    approvals: run?.approvals ?? NO_APPROVALS,
     send,
+    decide,
     cancel,
   };
 }

@@ -36,20 +36,21 @@ promise itself in its first form: providers, keys and a connection test. v0.3
 rebuilt what travels and what is stored, so that a client can show what a run
 did and a long session stays cheap. v0.4 built the window all of that appears
 in, as a part an application mounts. v0.5 lets an answer contain interface, for
-applications that ask for it. The rest of the plan makes that agent better.
+applications that ask for it. v0.6 lets the agent use tools where the page is,
+and ask the user before it does. The rest of the plan makes that agent better.
 
-| Area           | Has today                                                                                                                                                                          | The promise needs                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                                                                                  | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys. |
-| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                                                                            | A way around endpoints whose CORS policy refuses a client library's headers                                  |
-| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors.                                                         | Images and files. Approvals.                                                                                 |
-| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.                                                               | Attachments. Compaction of long sessions.                                                                    |
-| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.                                                               | Runs that survive a closed tab. Resume.                                                                      |
-| Tools          | Host-context tools and a veto hook                                                                                                                                                 | Tools that run in the page or a content script. A way to ask the user. MCP.                                  |
-| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                                                               | Partial values of a structured result                                                                        |
-| Context        | The whole transcript, every turn                                                                                                                                                   | Budgeting, pruning and compaction                                                                            |
-| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages. Generated interface through A2UI, opt-in. | Approval prompts. Attachments.                                                                               |
-| Distribution   | A workspace                                                                                                                                                                        | Published, versioned packages with a stable API                                                              |
+| Area           | Has today                                                                                                                                                                                                   | The promise needs                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                                                                                                           | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys. |
+| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                                                                                                     | A way around endpoints whose CORS policy refuses a client library's headers                                  |
+| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors. Approvals. Tools a client provides.                                              | Images and files                                                                                             |
+| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.                                                                                        | Attachments. Compaction of long sessions.                                                                    |
+| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.                                                                                        | Runs that survive a closed tab. Resume.                                                                      |
+| Tools          | Host tools, tools that a page or a content script provides, and MCP servers over HTTP. A policy for every call: run, ask the user, or refuse. A cap on what one result may add. A tool pack for extensions. | Sign-in for MCP servers that use OAuth. Tools for a host that runs in a worker.                              |
+| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                                                                                        | Partial values of a structured result                                                                        |
+| Context        | The whole transcript, every turn                                                                                                                                                                            | Budgeting, pruning and compaction                                                                            |
+| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages. Generated interface through A2UI, opt-in. Approval prompts.        | Attachments                                                                                                  |
+| Distribution   | A workspace                                                                                                                                                                                                 | Published, versioned packages with a stable API                                                              |
 
 ## 2. Target architecture
 
@@ -672,6 +673,9 @@ adds 144 kB gzipped to a page that imports it.
 **Outcome.** An agent can act on the page the user is looking at, and asks
 before it does anything that matters.
 
+**Status.** Built. The design below is the plan as it was written. What was
+built differs in several places, and the table after it says where and why.
+
 **Scope**
 
 1. Tool policy and an approval round trip
@@ -735,15 +739,68 @@ _Result limits._ Tool output is capped before it enters history, with a marker
 that says it was cut. Without a cap, one large page read can consume the context
 window and the storage quota.
 
+**Feasibility result for MCP.** pi's MCP package, `@earendil-works/pi-mcp`
+1.8.0, was tried first. Its client and its HTTP transport use `fetch` only, and
+they worked in Node against a test server. The package has one entry for all of
+it, though, and that entry also exports a naming helper that imports
+`node:crypto` and a transport that starts processes. A browser build with Vite
+fails on the first. An application could get around it with a build alias, which
+is not something to ask of every application. So `@pi-web/mcp` has a client of
+its own: about 250 lines on `fetch`, with what tools need and no more. That is
+`initialize`, `tools/list` with its pages, `tools/call`, answers as JSON or as a
+stream of events, the session header, and a new session when the server has
+forgotten the old one.
+
+**What changed from the plan**
+
+| Plan                                                                   | Built                                                                                                                                                                                                   | Why                                                                                                                                                                                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A tool declares a policy, and the application can override it per call | As planned: `policy` on a tool and `toolPolicy(call)` on the host. Where neither says anything, a host tool runs and a tool that a client provides asks.                                                | The code of a provided tool is not the host's                                                                                                                                                     |
+| An `approval.requested` event, also reflected in the run               | No event of its own. The run carries `approvals`, and `run.updated` tells the clients.                                                                                                                  | A client that connects late reads the run and sees the question. A separate event would have to be replayed for it.                                                                               |
+| An approval names its run                                              | It names its tool call: `{ id, toolCallId, tool, args }`                                                                                                                                                | It lives on the run already. The call id ties it to the card in the transcript.                                                                                                                   |
+| `remember: "session"`                                                  | Kept in the host's memory, for as long as the host lives                                                                                                                                                | A yes should not outlive the page or the worker that was asked                                                                                                                                    |
+| The transport gains events addressed to one connection                 | The transport is unchanged. `tool.invoke` and `tool.cancel` name a provider. The web adapter keeps them in the tab, and the extension adapter sends them to the connection that provided the tool.      | Addressing is the adapter's business. A client still has `request` and `subscribe`.                                                                                                               |
+| A dropped connection fails the call                                    | The adapter withdraws a client's tools when its connection ends, and every call has a time limit, 60 seconds unless set. The host has no timer that watches clients.                                    | A sign of life sent every few seconds would keep an extension's service worker awake                                                                                                              |
+| A content script connects and provides tools                           | It connects when the background invites it, which happens when a run starts, and only in the tab in front. The adapter can put the script into that tab itself: `contentTools: { inject }`.             | It works with `activeTab` alone, so the extension needs no content script on every site, and the worker can sleep between runs. A tool that reads the page reads the page the user is looking at. |
+| A tool pack for extensions                                             | `@pi-web/extension-tools`: `readPageText` and `readSelection` for a content script, `captureVisibleTab`, `listTabs` and `activateTab` for the background. Each background tool lists its `permissions`. | As planned                                                                                                                                                                                        |
+| MCP through pi's MCP package                                           | `@pi-web/mcp` with a client of its own. Servers are given in code.                                                                                                                                      | See the feasibility result                                                                                                                                                                        |
+| Tool output is capped before it enters history                         | `toolResultLimit`, 40 000 characters unless set, with a line that says what was cut                                                                                                                     | As planned                                                                                                                                                                                        |
+| Not in the plan                                                        | `toolSources`: tools that are found at run time. The host asks for them when a run starts and waits a bounded time.                                                                                     | The tools of an MCP server are not known when the host is created, and a service worker has to register its host at once                                                                          |
+| Not in the plan                                                        | The buttons of an approval work 400 ms after it appears, and the prompt does not take the focus                                                                                                         | A click or a key that was meant for something else must not answer the question                                                                                                                   |
+
 **Done when**
 
-- The extension example summarizes a page through a content-script tool, after
-  an approval prompt.
-- Denying an approval produces a tool error the model can react to, and the run
-  continues.
-- A content-script connection is refused for every command except tool
-  provision, and a test asserts it.
-- A provided tool whose client disconnects fails within a bounded time.
+| Criterion                                                                                             | State                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The extension example summarizes a page through a content-script tool, after an approval prompt       | Done. In the browser test the script is put into the tab when the run starts, the panel asks, and the page is read only after the yes. The offline model's summary is a quotation of the page. |
+| Denying an approval produces a tool error the model can react to, and the run continues               | Done. A host test reads the model's next request. Browser tests do it in a page and in the extension.                                                                                          |
+| A content-script connection is refused for every command except tool provision, and a test asserts it | Done. An adapter test sends each kind of command over a content-script port. It also checks that no session event is sent there.                                                               |
+| A provided tool whose client disconnects fails within a bounded time                                  | Done. Host tests cover a client that withdraws and one that never answers. An adapter test covers a closed port.                                                                               |
+
+**Not verified**
+
+- A real model, and a real MCP server. The tests use a scripted model and a
+  fixture server that answers in JSON. An answer as a stream of events is
+  covered by a unit test only.
+- An MCP server on another origin than the page. The fixture is on the page's
+  own origin, so no CORS rule was exercised.
+- `captureVisibleTab`, `listTabs` and `activateTab` in a browser. Their tests
+  use a stand-in for `chrome`.
+- Putting the content script into a tab under `activeTab`, after a real press
+  on the extension's icon. The browser test grants the host permission in its
+  copy of the manifest instead.
+- A browser other than Chrome.
+
+**Left for later milestones**
+
+- Tools for a host that runs in a worker. v0.7 uses the bridge for it.
+- MCP servers that need OAuth, servers the user adds in the settings, and MCP
+  resources and prompts.
+- A question that outlives its host. Reloading the page interrupts the run.
+- A page of what the user has allowed, and a yes that is kept across reloads.
+- Pictures in a tool result. They reach the model. The transcript shows text.
+- In a web application with several tabs, a tab's tools serve the runs of that
+  tab only.
 
 ### v0.7 Host lifecycle and context
 
@@ -832,14 +889,14 @@ accept image input.
 
 **Testing.** Each milestone extends the same two layers.
 
-| Milestone | Adds                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| v0.2      | Fixture servers for OpenAI-style and Anthropic-style streaming, with switchable CORS. Probe classification. Extension permission flow.     |
-| v0.3      | Migration tests from captured databases. Event loss and reordering. Write-count assertions.                                                |
-| v0.4      | Mounting in a plain page, a React app and an extension panel. Style isolation in both directions. A strict CSP page. Accessibility checks. |
-| v0.5      | A2UI off leaves bundles and requests unchanged. Validation of model output. Replay after reload. Media and link rules. Idempotent actions. |
-| v0.6      | Tool bridge disconnects and timeouts. Protocol restriction for content scripts.                                                            |
-| v0.7      | Killing the worker and closing tabs mid-run. Compaction correctness.                                                                       |
+| Milestone | Adds                                                                                                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.2      | Fixture servers for OpenAI-style and Anthropic-style streaming, with switchable CORS. Probe classification. Extension permission flow.                                                |
+| v0.3      | Migration tests from captured databases. Event loss and reordering. Write-count assertions.                                                                                           |
+| v0.4      | Mounting in a plain page, a React app and an extension panel. Style isolation in both directions. A strict CSP page. Accessibility checks.                                            |
+| v0.5      | A2UI off leaves bundles and requests unchanged. Validation of model output. Replay after reload. Media and link rules. Idempotent actions.                                            |
+| v0.6      | Policies and approvals. Tool bridge disconnects and time limits. Protocol restriction for content scripts. A fixture MCP server. MCP code and the content script in the bundle check. |
+| v0.7      | Killing the worker and closing tabs mid-run. Compaction correctness.                                                                                                                  |
 
 The extension case of the browser smoke test should run in CI. It needs a
 browser build that can load an unpacked extension, which the CI job does not
@@ -848,22 +905,25 @@ have yet.
 **Upstream.** pi is pinned to an exact version and moves quickly. Only
 `runtime-host` and `model-pi-ai` import it. Upgrades are a dedicated change with
 the contract tests as the gate. The A2UI libraries get the same treatment from
-v0.5: an exact pin, and imports from the `a2ui` package only.
+v0.5: an exact pin, and imports from the `a2ui` package only. MCP has no
+upstream package: `mcp` carries its own client.
 
 **Bundle size.** From the example builds, for reference:
 
-| Artifact                                                                     | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 | v0.5                                      |
-| ---------------------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ | ----------------------------------------- |
-| Web example, loaded with the page                                            | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks | 461 kB, 147 kB gz                         |
-| Web example, OpenAI-compatible API chunk, loaded on first use                | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     | 421 kB, 94 kB gz                          |
-| Web example, Anthropic-compatible API chunk, loaded on first use             | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     | 218 kB, 59 kB gz                          |
-| Web example, the page with generated interface                               |                   |                           |                   |                                      | 1,419 kB, 409 kB gz                       |
-| Extension example, side panel page                                           | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     | 285 kB, 90 kB gz                          |
-| Extension example, service worker                                            | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    | 620 kB, 156 kB gz                         |
-| Extension example built with generated interface: side panel, service worker |                   |                           |                   |                                      | 816 kB, 234 kB gz and 1,383 kB, 361 kB gz |
-| `@pi-web/chat`, first load, with React inside                                |                   |                           |                   | 271 kB, 85 kB gz                     | 275 kB, 86 kB gz                          |
-| Chat app, on demand: reply formatting, highlighting, settings                |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                | 8 kB, 1.5 kB and 6 kB                     |
-| `@pi-web/chat/a2ui`, only when imported                                      |                   |                           |                   |                                      | 144 kB gz                                 |
+| Artifact                                                                     | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 | v0.5                                      | v0.6                                      |
+| ---------------------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ | ----------------------------------------- | ----------------------------------------- |
+| Web example, loaded with the page                                            | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks | 461 kB, 147 kB gz                         | 470 kB, 150 kB gz                         |
+| Web example, OpenAI-compatible API chunk, loaded on first use                | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          |
+| Web example, Anthropic-compatible API chunk, loaded on first use             | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          |
+| Web example, the page with generated interface                               |                   |                           |                   |                                      | 1,419 kB, 409 kB gz                       | 1,429 kB, 414 kB gz                       |
+| Extension example, side panel page                                           | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     | 285 kB, 90 kB gz                          | 289 kB, 91 kB gz                          |
+| Extension example, service worker                                            | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    | 620 kB, 156 kB gz                         | 626 kB, 158 kB gz                         |
+| Extension example built with generated interface: side panel, service worker |                   |                           |                   |                                      | 816 kB, 234 kB gz and 1,383 kB, 361 kB gz | 820 kB, 235 kB gz and 1,390 kB, 364 kB gz |
+| `@pi-web/chat`, first load, with React inside                                |                   |                           |                   | 271 kB, 85 kB gz                     | 275 kB, 86 kB gz                          | 278 kB, 87 kB gz                          |
+| Chat app, on demand: reply formatting, highlighting, settings                |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     |
+| `@pi-web/chat/a2ui`, only when imported                                      |                   |                           |                   |                                      | 144 kB gz                                 | 144 kB gz                                 |
+| Web example, the page with tools and MCP                                     |                   |                           |                   |                                      |                                           | 477 kB, 153 kB gz                         |
+| Extension example, content script                                            |                   |                           |                   |                                      |                                           | 6 kB, 2.5 kB gz                           |
 
 The web example's page grew in v0.4 by the chat app: the message catalog in two
 languages, the session list and the transcript. Its Markdown renderer, code
@@ -872,6 +932,11 @@ highlighting and settings are not in that number. They load on first use.
 Generated interface is the largest thing an application can switch on. None of
 it is in a build that did not ask for it, and `scripts/check-bundle.mjs` holds
 the examples to that.
+
+Tools cost little. Approvals and the tool bridge added about 9 kB to the web
+example's page, and the MCP client adds 7 kB to the one page that uses it. The
+content script is held to 4 kB gzipped by the same check, because it is put
+into other people's pages.
 
 The extension's service worker grew because it now carries the
 OpenAI-compatible API. v0.1 shipped the demo model only.

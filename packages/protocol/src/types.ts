@@ -45,12 +45,33 @@ export interface RunError {
   message: string;
 }
 
+/** A tool call that waits for the user to allow or deny it. */
+export interface Approval {
+  id: string;
+  toolCallId: string;
+  /** The name of the tool. */
+  tool: string;
+  /** The arguments as the model wrote them. They are model output: show them as text. */
+  args: unknown;
+}
+
+/** A tool a client offers to the host for as long as the client is connected. */
+export interface ToolSpec {
+  name: string;
+  /** Read by the model. */
+  description: string;
+  /** JSON Schema of the arguments. */
+  parameters: Record<string, unknown>;
+}
+
 export interface Run {
   id: string;
   status: RunStatus;
   startedAt: number;
   endedAt?: number;
   error?: RunError;
+  /** Tool calls that wait for the user's decision. Answer with `approval.resolve`. */
+  approvals?: Approval[];
   tools?: ToolCallRecord[];
   /** The model the run uses. Absent when it runs on the host's own model. */
   model?: ModelRef;
@@ -209,7 +230,18 @@ export type TaskEvent = {
  * the providers, their keys, their models or the default model are no longer
  * what a client last read. It carries no detail: the client reads again.
  */
-export type HostEvent = { kind: "providers.changed" };
+export type HostEvent =
+  | { kind: "providers.changed" }
+  // For the client that provided the tool, and no one else: run it and answer with `tools.result`.
+  | {
+      kind: "tool.invoke";
+      providerId: string;
+      invocationId: string;
+      tool: string;
+      args: unknown;
+    }
+  // The run no longer waits for that invocation.
+  | { kind: "tool.cancel"; providerId: string; invocationId: string };
 
 /** Everything a host pushes to its clients. */
 export type HarnessEvent = SessionEvent | TaskEvent | HostEvent;
@@ -401,6 +433,22 @@ export type Command = {
   | { type: "storage.usage" }
   // Asks the browser not to evict the data. Some browsers ask the user.
   | { type: "storage.persist" }
+  // Answers a pending approval of a run. `remember: "session"` allows the tool for the rest of the session.
+  | {
+      type: "approval.resolve";
+      approvalId: string;
+      decision: "allow" | "deny";
+      remember?: "session";
+    }
+  // The tools this client provides, replacing what it provided before. An
+  // empty list withdraws them. Sent again regularly, as a sign of life.
+  | { type: "tools.provide"; providerId: string; tools: ToolSpec[] }
+  | {
+      type: "tools.result";
+      invocationId: string;
+      text: string;
+      isError: boolean;
+    }
 );
 
 /** The only contract between a client and a host, whatever carries it. */

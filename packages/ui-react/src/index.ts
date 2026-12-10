@@ -1,3 +1,4 @@
+export { Approvals, type ApprovalsProps } from "./approvals.js";
 export {
   Chat,
   type ChatFeatures,

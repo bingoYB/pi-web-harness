@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>工具与确认示例 · Pi Web Harness</title>
+    <link rel="stylesheet" href="/src/embed.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>工具与确认示例</h1>
+        <p>
+          这个页面里，助手每次使用工具之前都会先问你。它有两个工具：宿主里的“读取文档”，以及由页面自己提供的“高亮一段文字”。你可以允许一次、在本次对话中都允许，或者拒绝；拒绝之后助手会收到一条工具错误并继续回答。<a
+            href="./"
+            >返回 React 示例</a
+          >
+        </p>
+      </header>
+      <article id="document" data-testid="tools-document">
+        浏览器里的锁：同一个来源下的多个标签页可以通过 Web Locks
+        协调谁来执行一次运行。拿到锁的标签页负责调用模型，其他标签页只接收事件。
+      </article>
+      <div id="assistant" class="assistant"></div>
+    </main>
+    <script type="module" src="/src/tools.tsx"></script>
+  </body>
+</html>

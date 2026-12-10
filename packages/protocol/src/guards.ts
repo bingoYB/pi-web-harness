@@ -1,5 +1,6 @@
 import {
   type A2uiCapabilities,
+  type Approval,
   type Command,
   type HarnessEvent,
   type HostInfo,
@@ -23,6 +24,7 @@ import {
   type TaskInfo,
   type TaskResult,
   type ToolCallRecord,
+  type ToolSpec,
   type Usage,
 } from "./types.js";
 
@@ -168,6 +170,20 @@ export function isCommand(c: unknown): c is Command {
     case "storage.usage":
     case "storage.persist":
       return true;
+    case "approval.resolve":
+      return (
+        identifier(c.approvalId) &&
+        (c.decision === "allow" || c.decision === "deny") &&
+        (c.remember === undefined || c.remember === "session")
+      );
+    case "tools.provide":
+      return (
+        identifier(c.providerId) &&
+        Array.isArray(c.tools) &&
+        c.tools.every(isToolSpec)
+      );
+    case "tools.result":
+      return identifier(c.invocationId) && text(c.text) && flag(c.isError);
     case "session.list":
       return optional(c.limit, positive) && optional(c.cursor, identifier);
     case "session.get":
@@ -262,6 +278,23 @@ export function isUsage(u: unknown): u is Usage {
 const statuses = ["running", "completed", "failed", "cancelled", "interrupted"];
 const runErrors = ["PROVIDER_ERROR", "STORAGE_QUOTA", "RUN_FAILED"];
 
+export function isToolSpec(t: unknown): t is ToolSpec {
+  return (
+    record(t) &&
+    identifier(t.name) &&
+    /^[A-Za-z0-9_-]{1,64}$/.test(t.name) &&
+    text(t.description) &&
+    record(t.parameters)
+  );
+}
+
+const isApproval = (a: unknown): a is Approval =>
+  record(a) &&
+  identifier(a.id) &&
+  identifier(a.toolCallId) &&
+  identifier(a.tool) &&
+  "args" in a;
+
 function isRun(r: unknown): r is Run {
   return (
     record(r) &&
@@ -269,6 +302,8 @@ function isRun(r: unknown): r is Run {
     statuses.includes(r.status as string) &&
     count(r.startedAt) &&
     optional(r.endedAt, count) &&
+    (r.approvals === undefined ||
+      (Array.isArray(r.approvals) && r.approvals.every(isApproval))) &&
     (r.error === undefined ||
       (record(r.error) &&
         runErrors.includes(r.error.code as string) &&
@@ -403,7 +438,12 @@ export function isHarnessEvent(e: unknown): e is HarnessEvent {
   return (
     isSessionEvent(e) ||
     isTaskEvent(e) ||
-    (record(e) && e.kind === "providers.changed")
+    (record(e) &&
+      (e.kind === "providers.changed" ||
+        ((e.kind === "tool.invoke" || e.kind === "tool.cancel") &&
+          identifier(e.providerId) &&
+          identifier(e.invocationId) &&
+          (e.kind === "tool.cancel" || (identifier(e.tool) && "args" in e)))))
   );
 }
 

@@ -9,6 +9,12 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- The extension example reads the page through a content script that is put
+  into the tab when a run starts, and asks before it does. Its `read_document`
+  tool, which ran a script from the background, is gone.
+- `HarnessEvent` includes `tool.invoke` and `tool.cancel`. They carry a
+  `providerId` and no `sessionId`, and are meant for one client.
+- `HostTool` is an `AgentTool` with an optional `policy`.
 - Both examples use the chat app. The web example floats it over the document,
   and the extension's side panel is filled with it. Provider settings are a
   page of the chat. The extension keeps its options page as well.
@@ -74,6 +80,42 @@ then, anything may change between minor versions.
   Both are removed in v1.0.
 
 ### Added
+
+- Tool policy and approvals. A tool can say `policy: "auto"`, `"ask"` or
+  `"deny"`, and the host's `toolPolicy(call)` decides call by call before
+  that. For `"ask"` the run waits: it carries `approvals`, and
+  `client.approvals.resolve(id, "allow" | "deny", { remember: "session" })`
+  answers. A no reaches the model as a tool error and the run goes on. A
+  cancel answers no.
+- `Approvals` in `@pi-web/ui-react`, shown by `Chat` above the composer, and
+  `approvals` and `decide` from `useChat`. Its buttons work a moment after it
+  appears, and it does not take the focus.
+- Tools a client provides: `client.tools.provide([...])` lends the host tools
+  that run in the client, for as long as it is connected. The host asks the
+  user before it runs one unless the policy says otherwise, passes an abort on,
+  and fails a call when the client leaves or does not answer in time
+  (`providedToolTimeoutMs`, 60 seconds).
+- Content scripts as tool providers in `@pi-web/adapter-webextension`:
+  `contentTools` on the host, and `provideContentTools` from the new
+  `/content` entry. The script connects when a run starts, for the tab in
+  front, and its port is refused every command but tool provision. With
+  `contentTools: { inject }` the adapter puts the script into the tab itself,
+  which works with `activeTab`.
+- `@pi-web/extension-tools`: `readPageText` and `readSelection` for a content
+  script, `captureVisibleTab`, `listTabs` and `activateTab` for the
+  background, each with the permissions it needs.
+- `@pi-web/mcp`: `createMcpTools` turns MCP servers that are reachable over
+  HTTP into tools, with a client of its own on `fetch`.
+- `toolSources` on the host: tools that are found at run time, asked for when
+  a run starts and waited for a bounded time (`toolSourceTimeoutMs`).
+- `toolResultLimit`: the text one tool result may add to the conversation,
+  40 000 characters unless set. What is over is cut, with a line that says so.
+- Protocol: `Run.approvals`, the commands `approval.resolve`, `tools.provide`
+  and `tools.result`, the events `tool.invoke` and `tool.cancel`, the error
+  codes `APPROVAL_NOT_FOUND`, `INVALID_TOOL` and `FORBIDDEN`, and the
+  capabilities `approvals` and `provided-tools` in `hello`.
+- Examples: `tools.html` in the web example, with a tool that asks, a tool the
+  page provides and an optional MCP server.
 
 - Generated interface through [A2UI](https://a2ui.org), opt-in at both ends.
   `createA2uiFormat()` of the new `@pi-web/a2ui/host` goes into the host's

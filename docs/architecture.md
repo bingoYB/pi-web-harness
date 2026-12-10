@@ -109,10 +109,12 @@ interface on the far side.
 | `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                                                                              |
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
 | `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing                                                                                                                   |
-| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, host permission helpers                                                                                     |
+| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, host permission helpers                                                  |
 | `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
 | `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
 | `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
+| `mcp`                  | Types of `runtime-host`                                                | MCP servers over HTTP as a source of tools for the host, with a client of its own on `fetch`                                                                                 |
+| `extension-tools`      | Types of `client` and `runtime-host`                                   | Ready-made tools for extensions: page tools for a content script, tab tools for the background                                                                               |
 
 ```mermaid
 flowchart BT
@@ -129,6 +131,9 @@ flowchart BT
   chat --> ui
   model["model-pi-ai"] --> protocol
   model --> persistence
+  mcp -.->|types| runtime
+  tools["extension-tools"] -.->|types| client
+  tools -.->|types| runtime
 ```
 
 The dependency rules are deliberate and should stay true:
@@ -148,6 +153,10 @@ The dependency rules are deliberate and should stay true:
 - `a2ui` has two entries that do not import each other. The host entry has no
   DOM code and runs in a service worker. Neither `runtime-host` nor `ui-react`
   imports it: the application hands each end its half.
+- `mcp` and `extension-tools` import types only. `runtime-host` knows neither:
+  it takes tools and sources of tools, whoever made them. The part of
+  `extension-tools` that goes into a content script imports nothing at run
+  time.
 - `chat` is the one package that bundles React. `ui-react` leaves React to the
   application, so a React application never gets a second copy.
 
@@ -155,9 +164,6 @@ Each package exposes its API from `src/index.ts`, which only re-exports. Inside
 the workspace, `exports` points at the TypeScript source so nothing needs
 building during development. `publishConfig.exports` points at `dist` for
 publishing.
-
-One more package is planned for the UI layer, `a2ui`. Section 12.3 describes
-it.
 
 ## 4. Topologies
 
@@ -215,7 +221,7 @@ flowchart LR
   EC <-->|"runtime.Port, named @pi-web/harness/v1"| BG
   H <--> DB[("IndexedDB, extension origin")]
   H -->|fetch| P["Model endpoint"]
-  CS["Content scripts"] -.->|refused| BG
+  CS["Content script"] <-.->|"runtime.Port, named @pi-web/harness/tools/v1: tool provision only, when turned on"| BG
 ```
 
 Extension pages are the side panel, a popup or the options page.
@@ -227,6 +233,11 @@ Chrome start the worker when a page connects.
   name, its sender is this extension, and its sender URL is under the
   extension's own root. Content scripts are disconnected before any handler is
   attached.
+- **Content scripts.** With `contentTools` on, the host also accepts a second
+  port name from its own content scripts. That port carries `tools.provide` and
+  `tools.result` and gets `FORBIDDEN` for everything else. No session event and
+  no settings event is sent to it. [Section 9](#9-tools) describes how it is
+  used.
 - **Wire format.** Pages send `{ type: "request", id, command }`. The host
   answers `{ type: "result", id, value }` or `{ type: "failure", id, code,
   message }`, and pushes `{ type: "event", event }`.
@@ -236,7 +247,8 @@ Chrome start the worker when a page connects.
   reconnect the client loads every subscribed session again and hands it on as a
   `snapshot` event, which covers whatever was sent while the port was down.
 - **Events.** Session events go to every connected page. A task's progress goes
-  only to the page that started the task.
+  only to the page that started the task, and a tool invocation only to the
+  connection that provides the tool.
 - **Versions.** The host checks each command. A page left open across an
   extension update gets `UNSUPPORTED_VERSION` and can ask the user to reload.
 - **In the worker.** `startExtensionHost` also returns a `client` bound to the
@@ -445,6 +457,19 @@ host or a client that does not use them behaves as before.
 The protocol does not look inside the A2UI payloads. Its guards check that
 they are objects, and the `a2ui` package checks what they say.
 
+**Tools and approvals.** Three commands, two events and one field carry tool
+policy and the tool bridge. [Section 9](#9-tools) describes what they are for.
+
+| Addition | Shape                                                                                       | Meaning                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `Run`    | `approvals?: { id; toolCallId; tool; args }[]`                                              | Tool calls that wait for the user. A client reads them from the run, so one that connects late sees the question too.                  |
+| Command  | `approval.resolve` with `approvalId`, `decision: "allow" \| "deny"`, `remember?: "session"` | The user's answer. `APPROVAL_NOT_FOUND` if nothing waits for it at this host.                                                          |
+| Command  | `tools.provide` with `providerId`, `tools: { name; description; parameters }[]`             | The tools this client offers, replacing what it offered before. An empty list withdraws them. `INVALID_TOOL` for a name that is taken. |
+| Command  | `tools.result` with `invocationId`, `text`, `isError`                                       | What a provided tool returned                                                                                                          |
+| Event    | `tool.invoke` with `providerId`, `invocationId`, `tool`, `args`                             | For the client that provides the tool, and no other: run it                                                                            |
+| Event    | `tool.cancel` with `providerId`, `invocationId`                                             | The run no longer waits for that invocation                                                                                            |
+| `hello`  | `capabilities` include `"approvals"` and `"provided-tools"`                                 | What a client may rely on                                                                                                              |
+
 ## 6. Run lifecycle
 
 ```mermaid
@@ -619,7 +644,8 @@ streaming reply is lost.
 ### 6.6 Cancellation
 
 `run.cancel` aborts the agent if this host owns the run. Tools receive the abort
-signal and are expected to honour it. If another host owns the run the command
+signal and are expected to honour it. A tool call that waits for the user's
+answer is answered with no, and a tool that a client provides is told to stop. If another host owns the run the command
 fails with `NOT_OWNER`, which the web adapter turns into a routed cancel
 (section 4.1).
 
@@ -887,18 +913,196 @@ Which hosted APIs accept a browser's request changes over time.
 A tool is a pi-agent-core `AgentTool`: a name, a description, a JSON Schema for
 parameters and an `execute` function that receives an abort signal.
 
-Tools are registered on the host and execute in the host's context. This is what
-gives each target its reach:
+A run gets its tools from three places, in this order. The first of a name wins.
 
-- In a web app the host is in the page, so a tool can read application state.
-- In an extension the host is in the service worker, so a tool can call
-  `chrome.tabs`, `chrome.scripting` and other privileged APIs.
+| From     | Given as                                                            | Runs in                                                                                  | Asks the user                          |
+| -------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------- |
+| The host | `tools`                                                             | The host's context: the page, or the extension's service worker with its `chrome.*` APIs | Only if the tool or the policy says so |
+| A source | `toolSources`, asked when a run starts, for a bounded time          | The host's context. The tools of an MCP server call that server.                         | As the source says. MCP tools ask.     |
+| A client | `client.tools.provide(...)`, for as long as the client is connected | The client's context: a page, an extension page, or a content script                     | Yes, unless the policy says otherwise  |
 
-`beforeToolCall` is passed through to pi-agent-core. It runs after arguments are
-validated and can block the call. This is the hook for permission policy.
+### 9.1 Policy and approvals
 
-There is no path yet for a tool to run in a different context from the host, and
-no protocol for asking the user to approve a call.
+Every call is decided before it runs: `auto`, `ask` or `deny`. The host's
+`toolPolicy(call)` decides first, with the session, the run, the tool, the
+arguments and whether a client provides the tool. If it returns nothing, the
+tool's own `policy` decides. If that is absent too, a host tool runs and a
+provided tool asks. `beforeToolCall` is still passed through to pi-agent-core
+and runs first: a call it blocks is not asked about.
+
+```mermaid
+sequenceDiagram
+  participant M as Model
+  participant H as Runtime host
+  participant C as Chat app
+  participant U as User
+  M-->>H: tool call
+  H->>H: policy says ask
+  H-)C: run.updated, the run now has an approval
+  C->>U: Allow the assistant to use this tool?
+  U->>C: Allow, allow in this chat, or don't allow
+  C->>H: approval.resolve
+  H-)C: run.updated, the approval is gone
+  alt allowed
+    H->>H: run the tool
+    H-->>M: tool result
+  else denied
+    H-->>M: tool error: the user did not allow this tool call
+  end
+```
+
+- **The question is part of the run.** It is stored with it and sent in
+  `run.updated`, so every client of the session shows it and any of them may
+  answer. In a web application a tab that does not own the run passes the
+  answer to the tab that does, the way it passes a cancel.
+- **A no is a tool error.** The model reads it and the run goes on. So does a
+  `deny` from the policy.
+- **Allowed in this chat.** With `remember: "session"` the host does not ask
+  about that tool again in that session. It remembers in memory only, so a
+  reload or a restarted worker asks again.
+- **Ending the run ends the question.** A cancel answers no. If the host is
+  lost, recovery marks the run `interrupted` and drops the question.
+- **The prompt.** The chat app shows the tool's name and its arguments as text.
+  Its buttons work a moment after it appears, and it does not take the focus,
+  so that a click or a key that was on its way cannot answer it. It is
+  announced to a screen reader instead.
+
+### 9.2 Tools a client provides
+
+The host of an extension is a service worker, which has no DOM. The page the
+user is looking at can only be read from inside it. So a client can lend the
+host its tools:
+
+```ts
+const stop = client.tools.provide([
+  {
+    name: "highlight_text",
+    description: "Highlight a passage of the document on the page.",
+    parameters: { type: "object", properties: { text: { type: "string" } } },
+    execute: ({ text }) => highlight(text),
+  },
+]);
+```
+
+The host wraps each as an `AgentTool`. Its `execute` publishes `tool.invoke`,
+which reaches the providing client only, and waits for `tools.result`. An abort
+is passed on as `tool.cancel`. A call fails with a plain reason when the client
+withdraws, when its connection ends, or when it does not answer in time, which
+is 60 seconds unless `providedToolTimeoutMs` says otherwise.
+
+The host cannot see a client leave. The transport that carries the client can,
+so it withdraws the client's tools: the extension adapter does when a port
+closes. There is no sign of life on a timer, because one sent from a page every
+few seconds would keep an extension's service worker awake for good.
+
+In a web application the host is in the page, so a tab's tools serve the runs
+that tab owns.
+
+### 9.3 Content scripts
+
+A content script is the only code that can touch a page's DOM, and it is the
+least trusted part of an extension: it runs in a process the page can influence.
+It may provide tools. It may do nothing else.
+
+```ts
+// background
+startExtensionHost({ contentTools: { inject: "content.js" } /* ... */ });
+
+// content script
+provideContentTools([readPageText(), readSelection()]);
+```
+
+```mermaid
+sequenceDiagram
+  participant P as Side panel
+  participant B as Service worker
+  participant S as Content script, tab in front
+  P->>B: run.start
+  B->>S: invitation
+  Note over B,S: no listener yet: the worker puts the script into the tab and invites again
+  S->>B: connect the tools port, tools.provide
+  S-->>B: invited, done
+  B->>B: start the run with the page's tools
+  B-)P: run.updated, an approval for read_page_text
+  P->>B: approval.resolve, allow
+  B-)S: tool.invoke
+  S->>B: tools.result, the text of the page
+```
+
+- **Nothing connects on its own.** The script listens for an invitation and
+  opens its port only then. The background invites the tab in front when a run
+  starts and waits up to a second. Between runs the worker can sleep, and a
+  page the user never asks about is never connected.
+- **The page in front.** The tools of other tabs are withdrawn when a run
+  starts. A tool that reads the page reads the one the user is looking at.
+- **No content script on every site.** With `inject`, the adapter puts the
+  script into the tab when it is not there, through `chrome.scripting`. That
+  works with `activeTab`, which the user grants by invoking the extension.
+- **A port that can do one thing.** The background accepts the tools port from
+  its own content scripts only, answers `FORBIDDEN` to every command but
+  `tools.provide` and `tools.result`, and sends no session or setting there. A
+  provider belongs to the connection that announced it, and no other
+  connection can replace or withdraw it.
+- **It asks.** A provided tool asks the user unless the application's policy
+  decides otherwise.
+
+An extension that wants interface inside a page embeds one of its own pages in
+a frame. That page is a full client, with the extension's origin.
+
+### 9.4 Ready-made tools for extensions
+
+`@pi-web/extension-tools` has two entries, one for each context.
+
+| Tool                                                 | Entry         | Needs                                   | Asks                           |
+| ---------------------------------------------------- | ------------- | --------------------------------------- | ------------------------------ |
+| `readPageText()`: title, address and visible text    | `/content`    | The content script's access to the page | By default, as a provided tool |
+| `readSelection()`: the selected text                 | `/content`    | The same                                | By default                     |
+| `captureVisibleTab()`: a picture of the tab in front | `/background` | `activeTab`, or access to every site    | Yes                            |
+| `listTabs()`: ids, titles and addresses              | `/background` | `tabs`, for titles and addresses        | Yes                            |
+| `activateTab()`: bring a tab to the front            | `/background` | Nothing                                 | Yes                            |
+
+Each background tool carries its `permissions`, so an extension can check its
+manifest against the tools it registers.
+
+### 9.5 MCP servers
+
+`@pi-web/mcp` turns MCP servers that are reachable over HTTP into a source of
+tools:
+
+```ts
+const mcp = createMcpTools({
+  servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
+  canReach: hasEndpointPermission, // in an extension
+});
+createRuntimeHost({ toolSources: [mcp] /* ... */ });
+```
+
+- **When.** A server is connected when the first run starts, and its list of
+  tools is kept for a minute. A server that is down, slow or not allowed adds
+  no tools to that run, and `status()` says why.
+- **Names.** A tool is offered to the model as `<server>_<tool>`.
+- **Reach.** The same rules as for a model endpoint
+  ([section 8.4](#84-reaching-an-endpoint)): in a page the server must allow
+  the page's origin, and must expose the `Mcp-Session-Id` header to it. In an
+  extension the manifest must grant the server's host, and `canReach` reports a
+  missing grant as that.
+- **Asking.** Every MCP tool asks the user unless the server's `policy` says
+  otherwise. A server's own hints about its tools are not used: they are the
+  server's word.
+- **The client.** It is the package's own, on `fetch`: `initialize`,
+  `tools/list`, `tools/call`, answers as JSON or as a stream of events, and a
+  new session when the server forgot the old one. It opens no standing stream,
+  follows no redirect and refuses an answer over 4 MB.
+- **Not there.** Resources, prompts, sampling, OAuth, and servers the user adds
+  at run time. A server's `headers` are set in code and stay in the host.
+
+### 9.6 Limits
+
+What one tool result may add to the conversation is capped at
+`toolResultLimit` characters, 40 000 unless set. The text is cut before it
+enters the model's history and the store, and a line says how much is shown.
+Without the cap one long page would fill the context window and the storage
+quota.
 
 ## 10. Memory
 
@@ -1346,14 +1550,18 @@ results.
 
 **Trust boundaries.**
 
-| Boundary                   | Rule                                                                                                                                                                            |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Client to host             | Commands are validated before dispatch. A client can only do what the protocol allows.                                                                                          |
-| Client to task             | A client names a task and supplies its input. The prompt, the tools and the model come from host code, and `inputSchema` is checked before any of it runs.                      |
-| Client to credentials      | A client can replace or clear a key, and can ask whether one exists. No command and no event carries a key back.                                                                |
-| Web page to extension host | Only the extension's own pages may connect. A web page or content script cannot reach the host.                                                                                 |
-| Model output to tools      | Tool arguments come from the model and are untrusted. Schemas are validated by pi-agent-core, and `beforeToolCall` can veto.                                                    |
-| Tool results to model      | Page content returned by a tool is data, and may contain text that tries to instruct the model. Tools with side effects need a policy that does not rely on the model behaving. |
+| Boundary                   | Rule                                                                                                                                                                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client to host             | Commands are validated before dispatch. A client can only do what the protocol allows.                                                                                                                                                                   |
+| Client to task             | A client names a task and supplies its input. The prompt, the tools and the model come from host code, and `inputSchema` is checked before any of it runs.                                                                                               |
+| Client to credentials      | A client can replace or clear a key, and can ask whether one exists. No command and no event carries a key back.                                                                                                                                         |
+| Web page to extension host | Only the extension's own pages may connect as clients. A web page cannot reach the host. A content script can reach it only if the extension turned `contentTools` on, and then only to provide tools.                                                   |
+| Model output to tools      | Tool arguments come from the model and are untrusted. Schemas are validated by pi-agent-core, `beforeToolCall` can veto, and the policy can refuse a call or put it to the user. A tool checks its own arguments before it acts on them.                 |
+| Tool results to model      | Page content returned by a tool is data, and may contain text that tries to instruct the model. Tools with side effects need a policy that does not rely on the model behaving.                                                                          |
+| Content script to host     | A content script runs in a process a page can influence. Its port accepts tool provision and nothing else, and receives no session and no setting. What it provides asks the user by default.                                                            |
+| Tool descriptions to model | The description of a provided tool or of an MCP tool is written outside the host and read by the model. Add only content scripts and servers you would let speak to the model.                                                                           |
+| MCP server to host         | A server sees the arguments of the calls the user allowed, and nothing else of the conversation. Its token is set in code, stays in the host, and is returned by no command. A redirect is not followed, so the token cannot be carried to another host. |
+| User to tool call          | The approval prompt shows the tool and its arguments as text. It cannot be answered by a click or a key that was already on its way.                                                                                                                     |
 
 The protocol carries a tool call's arguments and its result to clients, where
 the panel shows both as plain text. They are model output and page content, so a
@@ -1391,11 +1599,13 @@ is for a key that belongs to the person using the application.
 in IndexedDB under the page's or the extension's origin. That includes tool
 arguments and tool results, which may quote the pages a tool read. Browser
 profile access is access to that data. Keys are sealed as described above.
+What the user allowed "in this chat" is not stored at all.
 `session.delete` removes a session's records from the database. It does not
 reach copies a browser may keep elsewhere, such as a profile backup.
 
 **Network.** The only outbound requests go to the endpoints the application or
-the user configured: model requests, model listings and connection tests. A
+the user configured: model requests, model listings, connection tests, and the
+MCP servers the application listed. A
 connection test that gets no response sends one more request to the same URL,
 without the key, to tell a CORS refusal from a server that is not there. The
 harness has no telemetry.
@@ -1406,7 +1616,7 @@ harness has no telemetry.
 | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
 | Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the chat, session search, rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets, and the chat app's own guarantees listed below                                                                             |
-| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, one copy of React in the React example, and no A2UI code in a build that did not ask for it                                                                                                                                                                                                         |
+| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, one copy of React in the React example, no A2UI code in a build that did not ask for it, no MCP code on a page that did not ask for it, and a content script that stays small and carries no client for sessions or settings                                                                        |
 
 Generated interface is tested at three levels. Host tests use a response format
 small enough to read, so that they test the seam and not A2UI. Tests of the
@@ -1415,6 +1625,16 @@ drives the built examples with a scripted model: the form, the action, the
 invalid block, the reload, links, media and the request without a renderer on
 the web target, and the service worker and a reconnecting panel on the
 extension target.
+
+Tools are tested at three levels too. Host tests cover each policy, the
+question and both answers, a cancel while the question is open, the cap on a
+result, a source that fails or is late, and a provided tool whose client
+withdraws or never answers. Adapter tests send every kind of command over a
+content-script port, check where an invocation is sent, and drive the content
+script's side with a stand-in for `chrome`. The MCP client is tested against a
+server behind `fetch`. The browser test asks, denies and allows on the tools
+page, runs a tool the page provides and a tool of a fixture MCP server, and in
+the extension reads a page through the content script after the panel asked.
 
 Node 22 has no `navigator.locks`, so the web adapter test installs a stub with
 the same `ifAvailable` contract. Node 24 runs the real implementation. The CI
@@ -1491,8 +1711,10 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | A run cannot outlive its tab, and nothing keeps a service worker alive | Long runs are fragile                                                                                                             |
 | An interrupted run cannot be resumed                                   | The user starts over                                                                                                              |
 | The whole transcript is sent on every turn                             | No pruning or compaction as context fills                                                                                         |
-| Tools run only in the host context                                     | No DOM tools from a worker host, no content-script tools                                                                          |
-| No approval protocol                                                   | A tool with side effects cannot ask the user first                                                                                |
+| A question to the user does not outlive its host                       | Reloading the page that runs the agent interrupts the run, and what was allowed for the chat is asked again                       |
+| An extension has the tools of one page at a time                       | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
+| In a web application a tab's tools serve that tab's runs               | A run owned by another tab does not see them                                                                                      |
+| MCP servers are set in code, with a fixed token                        | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
 | A task is neither recorded nor deduplicated                            | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
 | The message catalog ships two languages                                | English and Simplified Chinese. An application adds another by passing every message                                              |
 | Session search reads titles, in the browser                            | It loads the rest of the list first, and does not look inside messages                                                            |

@@ -14,4 +14,7 @@ export type {
   TaskContext,
   TaskDefinition,
   TaskRequest,
+  ToolCallInfo,
+  ToolPolicy,
+  ToolSource,
 } from "./types.js";

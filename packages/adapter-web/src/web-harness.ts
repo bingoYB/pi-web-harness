@@ -4,6 +4,7 @@ import {
   type ClientTransport,
   HarnessError,
   type HarnessEvent,
+  isCommand,
   isHarnessEvent,
   PROTOCOL_VERSION,
 } from "@pi-web/protocol";
@@ -44,8 +45,10 @@ export async function createWebHarness(options: WebHarnessOptions) {
     for (const listener of listeners) listener(event);
   }
   const off = host.subscribe((event) => {
-    // Other tabs follow sessions and settings. A task's progress concerns the tab that started it.
-    if (!("taskId" in event)) channel.postMessage({ type: "event", event });
+    // Other tabs follow sessions and settings. A task's progress concerns the
+    // tab that started it, and a tool invocation the client in this tab that provides the tool.
+    if (!("taskId" in event) && !("providerId" in event))
+      channel.postMessage({ type: "event", event });
     emit(event);
   });
   channel.onmessage = async ({ data }: MessageEvent<unknown>) => {
@@ -54,7 +57,8 @@ export async function createWebHarness(options: WebHarnessOptions) {
       data.type === "event" &&
       "event" in data &&
       isHarnessEvent(data.event) &&
-      !("taskId" in data.event)
+      !("taskId" in data.event) &&
+      !("providerId" in data.event)
     ) {
       emit(data.event);
       return;
@@ -77,6 +81,18 @@ export async function createWebHarness(options: WebHarnessOptions) {
       } catch {
         // Only the owner acknowledges a cancellation. Other tabs keep listening.
       }
+    } else if (
+      data.type === "approve" &&
+      "command" in data &&
+      isCommand(data.command) &&
+      data.command.type === "approval.resolve"
+    ) {
+      try {
+        await host.request(data.command);
+        if (!disposed) channel.postMessage({ type: "cancelled", id: data.id });
+      } catch {
+        // Only the tab whose run waits for the answer acknowledges it.
+      }
     }
   };
 
@@ -93,12 +109,13 @@ export async function createWebHarness(options: WebHarnessOptions) {
       try {
         return await host.request(command);
       } catch (error) {
-        if (
-          command.type !== "run.cancel" ||
-          !(error instanceof HarnessError) ||
-          error.code !== "NOT_OWNER"
-        )
-          throw error;
+        // Two commands concern a run that another tab may own: that tab carries them out.
+        const elsewhere =
+          error instanceof HarnessError &&
+          ((command.type === "run.cancel" && error.code === "NOT_OWNER") ||
+            (command.type === "approval.resolve" &&
+              error.code === "APPROVAL_NOT_FOUND"));
+        if (!elsewhere) throw error;
         const id = crypto.randomUUID();
         await new Promise<void>((resolve, reject) => {
           const timeout = setTimeout(() => finish(false), 5000);
@@ -110,12 +127,16 @@ export async function createWebHarness(options: WebHarnessOptions) {
               reject(
                 new HarnessError(
                   "OWNER_UNAVAILABLE",
-                  "The tab running this agent did not acknowledge cancellation",
+                  "The tab running this agent did not answer",
                 ),
               );
           }
           cancellations.set(id, finish);
-          channel.postMessage({ type: "cancel", id, runId: command.runId });
+          channel.postMessage(
+            command.type === "run.cancel"
+              ? { type: "cancel", id, runId: command.runId }
+              : { type: "approve", id, command },
+          );
         });
       }
     },

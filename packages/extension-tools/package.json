@@ -1,0 +1,53 @@
+{
+  "name": "@pi-web/extension-tools",
+  "version": "0.1.0",
+  "description": "Ready-made tools for browser extensions built on Pi Web Harness.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "browser-extension",
+    "tools"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/extension-tools#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/extension-tools"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./content": "./src/content.ts",
+    "./background": "./src/background.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@pi-web/client": "workspace:*",
+    "@pi-web/runtime-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      "./content": {
+        "types": "./dist/content.d.ts",
+        "import": "./dist/content.js"
+      },
+      "./background": {
+        "types": "./dist/background.d.ts",
+        "import": "./dist/background.js"
+      }
+    }
+  }
+}

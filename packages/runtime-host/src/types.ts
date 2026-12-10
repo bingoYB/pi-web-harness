@@ -17,8 +17,34 @@ import type {
   TaskRef,
 } from "@pi-web/protocol";
 
+/** Whether a tool call runs at once, waits for the user's yes, or is refused. */
+export type ToolPolicy = "auto" | "ask" | "deny";
+
 // biome-ignore lint/suspicious/noExplicitAny: a host registers tools with heterogeneous parameter schemas
-export type HostTool = AgentTool<any>;
+export type HostTool = AgentTool<any> & {
+  /** Default `"auto"`. `"ask"` shows the call to the user first. */
+  policy?: ToolPolicy;
+};
+
+/** Tools that are found while the host runs, such as those of an MCP server. */
+export interface ToolSource {
+  /**
+   * Called when a run starts. A source that throws, or does not answer in
+   * time, adds no tools to that run.
+   */
+  tools(signal: AbortSignal): Promise<HostTool[]> | HostTool[];
+}
+
+/** A tool call the host is about to carry out. */
+export interface ToolCallInfo {
+  sessionId: string;
+  runId: string;
+  tool: string;
+  /** The arguments as the model wrote them. */
+  args: unknown;
+  /** True for a tool a client provides, false for one of the host's own. */
+  provided: boolean;
+}
 
 type UserMessage = Extract<AgentMessage, { role: "user" }>;
 
@@ -186,6 +212,23 @@ export interface RuntimeOptions {
   systemPrompt?: string;
   tools?: HostTool[];
   beforeToolCall?: AgentOptions["beforeToolCall"];
+  /** Tools found at run time, asked for when a run starts. A tool of `tools` wins over one of the same name. */
+  toolSources?: ToolSource[];
+  /** How long the tool sources may take when a run starts, in milliseconds. Default 5 000. */
+  toolSourceTimeoutMs?: number;
+  /**
+   * Decides a tool call, before the tool's own `policy`. Return nothing to
+   * leave it to that. Without either, a host tool runs at once and a tool that
+   * a client provides asks the user.
+   */
+  toolPolicy?: (call: ToolCallInfo) => ToolPolicy | undefined;
+  /**
+   * Characters of text one tool result may add to the conversation. What is
+   * over is cut, with a line that says so. Default 40 000.
+   */
+  toolResultLimit?: number;
+  /** How long a tool that a client provides may take, in milliseconds. Default 60 000. */
+  providedToolTimeoutMs?: number;
   /** Single-purpose model calls that clients invoke by name. */
   tasks?: TaskDefinition[];
   /**

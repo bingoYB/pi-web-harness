@@ -10,6 +10,7 @@ import {
   sessionTitle,
 } from "@pi-web/persistence";
 import {
+  type Approval,
   type Command,
   HarnessError,
   type Message,
@@ -37,7 +38,9 @@ import {
   userEntry,
   withToolStatus,
 } from "./projection.js";
+import type { ToolBridge } from "./tool-bridge.js";
 import type {
+  HostTool,
   InputDescription,
   ModelBinding,
   ModelResolver,
@@ -60,6 +63,9 @@ const REQUEST_TTL = 7 * 24 * 60 * 60 * 1000;
 
 /** How often one run may send the model back to correct blocks a response format refused. */
 const MAX_CORRECTIONS = 2;
+
+/** Characters of text one tool result may add to the conversation, unless the host says otherwise. */
+const RESULT_LIMIT = 40_000;
 
 const NOT_RUN = "The run ended before this tool call was carried out.";
 const NO_OUTCOME =
@@ -127,6 +133,38 @@ function session(record: SessionRecord, messages: Message[]): Session {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** A run that ended waits for nobody. */
+function settled<R extends Run>(run: R): R {
+  const { approvals: _waiting, ...rest } = run;
+  return rest as R;
+}
+
+type ToolContent = Awaited<ReturnType<HostTool["execute"]>>["content"];
+/** Cut the text of a tool result to `limit` characters, and say that it was cut. */
+function capped(content: ToolContent, limit: number) {
+  const total = content.reduce(
+    (sum, part) => sum + (part.type === "text" ? part.text.length : 0),
+    0,
+  );
+  if (total <= limit) return undefined;
+  let left = limit;
+  const kept: ToolContent = [];
+  for (const part of content) {
+    if (part.type !== "text") {
+      kept.push(part);
+      continue;
+    }
+    const text = part.text.slice(0, left);
+    left -= text.length;
+    if (text) kept.push({ ...part, text });
+  }
+  kept.push({
+    type: "text",
+    text: `\n[Cut by the host: the first ${limit} of ${total} characters are shown.]`,
+  });
+  return { content: kept };
+}
+
 /** Sessions and their runs: admission, ownership, streaming, history and recovery. */
 export function createRuns(
   options: RuntimeOptions,
@@ -134,7 +172,19 @@ export function createRuns(
   resolver: ModelResolver,
   publish: (event: SessionEvent) => void,
   lifetime: AbortSignal,
+  bridge: ToolBridge,
 ) {
+  /** Tool calls that wait for the user, by approval id. */
+  const waiting = new Map<
+    string,
+    {
+      sessionId: string;
+      tool: string;
+      decide(decision: "allow" | "deny"): void;
+    }
+  >();
+  /** Tools the user allowed for the rest of a session, by session id. Kept while this host lives. */
+  const remembered = new Map<string, Set<string>>();
   /** By session id. A session is here while this host owns its run. */
   const lives = new Map<string, Live>();
   /** The same runs by run id. */
@@ -374,7 +424,7 @@ export function createRuns(
       live.entries.push({ runId: live.runId, message: result });
     live.record.entryCount += unanswered.length;
     setRun(live, {
-      ...run,
+      ...settled(run),
       status: cancelled ? "cancelled" : error ? "failed" : "completed",
       endedAt: now,
       ...(error && !cancelled ? { error } : {}),
@@ -499,7 +549,7 @@ export function createRuns(
         for (const result of danglingResults(history, why, now))
           tx.putEntry(stored.entryCount++, { runId: run.id, message: result });
         stored.run = {
-          ...stored.run,
+          ...settled(stored.run),
           status: "interrupted",
           endedAt: now,
           ...(stored.run.tools
@@ -619,6 +669,90 @@ export function createRuns(
     };
   }
 
+  /**
+   * Decide a tool call by its policy. For `ask` the run shows the call as an
+   * approval and waits for `approval.resolve`. Cancelling the run answers no.
+   * Returns nothing when the call may go ahead.
+   */
+  async function permit(
+    live: Live,
+    toolCallId: string,
+    tool: string,
+    args: unknown,
+    tools: HostTool[],
+    signal?: AbortSignal,
+  ) {
+    const sessionId = live.record.id;
+    const provided = bridge.has(tool);
+    const policy =
+      options.toolPolicy?.({
+        sessionId,
+        runId: live.runId,
+        tool,
+        args,
+        provided,
+      }) ??
+      tools.find((one) => one.name === tool)?.policy ??
+      (provided ? "ask" : "auto");
+    if (policy === "deny")
+      return { block: true, reason: "This tool is not allowed here." };
+    if (policy !== "ask" || remembered.get(sessionId)?.has(tool))
+      return undefined;
+    const approval: Approval = {
+      id: crypto.randomUUID(),
+      toolCallId,
+      tool,
+      args,
+    };
+    const show = (change: (list: Approval[]) => Approval[]) =>
+      enqueue(live, async () => {
+        const run = live.record.run;
+        if (run?.status !== "running") return;
+        await room(live, 1);
+        const next = change(run.approvals ?? []);
+        setRun(live, next.length ? { ...run, approvals: next } : settled(run));
+        await save(live);
+      });
+    const decision = await new Promise<"allow" | "deny">((resolve) => {
+      if (signal?.aborted) return resolve("deny");
+      signal?.addEventListener("abort", () => resolve("deny"), { once: true });
+      waiting.set(approval.id, { sessionId, tool, decide: resolve });
+      show((list) => [...list, approval]).catch(() => resolve("deny"));
+    });
+    waiting.delete(approval.id);
+    await show((list) => list.filter((one) => one.id !== approval.id)).catch(
+      () => undefined,
+    );
+    return decision === "allow"
+      ? undefined
+      : { block: true, reason: "The user did not allow this tool call." };
+  }
+
+  /** The tools of the sources, each given the same bounded time. */
+  async function sourced() {
+    const sources = options.toolSources ?? [];
+    if (!sources.length) return [];
+    const patience = AbortSignal.any([
+      lifetime,
+      AbortSignal.timeout(options.toolSourceTimeoutMs ?? 5000),
+    ]);
+    const late = new Promise<HostTool[]>((resolve) =>
+      patience.addEventListener("abort", () => resolve([]), { once: true }),
+    );
+    const lists = await Promise.all(
+      sources.map((source) =>
+        Promise.race([
+          // A source that fails leaves the run with the tools of the others.
+          Promise.resolve()
+            .then(() => source.tools(patience))
+            .catch(() => []),
+          late,
+        ]),
+      ),
+    );
+    return lists.flat();
+  }
+
   async function start(c: Extract<Command, { type: "run.start" }>) {
     const described = describe(c.input);
     const current = await store.read(c.sessionId, async (tx) => ({
@@ -632,6 +766,7 @@ export function createRuns(
       ? undefined
       : await resolver.resolve(c.model, lifetime);
     const format = binding ? beginFormat(c) : undefined;
+    const found = binding ? await sourced() : [];
     const id = crypto.randomUUID();
     const release = await acquire(id);
     if (!release)
@@ -706,16 +841,36 @@ export function createRuns(
       });
       if (!admitted.admitted || !binding) return { id: admitted.runId };
       const { record, history, first } = admitted.admitted;
+      // The host's own tools, those found at run time, and those that clients
+      // provide right now. The first of a name wins.
+      const tools: HostTool[] = [];
+      for (const tool of [
+        ...(options.tools ?? []),
+        ...found,
+        ...bridge.tools(),
+      ])
+        if (!tools.some((one) => one.name === tool.name)) tools.push(tool);
       const agent = new Agent({
         initialState: {
           model: binding.model,
           systemPrompt: [options.systemPrompt, format?.systemPrompt]
             .filter(Boolean)
             .join("\n\n"),
-          tools: options.tools ?? [],
+          tools,
         },
         streamFn: binding.streamFn,
-        beforeToolCall: options.beforeToolCall,
+        beforeToolCall: async (context, signal) => {
+          const own = await options.beforeToolCall?.(context, signal);
+          if (own?.block) return own;
+          const { id: callId, name } = context.toolCall;
+          return (
+            (await permit(live, callId, name, context.args, tools, signal)) ??
+            own
+          );
+        },
+        // Applied before the result enters the history, so one large page cannot fill the context.
+        afterToolCall: async ({ result }) =>
+          capped(result.content, options.toolResultLimit ?? RESULT_LIMIT),
         sessionId: c.sessionId,
       });
       agent.state.messages = [
@@ -840,6 +995,7 @@ export function createRuns(
     },
     async remove(sessionId: string) {
       await change(sessionId, () => "remove");
+      remembered.delete(sessionId);
     },
     async cancel(runId: string) {
       const live = active.get(runId);
@@ -853,6 +1009,20 @@ export function createRuns(
       if (record.run?.id !== runId || record.run.status !== "running") return;
       if (!(await recover(record)))
         throw new HarnessError("NOT_OWNER", "Another host owns the active run");
+    },
+    /** Answer a tool call that waits for the user. */
+    resolveApproval(c: Extract<Command, { type: "approval.resolve" }>) {
+      const call = waiting.get(c.approvalId);
+      if (!call)
+        throw new HarnessError(
+          "APPROVAL_NOT_FOUND",
+          "No tool call waits for this answer here",
+        );
+      if (c.decision === "allow" && c.remember === "session") {
+        const allowed = remembered.get(call.sessionId) ?? new Set();
+        remembered.set(call.sessionId, allowed.add(call.tool));
+      }
+      call.decide(c.decision);
     },
     async dispose() {
       for (const live of active.values()) live.agent.abort();

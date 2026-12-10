@@ -37,6 +37,11 @@ import {
   checkWebProviders,
 } from "./provider-fixture.mjs";
 import { serveStatic } from "./static-server.mjs";
+import {
+  checkApprovals,
+  checkExtensionTools,
+  checkProvidedTools,
+} from "./tools-fixture.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRoot = resolve(root, "examples/web/dist");
@@ -155,6 +160,14 @@ try {
   );
   await checkA2uiEmbed(page, url);
   console.log("PASS generated interface in a page without a framework");
+  await checkApprovals(page, url);
+  console.log(
+    "PASS tool approval: nothing runs before the answer, a no is a tool error, a yes for the chat is asked once",
+  );
+  await checkProvidedTools(page, url);
+  console.log(
+    "PASS a tool the page provides and a tool of an MCP server, each after an approval",
+  );
   await checkKeyboard(page, url);
   console.log(
     "PASS keyboard only: open, write, send, reach every control, close",
@@ -188,9 +201,7 @@ try {
     );
     await page.goto(`${url}/test-document`);
     await page.bringToFront();
-    await completeRun(panel, "Extension document marker 7281", {
-      background: true,
-    });
+    await checkExtensionTools(panel, "Extension document marker 7281");
     await panel.reload();
     await openChat(panel, { background: true });
     await panel
@@ -198,7 +209,9 @@ try {
       .filter({ hasText: "Extension document marker 7281" })
       .first()
       .waitFor();
-    console.log("PASS MV3 panel, background worker, tab tool and reconnect");
+    console.log(
+      "PASS MV3 panel, background worker, content-script tool after an approval, and reconnect",
+    );
     await checkExtensionProviders(
       context,
       extensionId,

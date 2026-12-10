@@ -19,6 +19,29 @@ export async function openChat(page, { background = false } = {}) {
   await page.getByTestId("prompt").waitFor({ state: "attached" });
 }
 
+/**
+ * Answer the tool call that waits for the user: `allow`, `always` or `deny`.
+ * The buttons work a moment after the question appears, so wait for that.
+ */
+export async function answerApproval(
+  page,
+  how = "allow",
+  { background = false, tool } = {},
+) {
+  const question = page.locator(
+    tool
+      ? `[data-testid="approval"][data-tool="${tool}"]`
+      : '[data-testid="approval"]',
+  );
+  await question.first().waitFor({ state: "attached", timeout: 20000 });
+  const button = question.first().getByTestId(`approval-${how}`);
+  await page.waitForFunction(
+    (element) => !element.disabled,
+    await button.elementHandle(),
+  );
+  await press(button, background);
+}
+
 /** Show the settings page of the chat. */
 export async function openSettings(page, options) {
   await openChat(page, options);
@@ -32,11 +55,18 @@ export async function openSettings(page, options) {
  * answer that quotes `marker`. `answer` is text only the expected model
  * writes. `model` picks one in the composer first. `toolResult: false` skips
  * the check of the default tool card, for a page that draws its own.
+ * `approve` allows the tool call the run asks about.
  */
 export async function completeRun(
   page,
   marker,
-  { background = false, answer = "", model, toolResult = true } = {},
+  {
+    background = false,
+    answer = "",
+    model,
+    toolResult = true,
+    approve = false,
+  } = {},
 ) {
   await openChat(page, { background });
   // A new session, so that everything on screen afterwards belongs to this run.
@@ -47,6 +77,8 @@ export async function completeRun(
   if (model !== undefined) await page.getByTestId("model").selectOption(model);
   await page.getByTestId("prompt").fill("读取当前文档");
   await press(page.getByTestId("send"), background);
+  // `approve` says the tool asks first: allow it.
+  if (approve) await answerApproval(page, "allow", { background });
   await page
     .locator('[data-testid="run-status"][data-status="completed"]')
     .waitFor({ state: "attached", timeout: 20000 });

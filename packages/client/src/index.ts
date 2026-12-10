@@ -6,3 +6,4 @@ export {
   type TaskRunOptions,
 } from "./client.js";
 export { applyEvent } from "./session-state.js";
+export { type ClientTool, provideTools, type StopProviding } from "./tools.js";

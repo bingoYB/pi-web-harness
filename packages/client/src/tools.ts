@@ -1,0 +1,108 @@
+import {
+  type ClientTransport,
+  type Command,
+  PROTOCOL_VERSION,
+  type ToolSpec,
+} from "@pi-web/protocol";
+
+/** A tool that runs where the client is, for example in a page that can read its own DOM. */
+export interface ClientTool extends ToolSpec {
+  /**
+   * Returns the text the model reads. Throw to report a failure. `args` are
+   * what the model wrote: check them before acting on them.
+   */
+  execute(
+    args: unknown,
+    context: { signal: AbortSignal },
+  ): Promise<string> | string;
+}
+
+/**
+ * Stops providing. `ready` settles once the host has the tools, or rejects
+ * with its reason. `announce` tells the host again, for a transport that has
+ * connected to a host that started anew.
+ */
+export type StopProviding = (() => void) & {
+  ready: Promise<void>;
+  announce(): Promise<void>;
+};
+
+type Body = Command extends infer C
+  ? C extends { v: unknown }
+    ? Omit<C, "v">
+    : never
+  : never;
+
+/**
+ * Offer tools to the host over a transport, until the returned function is
+ * called. The host asks the user before it runs one, unless its policy says
+ * otherwise.
+ */
+export function provideTools(
+  transport: ClientTransport,
+  tools: ClientTool[],
+): StopProviding {
+  const providerId = crypto.randomUUID();
+  const specs = tools.map(({ name, description, parameters }) => ({
+    name,
+    description,
+    parameters,
+  }));
+  const running = new Map<string, AbortController>();
+  const request = (command: Body) =>
+    transport.request({ v: PROTOCOL_VERSION, ...command } as Command);
+  const announce = async () => {
+    await request({ type: "tools.provide", providerId, tools: specs });
+  };
+
+  const off = transport.subscribe((event) => {
+    if (!("providerId" in event) || event.providerId !== providerId) return;
+    if (event.kind === "tool.cancel") {
+      running.get(event.invocationId)?.abort();
+      return;
+    }
+    const { invocationId, tool: name, args } = event;
+    const tool = tools.find((one) => one.name === name);
+    const controller = new AbortController();
+    running.set(invocationId, controller);
+    void (async () => {
+      let text: string;
+      let isError = false;
+      try {
+        if (!tool) throw new Error(`Unknown tool "${name}"`);
+        text = String(await tool.execute(args, { signal: controller.signal }));
+      } catch (error) {
+        isError = true;
+        text = error instanceof Error ? error.message : String(error);
+      }
+      running.delete(invocationId);
+      // A cancelled call is answered by the host itself.
+      if (!controller.signal.aborted)
+        await request({
+          type: "tools.result",
+          invocationId,
+          text,
+          isError,
+        }).catch(() => undefined);
+    })();
+  });
+
+  const ready = announce();
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    off();
+    for (const controller of running.values()) controller.abort();
+    running.clear();
+    void request({ type: "tools.provide", providerId, tools: [] }).catch(
+      () => undefined,
+    );
+  };
+  // A failed first announcement is the caller's to handle, through `ready`.
+  ready.catch(stop);
+  return Object.assign(stop, {
+    ready,
+    announce: () => (stopped ? Promise.resolve() : announce()),
+  });
+}

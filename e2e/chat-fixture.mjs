@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { completeRun, openSettings } from "./chat.mjs";
 
-const axePath = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
+export const axePath = createRequire(import.meta.url).resolve(
+  "axe-core/axe.min.js",
+);
 
 /** A policy with no exception for inline script, inline style or eval. */
 export const STRICT_POLICY = [
@@ -455,7 +457,7 @@ export async function checkKeyboard(page, url) {
   assert.ok(await focused(launcher), "focus returns to the launcher");
 }
 
-async function audit(page, host, state, { text = true } = {}) {
+export async function audit(page, host, state, { text = true } = {}) {
   const { violations, checked } = await page.evaluate(async (selector) => {
     const result = await window.axe.run(document.querySelector(selector), {
       runOnly: {

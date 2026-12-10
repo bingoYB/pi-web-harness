@@ -3,7 +3,11 @@ import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import type { HostTool, ResponseFormat } from "@pi-web/runtime-host";
+import type {
+  HostTool,
+  ResponseFormat,
+  RuntimeOptions,
+} from "@pi-web/runtime-host";
 
 interface Extras {
   /** Ways to answer with more than text. The page that wants one brings its code. */
@@ -12,6 +16,10 @@ interface Extras {
   demoReply?: (input: string) => string | undefined;
   /** Keeps the sessions of a page apart from those of the other pages. */
   database?: string;
+  /** Whether a tool call runs at once or waits for the user. Default: at once. */
+  toolPolicy?: RuntimeOptions["toolPolicy"];
+  /** Tools found at run time, such as those of an MCP server. */
+  toolSources?: RuntimeOptions["toolSources"];
 }
 
 /**
@@ -20,7 +28,13 @@ interface Extras {
  */
 export async function startHarness(
   readText: () => string,
-  { responseFormats, demoReply, database = "document" }: Extras = {},
+  {
+    responseFormats,
+    demoReply,
+    database = "document",
+    toolPolicy,
+    toolSources,
+  }: Extras = {},
 ) {
   const readDocument: HostTool = {
     name: "read_document",
@@ -56,6 +70,8 @@ export async function startHarness(
     store,
     tools: [readDocument],
     responseFormats,
+    toolPolicy,
+    toolSources,
   });
   return { client, gatewayModel };
 }

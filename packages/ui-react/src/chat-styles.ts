@@ -259,6 +259,18 @@ export const chatStyles = `
 .pi-tool-name.pi-tool-label { padding: 6px 10px; background: var(--_surface); }
 .pi-tool [data-error="true"] pre { color: var(--_danger); }
 
+.pi-approvals { flex: none; padding: 0 10px; }
+.pi-approval {
+  margin: 8px 0 0; padding: 8px 10px 10px; min-width: 0;
+  border: 1px solid var(--_accent); border-radius: 8px; background: var(--_surface);
+}
+.pi-approval legend { padding: 0 4px; font-weight: 600; overflow-wrap: anywhere; }
+.pi-approval pre {
+  margin: 4px 0 0; padding: 6px 8px; max-height: 9em; overflow: auto; border-radius: 6px;
+  background: var(--_code); font-family: var(--_mono); font-size: 0.88em; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.pi-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
 .pi-composer { flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--_border); }
 .pi-composer textarea {
   display: block; width: 100%; resize: none; padding: 8px 10px; max-height: 12em;

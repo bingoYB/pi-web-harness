@@ -140,3 +140,31 @@ const total = (files) => kB(files.reduce((sum, file) => sum + gzip(file), 0));
 console.log(
   `A2UI is only where it was asked for. With it: worker ${kB(gzip(join(variant, "background.js")))} gzip (without: ${kB(gzip(join(extension, "background.js")))}), side panel ${total(pageGraph(variant, "index.html"))} (without: ${total(pageGraph(extension, "index.html"))})`,
 );
+
+// MCP and the tools page: the pages that did not ask for MCP do not carry it,
+// and the content script stays small, since it is put into other people's pages.
+const MCP = "mcp-protocol-version";
+const carries = (file) => readFileSync(file, "utf8").includes(MCP);
+for (const page of ["index.html", "embed.html", "element.html", "a2ui.html"])
+  assert.equal(
+    pageGraph(web, page).some(carries),
+    false,
+    `examples/web ${page} loads no MCP code`,
+  );
+assert.ok(pageGraph(web, "tools.html").some(carries));
+const CONTENT_BUDGET = 4_000;
+const contentSize = gzip(join(extension, "content.js"));
+assert.ok(
+  contentSize <= CONTENT_BUDGET,
+  `the content script is ${kB(contentSize)}, over the budget of ${kB(CONTENT_BUDGET)}`,
+);
+assert.equal(
+  /indexedDB|session\.list|provider\.setKey/.test(
+    readFileSync(join(extension, "content.js"), "utf8"),
+  ),
+  false,
+  "the content script carries no storage and no client for sessions or settings",
+);
+console.log(
+  `MCP is only on the page that asked for it. The extension's content script is ${kB(contentSize)} gzip (budget ${kB(CONTENT_BUDGET)}).`,
+);

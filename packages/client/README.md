@@ -21,6 +21,37 @@ await client.runs.cancel(run.id);
 off();
 ```
 
+## Approvals and tools
+
+A run that waits for the user before a tool call says so in `session.run`:
+
+```ts
+for (const approval of session.run?.approvals ?? []) {
+  // approval.tool, approval.args: model output, show them as text
+  await client.approvals.resolve(approval.id, "allow", { remember: "session" });
+}
+```
+
+A client can lend the host tools that run where the client is, for as long as
+it is connected:
+
+```ts
+const stop = client.tools.provide([
+  {
+    name: "read_selection",
+    description: "Read the text the user has selected.",
+    parameters: { type: "object", properties: {} },
+    execute: (args, { signal }) => getSelection()?.toString() ?? "",
+  },
+]);
+await stop.ready; // rejects if the host refused them, for example for a name that is taken
+stop();
+```
+
+`execute` returns the text the model reads, and throws to report a failure.
+Its `args` are what the model wrote: check them before acting on them. The host
+asks the user before it runs a provided tool, unless its policy says otherwise.
+
 ## Following a session
 
 The host reports each change as a small event: a message added, text appended,

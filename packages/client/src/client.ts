@@ -34,6 +34,7 @@ import {
   type TaskResult,
 } from "@pi-web/protocol";
 import { applyEvent } from "./session-state.js";
+import { type ClientTool, provideTools } from "./tools.js";
 
 /** Progress of a running task: text appended to the reply, or a tool changing state. */
 export type TaskProgress =
@@ -262,6 +263,35 @@ export function createClient(transport: ClientTransport) {
           clearTimeout(retry);
           off();
         };
+      },
+    },
+    approvals: {
+      /**
+       * Answer a tool call that waits for the user. It is in `run.approvals`
+       * of the session. `remember: "session"` allows the tool for the rest of
+       * the session.
+       */
+      async resolve(
+        approvalId: string,
+        decision: "allow" | "deny",
+        options: { remember?: "session" } = {},
+      ) {
+        await send({
+          type: "approval.resolve",
+          approvalId,
+          decision,
+          ...(options.remember ? { remember: options.remember } : {}),
+        });
+      },
+    },
+    tools: {
+      /**
+       * Offer tools that run in this client, for as long as it is connected.
+       * Returns the function that stops it. Await its `ready` to learn whether
+       * the host accepted them.
+       */
+      provide(tools: ClientTool[]) {
+        return provideTools(transport, tools);
       },
     },
     runs: {

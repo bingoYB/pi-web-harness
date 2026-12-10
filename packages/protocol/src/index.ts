@@ -17,10 +17,12 @@ export {
   isStorageUsage,
   isTaskInfo,
   isTaskResult,
+  isToolSpec,
   isUsage,
 } from "./guards.js";
 export {
   type A2uiCapabilities,
+  type Approval,
   type ClientTransport,
   type Command,
   type HarnessEvent,
@@ -55,6 +57,7 @@ export {
   type TaskResult,
   type TaskUsage,
   type ToolCallRecord,
+  type ToolSpec,
   type ToolStatus,
   type Usage,
 } from "./types.js";

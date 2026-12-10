@@ -219,6 +219,7 @@ export async function checkExtensionProviders(
     background: true,
     answer: "Fixture read",
     model: MODEL_OPTION,
+    approve: true,
   });
   const completions = endpoint.requests.filter(
     (request) => request.path === "/v1/chat/completions",

@@ -10,7 +10,7 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.5，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> **状态：v0.6，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
 > 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -53,25 +53,25 @@ flowchart LR
 
 ## 当前可用的能力
 
-| 领域                                             | 现状                                                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| 支持流式输出和工具调用的 Agent 循环              | 可用                                                                                              |
-| 网页适配器，含多标签页协调                       | 可用                                                                                              |
-| MV3 扩展适配器，含自动重连的客户端               | 可用                                                                                              |
-| 会话持久化到 IndexedDB                           | 可用，按最近使用排序，可重命名和删除                                                              |
-| 幂等的 `run.start`、取消、中断运行恢复           | 可用                                                                                              |
-| 显式长期记忆（`put`、`search`、`delete`）        | 可用                                                                                              |
-| 任务：输入有类型、输出经过校验的单项模型调用     | 可用                                                                                              |
-| 模型直连：用户自行添加 Provider，密钥加密存储    | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。 |
-| 能说明端点为什么不能用的连接测试                 | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                       |
-| 可嵌入的对话应用：会话、Markdown、工具调用、设置 | 可用，形式为 React 组件、函数调用或自定义元素，有英文和简体中文                                   |
-| 样式隔离、严格 CSP、键盘操作、无障碍检查         | 可用，每一项都有浏览器测试                                                                        |
-| 结构化消息（思考过程、工具参数、图片、用量）     | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                      |
-| 增量事件，漏掉事件后自动重新同步                 | 可用                                                                                              |
-| 运行失败或取消后保留模型历史                     | 可用，保留到最后一条完成的消息                                                                    |
-| 工具审批、内容脚本工具、MCP                      | 尚未支持                                                                                          |
-| 基于 A2UI 的生成式 UI（可选开启）                | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                |
-| npm 包                                           | 尚未发布                                                                                          |
+| 领域                                                                 | 现状                                                                                                                                      |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| 支持流式输出和工具调用的 Agent 循环                                  | 可用                                                                                                                                      |
+| 网页适配器，含多标签页协调                                           | 可用                                                                                                                                      |
+| MV3 扩展适配器，含自动重连的客户端                                   | 可用                                                                                                                                      |
+| 会话持久化到 IndexedDB                                               | 可用，按最近使用排序，可重命名和删除                                                                                                      |
+| 幂等的 `run.start`、取消、中断运行恢复                               | 可用                                                                                                                                      |
+| 显式长期记忆（`put`、`search`、`delete`）                            | 可用                                                                                                                                      |
+| 任务：输入有类型、输出经过校验的单项模型调用                         | 可用                                                                                                                                      |
+| 模型直连：用户自行添加 Provider，密钥加密存储                        | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。                                         |
+| 能说明端点为什么不能用的连接测试                                     | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                                                               |
+| 可嵌入的对话应用：会话、Markdown、工具调用、设置                     | 可用，形式为 React 组件、函数调用或自定义元素，有英文和简体中文                                                                           |
+| 样式隔离、严格 CSP、键盘操作、无障碍检查                             | 可用，每一项都有浏览器测试                                                                                                                |
+| 结构化消息（思考过程、工具参数、图片、用量）                         | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                                                              |
+| 增量事件，漏掉事件后自动重新同步                                     | 可用                                                                                                                                      |
+| 运行失败或取消后保留模型历史                                         | 可用，保留到最后一条完成的消息                                                                                                            |
+| 先询问再执行的工具、由页面或内容脚本提供的工具、HTTP 上的 MCP 服务器 | 支持。每次调用都有策略，对话里有确认提示，单条结果可增加的内容有上限。用脚本化的模型和 MCP 测试替身验证过，尚未用真实的模型和服务器验证。 |
+| 基于 A2UI 的生成式 UI（可选开启）                                    | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                                                        |
+| npm 包                                                               | 尚未发布                                                                                                                                  |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
 
@@ -89,6 +89,7 @@ pnpm dev:web
 要使用真实模型，打开助手标题栏中的设置，添加一个 Provider，测试它，然后在发送按钮旁选择它的模型。
 页面必须处于安全上下文，`localhost` 满足这一条件。另有两个页面展示不使用框架时的同一个对话应用：
 `/embed.html` 使用函数调用，`/element.html` 使用自定义元素。
+`/tools.html` 在每次工具调用之前先询问，`/a2ui.html` 用一个表单来回答。
 
 扩展示例：
 
@@ -98,6 +99,7 @@ pnpm build:extension
 
 在 Chrome 或 Edge 116 及以上版本中，以“加载已解压的扩展程序”方式加载 `examples/extension/dist`。
 打开一个普通网页，点击扩展图标授权访问该标签页，然后在侧边栏发送消息。
+面板会在读取页面之前先询问你。
 Provider 可以在侧边栏的设置中添加，也可以在扩展的选项页中添加，两者都会请求访问你所填写的主机。
 
 两个示例各有说明：[examples/web](./examples/web) 和 [examples/extension](./examples/extension)。
@@ -151,7 +153,9 @@ import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
 const client = connectExtensionClient();
 ```
 
-Host 只接受来自扩展自身页面的连接，内容脚本会被拒绝。Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
+Host 只接受来自扩展自身页面的连接。内容脚本会被拒绝，除非你开启 `contentTools`，
+而开启之后它也只能提供工具，别的什么都做不了，见[工具](#工具)。
+Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
 
 ### 对话应用
 
@@ -260,7 +264,64 @@ const readDocument: HostTool = {
 };
 ```
 
-向 Host 传入 `beforeToolCall`，可以在工具执行前检查或拦截调用。
+**先询问。** 给工具加上 `policy: "ask"`，运行就会在每次调用之前等待用户。
+对话里会显示工具和它的参数，并给出三个回答：允许、本次对话中都允许、不允许。
+“不允许”会作为工具错误到达模型，运行继续进行。
+Host 上的 `toolPolicy` 可以逐次调用地做决定，并且先于工具自己的策略：
+
+```ts
+createWebHarness({
+  tools: [readDocument, { ...sendMail, policy: "ask" }],
+  toolPolicy: ({ tool, args, provided }) =>
+    tool === "delete_everything" ? "deny" : undefined,
+});
+```
+
+**在页面所在之处运行的工具。** 客户端可以在保持连接期间把自己的工具借给 Host。
+Host 在运行其中任何一个之前都会询问用户，除非你的策略另有决定：
+
+```ts
+const stop = client.tools.provide([
+  {
+    name: "highlight_text",
+    description: "Highlight a passage of the document on the page.",
+    parameters: { type: "object", properties: { text: { type: "string" } } },
+    execute: (args) => highlight(args), // check `args`: the model wrote them
+  },
+]);
+```
+
+在扩展中，页面只能从内容脚本里读取。在后台开启 `contentTools`，再从脚本里提供工具。
+它在运行开始时才为前台的标签页建立连接，而这个连接除了提供工具什么都做不了：
+
+```ts
+// background.ts: `inject` puts the script into the tab on demand, which works with `activeTab`
+startExtensionHost({ ...model, contentTools: { inject: "content.js" } });
+
+// content.ts
+import { provideContentTools } from "@pi-web/adapter-webextension/content";
+import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+
+provideContentTools([readPageText(), readSelection()]);
+```
+
+**MCP 服务器。** 可以通过 HTTP 访问的服务器经由 `toolSources` 成为工具。
+它们的每个工具都会先询问，除非你另有设置：
+
+```ts
+import { createMcpTools } from "@pi-web/mcp";
+
+const mcp = createMcpTools({
+  servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
+});
+createWebHarness({ toolSources: [mcp] /* ... */ });
+```
+
+在页面中，服务器必须允许页面的源。在扩展中，清单必须授予它的主机权限。
+工具返回的内容会在 `toolResultLimit` 个字符处截断，默认 40 000，这样一个很长的页面就不会占满上下文。
+工具结果是页面或服务器的内容：模型可能被它误导，这正是在运行会改动东西的工具之前先询问的原因。
+
+向 Host 传入 `beforeToolCall`，可以在这一切之前检查或拦截一次调用。
 
 ### 任务
 
@@ -444,18 +505,20 @@ const entries = await client.memory.search("user", "简短", ["style"]);
 
 ## 包
 
-| 包                                                                | 职责                                                                 |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                               |
-| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                             |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                       |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                       |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型           |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                                         |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host 与页面客户端                                 |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook             |
-| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React |
-| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器 |
+| 包                                                                | 职责                                                                    |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                                  |
+| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                                |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                          |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                          |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型              |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                                            |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及一个只能提供工具的内容脚本入口 |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                |
+| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React    |
+| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器    |
+| [`@pi-web/mcp`](./packages/mcp)                                   | 把 HTTP 上的 MCP 服务器变成 Host 的工具                                 |
+| [`@pi-web/extension-tools`](./packages/extension-tools)           | 给扩展用的现成工具：读取页面、读取选中内容、截取和切换标签页            |
 
 ## 仓库结构
 

@@ -17,6 +17,7 @@ corner.
 | `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own  |
 | `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                              |
 | `/a2ui.html`    | `src/a2ui.tsx`         | Generated interface: A2UI turned on in the host and in the chat. The demo model writes a form |
+| `/tools.html`   | `src/tools.tsx`        | Tools that ask first: a host tool, a tool the page provides, and optionally an MCP server     |
 | all pages       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                          |
 | `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                  |
 
@@ -60,6 +61,22 @@ your own, ask for something that needs several values.
 | `/a2ui.html?media=1`      | The model may use images, video and audio, and they load from this origin only        |
 | `/a2ui.html?renderer=off` | A chat without the renderer. The host is not asked for interface and answers in text. |
 | `/embed.html?a2ui=1`      | The same with `mountChat`, both halves loaded on demand                               |
+
+## Tools that ask first
+
+On `/tools.html` every tool call waits for your answer. Send any message: the
+offline demo model calls `read_document`, and the chat asks whether it may.
+Choose "don't allow" and the model gets a tool error and answers that. Choose
+"allow in this chat" and it is not asked again until you reload.
+
+The page also lends the host a tool of its own with `client.tools.provide`:
+`highlight_text` marks a passage of the document on the page. The demo model
+never calls it. A model of your own does when you ask it to highlight
+something.
+
+`/tools.html?mcp=/path` adds the tools of an MCP server at that path of the
+page's own origin, through `@pi-web/mcp`. This is the only page that imports
+that package.
 
 ## Things to try
 

@@ -15,6 +15,7 @@
     "@pi-web/a2ui": "workspace:*",
     "@pi-web/adapter-web": "workspace:*",
     "@pi-web/chat": "workspace:*",
+    "@pi-web/mcp": "workspace:*",
     "@pi-web/model-pi-ai": "workspace:*",
     "@pi-web/persistence": "workspace:*",
     "@pi-web/runtime-host": "workspace:*",

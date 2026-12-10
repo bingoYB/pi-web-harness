@@ -67,6 +67,27 @@ const { output } = await client.tasks.run(translate, { text, to: "English" });
 `loop: false`, the default, makes exactly one model request. `loop: true` lets
 the model call the task's `tools` until it answers or `maxTurns` is reached.
 
+## Tools
+
+`tools` are the host's own. `toolSources` are asked for more when a run starts,
+which is how the tools of an MCP server arrive
+([`@pi-web/mcp`](../mcp)). A client can lend tools too, with
+`client.tools.provide`.
+
+| Option                  | Meaning                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `tools[].policy`        | `"auto"`, `"ask"` or `"deny"`. Without it a host tool runs, and a tool that a client provides asks.                 |
+| `toolPolicy(call)`      | Decides one call, before the tool's policy: `{ sessionId, runId, tool, args, provided }`. Return nothing to pass.   |
+| `toolSources`           | `{ tools(signal) }[]`. A source that throws or is late adds no tools to that run.                                   |
+| `toolSourceTimeoutMs`   | How long the sources may take when a run starts. Default 5 000.                                                     |
+| `toolResultLimit`       | Characters of text one result may add to the conversation. Default 40 000. What is over is cut, and a line says so. |
+| `providedToolTimeoutMs` | How long a tool that a client provides may take. Default 60 000.                                                    |
+| `beforeToolCall`        | Passed to pi-agent-core. It runs first, and a call it blocks is not asked about.                                    |
+
+For `"ask"` the run waits with the call in `run.approvals`, until a client
+answers with `approval.resolve`. A no, and a `"deny"`, reach the model as a
+tool error, and the run goes on. Cancelling the run answers no.
+
 ## Response formats
 
 `responseFormats` is how an answer becomes more than text. A format adds to the
