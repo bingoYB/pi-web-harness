@@ -1,0 +1,131 @@
+import { createClient } from "@pi-web/client";
+import {
+  HarnessError, isSessionEvent, type ClientTransport, type Command, type SessionEvent,
+} from "@pi-web/protocol";
+import { PORT_NAME, record } from "./wire.js";
+
+type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+
+export function connectExtensionClient() {
+  const pending = new Map<string, Pending>();
+  const listeners = new Set<(event: SessionEvent) => void>();
+  const sessions = new Map<string, number>();
+  let port: chrome.runtime.Port | undefined;
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let backoff = 100;
+  let closed = false;
+  let connectedBefore = false;
+
+  function emit(event: SessionEvent) {
+    for (const listener of listeners) listener(event);
+  }
+
+  function scheduleReconnect() {
+    if (closed || reconnectTimer !== undefined) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined;
+      try { open(); } catch { scheduleReconnect(); }
+    }, backoff);
+    backoff = Math.min(backoff * 2, 5000);
+  }
+
+  function open(): chrome.runtime.Port {
+    if (closed) throw new Error("Extension client was disconnected");
+    if (port) return port;
+    const next = chrome.runtime.connect({ name: PORT_NAME });
+    port = next;
+    next.onMessage.addListener((message: unknown) => {
+      if (port !== next || !record(message)) return;
+      backoff = 100;
+      if (message.type === "event" && isSessionEvent(message.event)) {
+        emit(message.event);
+        return;
+      }
+      if (typeof message.id !== "string") return;
+      const call = pending.get(message.id);
+      if (!call) return;
+      if (message.type === "result") {
+        pending.delete(message.id);
+        call.resolve(message.value);
+      } else if (message.type === "failure") {
+        pending.delete(message.id);
+        call.reject(new HarnessError(String(message.code), String(message.message)));
+      }
+    });
+    next.onDisconnect.addListener(() => {
+      const message = chrome.runtime.lastError?.message;
+      if (port !== next) return;
+      port = undefined;
+      rejectPending(message ?? "Extension host disconnected");
+      scheduleReconnect();
+    });
+    if (connectedBefore) {
+      // Requests in flight may have committed before disconnect. Never replay a command.
+      for (const sessionId of sessions.keys()) {
+        void request({ v: 1, type: "session.get", sessionId }).then(snapshot => {
+          if (port !== next || !record(snapshot)) return;
+          const event = { kind: "snapshot", sessionId, sequence: snapshot.sequence, snapshot };
+          if (isSessionEvent(event)) emit(event);
+        }).catch(() => { /* A session can be absent or the worker can restart again. */ });
+      }
+    }
+    connectedBefore = true;
+    return next;
+  }
+
+  function rejectPending(message: string) {
+    const error = new HarnessError("DISCONNECTED", message);
+    for (const call of pending.values()) call.reject(error);
+    pending.clear();
+  }
+
+  function request(command: Command): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const current = open();
+      const id = crypto.randomUUID();
+      pending.set(id, { resolve, reject });
+      try {
+        current.postMessage({ type: "request", id, command });
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  const transport: ClientTransport = {
+    request,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  const client = createClient(transport);
+  const subscribe = client.sessions.subscribe;
+  client.sessions.subscribe = (sessionId, listener, onError) => {
+    sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1);
+    const off = subscribe(sessionId, listener, onError);
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      off();
+      const count = sessions.get(sessionId) ?? 0;
+      if (count <= 1) sessions.delete(sessionId);
+      else sessions.set(sessionId, count - 1);
+    };
+  };
+  open();
+  return Object.assign(client, {
+    disconnect() {
+      closed = true;
+      clearTimeout(reconnectTimer);
+      rejectPending("Extension client was disconnected");
+      const current = port;
+      port = undefined;
+      current?.disconnect();
+      sessions.clear();
+      listeners.clear();
+    },
+  });
+}

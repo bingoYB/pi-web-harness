@@ -1,0 +1,16 @@
+{
+  "name": "@pi-web/web-demo",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": {
+    "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/adapter-web": "workspace:*",
+    "@pi-web/model-pi-ai": "workspace:*",
+    "@pi-web/runtime-host": "workspace:*",
+    "@pi-web/ui-react": "workspace:*",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": { "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "vite": "^7.0.0" }
+}

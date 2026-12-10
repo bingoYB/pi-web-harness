@@ -1,0 +1,25 @@
+{
+  "name": "@pi-web/runtime-host",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@pi-web/protocol": "workspace:*",
+    "@pi-web/persistence": "workspace:*",
+    "@earendil-works/pi-agent-core": "1.8.0"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  }
+}

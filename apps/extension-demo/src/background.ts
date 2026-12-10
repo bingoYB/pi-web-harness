@@ -1,0 +1,37 @@
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { createDemoModel } from "@pi-web/model-pi-ai";
+import type { HostTool } from "@pi-web/runtime-host";
+
+const readDocument: HostTool = {
+  name: "read_document",
+  label: "读取当前网页",
+  description: "Read the selection or visible text in the active, user-authorized tab.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  async execute(_callId, _args, signal) {
+    signal?.throwIfAborted();
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id === undefined) throw new Error("未找到活动标签页。");
+    let result: string | undefined;
+    try {
+      const [frame] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => (window.getSelection()?.toString().trim() || document.body.innerText).slice(0, 12000),
+      });
+      result = frame?.result;
+    } catch {
+      throw new Error("无法读取此标签页。请在普通网页点击扩展图标授权后重试。");
+    }
+    signal?.throwIfAborted();
+    if (!result?.trim()) throw new Error("当前页面没有可读取的文字。");
+    return { content: [{ type: "text", text: result }], details: null };
+  },
+};
+
+startExtensionHost({
+  ...createDemoModel(),
+  tools: [readDocument],
+  databaseName: "pi-extension-document-demo",
+});
+chrome.runtime.onInstalled.addListener(() => {
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+});
