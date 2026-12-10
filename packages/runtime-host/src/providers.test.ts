@@ -58,10 +58,10 @@ async function finished(client: ReturnType<typeof createClient>, id: string) {
   return new Promise<Session>((resolve, reject) => {
     const off = client.sessions.subscribe(
       id,
-      ({ snapshot }) => {
-        if (snapshot.run && snapshot.run.status !== "running") {
+      ({ session }) => {
+        if (session.run && session.run.status !== "running") {
           off();
-          resolve(snapshot);
+          resolve(session);
         }
       },
       reject,
@@ -110,7 +110,12 @@ describe("providers through the protocol", () => {
       tools: [{ name: "read_document", status: "completed" }],
     });
     expect(done.model).toEqual(small);
-    expect(done.messages.at(-1)?.text).toContain("Lab notes");
+    const answer = done.messages.at(-1)?.parts[0];
+    expect(answer).toMatchObject({ type: "text" });
+    expect(JSON.stringify(answer)).toContain("Lab notes");
+    // The usage the endpoint reported, summed over the run's two requests.
+    expect(done.run?.usage).toMatchObject({ input: 14, output: 6 });
+    expect(done.run?.model).toEqual(small);
     // Two requests to the user's endpoint, with the user's key: the tool call, then the answer.
     expect(endpoint.requests).toHaveLength(2);
     for (const request of endpoint.requests)
@@ -157,20 +162,20 @@ describe("providers through the protocol", () => {
 
     // Every command that reads, plus the answers of the ones that write.
     const commands: Command[] = [
-      { v: 1, type: "provider.list" },
-      { v: 1, type: "provider.put", provider: profile },
-      { v: 1, type: "provider.test", providerId: "lab" },
-      { v: 1, type: "provider.test", providerId: "lab", modelId: "small" },
-      { v: 1, type: "credential.set", providerId: "lab", apiKey: key },
-      { v: 1, type: "model.list" },
-      { v: 1, type: "model.list", providerId: "lab", refresh: true },
-      { v: 1, type: "model.setDefault", model: small },
-      { v: 1, type: "model.default" },
-      { v: 1, type: "session.list" },
-      { v: 1, type: "session.get", sessionId: session.id },
-      { v: 1, type: "task.list" },
-      { v: 1, type: "task.run", id: "t1", name: "echo", input: {} },
-      { v: 1, type: "memory.search", scope: "s", query: "", tags: [] },
+      { v: 2, type: "provider.list" },
+      { v: 2, type: "provider.put", provider: profile },
+      { v: 2, type: "provider.test", providerId: "lab" },
+      { v: 2, type: "provider.test", providerId: "lab", modelId: "small" },
+      { v: 2, type: "credential.set", providerId: "lab", apiKey: key },
+      { v: 2, type: "model.list" },
+      { v: 2, type: "model.list", providerId: "lab", refresh: true },
+      { v: 2, type: "model.setDefault", model: small },
+      { v: 2, type: "model.default" },
+      { v: 2, type: "session.list" },
+      { v: 2, type: "session.get", sessionId: session.id },
+      { v: 2, type: "task.list" },
+      { v: 2, type: "task.run", id: "t1", name: "echo", input: {} },
+      { v: 2, type: "memory.search", scope: "s", query: "", tags: [] },
     ];
     const answers = [];
     for (const command of commands) answers.push(await host.request(command));
@@ -238,10 +243,15 @@ describe("providers through the protocol", () => {
     const failed = await finished(client, session.id);
     expect(failed.run).toMatchObject({
       status: "failed",
-      error: expect.stringContaining("401"),
+      error: {
+        code: "PROVIDER_ERROR",
+        message: expect.stringContaining("401"),
+      },
     });
     // The fixture echoes the key it was sent, as a careless gateway might. It stops at the host.
-    expect(failed.run?.error).toContain("Incorrect API key provided: [key]");
+    expect(failed.run?.error?.message).toContain(
+      "Incorrect API key provided: [key]",
+    );
     await expect(
       client.tasks.run(echo, { model: small }),
     ).rejects.toMatchObject({
@@ -319,39 +329,39 @@ describe("hosts without a provider registry", () => {
         code: "INVALID_COMMAND",
       });
     await invalid({
-      v: 1,
+      v: 2,
       type: "provider.put",
       provider: { ...profile, id: "Bad Id" },
     });
     await invalid({
-      v: 1,
+      v: 2,
       type: "provider.put",
       provider: { ...profile, kind: "other" },
     });
     await invalid({
-      v: 1,
+      v: 2,
       type: "provider.put",
       provider: { ...profile, headers: { "x-n": 1 } },
     });
     await invalid({
-      v: 1,
+      v: 2,
       type: "provider.put",
       provider: { ...profile, models: [{ id: "m", maxTokens: 0 }] },
     });
     await invalid({
-      v: 1,
+      v: 2,
       type: "credential.set",
       providerId: "lab",
       apiKey: "",
     });
     await invalid({
-      v: 1,
+      v: 2,
       type: "model.setDefault",
       model: { providerId: "lab" },
     });
-    await invalid({ v: 1, type: "model.setDefault" });
+    await invalid({ v: 2, type: "model.setDefault" });
     await invalid({
-      v: 1,
+      v: 2,
       type: "run.start",
       sessionId: "s",
       requestId: "r",

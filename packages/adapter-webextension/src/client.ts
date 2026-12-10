@@ -3,8 +3,9 @@ import {
   type ClientTransport,
   type Command,
   HarnessError,
-  isSessionEvent,
-  type SessionEvent,
+  type HarnessEvent,
+  isHarnessEvent,
+  PROTOCOL_VERSION,
 } from "@pi-web/protocol";
 import { endpointPattern, PORT_NAME, record } from "./wire.js";
 
@@ -25,7 +26,7 @@ export function requestEndpointPermission(baseUrl: string): Promise<boolean> {
 
 export function connectExtensionClient() {
   const pending = new Map<string, Pending>();
-  const listeners = new Set<(event: SessionEvent) => void>();
+  const listeners = new Set<(event: HarnessEvent) => void>();
   const sessions = new Map<string, number>();
   let port: chrome.runtime.Port | undefined;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -33,7 +34,7 @@ export function connectExtensionClient() {
   let closed = false;
   let connectedBefore = false;
 
-  function emit(event: SessionEvent) {
+  function emit(event: HarnessEvent) {
     for (const listener of listeners) listener(event);
   }
 
@@ -58,7 +59,7 @@ export function connectExtensionClient() {
     next.onMessage.addListener((message: unknown) => {
       if (port !== next || !record(message)) return;
       backoff = 100;
-      if (message.type === "event" && isSessionEvent(message.event)) {
+      if (message.type === "event" && isHarnessEvent(message.event)) {
         emit(message.event);
         return;
       }
@@ -85,7 +86,7 @@ export function connectExtensionClient() {
     if (connectedBefore) {
       // Requests in flight may have committed before disconnect. Never replay a command.
       for (const sessionId of sessions.keys()) {
-        void request({ v: 1, type: "session.get", sessionId })
+        void request({ v: PROTOCOL_VERSION, type: "session.get", sessionId })
           .then((snapshot) => {
             if (port !== next || !record(snapshot)) return;
             const event = {
@@ -94,7 +95,7 @@ export function connectExtensionClient() {
               sequence: snapshot.sequence,
               snapshot,
             };
-            if (isSessionEvent(event)) emit(event);
+            if (isHarnessEvent(event)) emit(event);
           })
           .catch(() => {
             /* A session can be absent or the worker can restart again. */

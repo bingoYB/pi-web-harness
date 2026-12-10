@@ -19,15 +19,34 @@ const ephemeral = createMemoryStore();
 | `createIndexedDBStore(name)` | Durable. Hosts that open the same database name share sessions. |
 | `createMemoryStore()`        | Process-local. For tests and throwaway hosts.                   |
 
-`Store.update(id, change)` runs a synchronous callback inside one transaction.
-The runtime host relies on this for run admission and ownership checks, so a
-custom store must keep that guarantee.
+A session is stored as separate records: the session itself, its messages, its
+model history, its runs and its admission records. `store.read(id, work)` and
+`store.write(id, work)` run `work` inside one transaction over them:
+
+```ts
+await store.write(sessionId, async (tx) => {
+  const session = await tx.session();
+  tx.putMessage(session.messageCount, message);
+  tx.putSession({ ...session, messageCount: session.messageCount + 1 });
+});
+```
+
+A `write` stores all of what `work` put, or nothing if it throws. The runtime
+host relies on this for run admission and ownership checks, so a custom store
+must keep that guarantee. Inside `work`, await only the calls of `tx`: an
+IndexedDB transaction ends when control returns to the event loop with no
+request pending.
+
+`store.list({ limit, cursor })` returns session records newest first, and
+`store.findRun(runId)` finds a run without reading sessions. A write that the
+browser refuses for lack of space rejects with code `STORAGE_QUOTA`.
 
 ## Schema
 
 The IndexedDB schema is a list of migration steps. A database of any older
-version runs the steps it has not seen, so a v0.1 database opens with its data
-intact. `SCHEMA_VERSION` is the version this build reads and writes. A change to
+version runs the steps it has not seen, so a v0.1 or v0.2 database opens with
+its data intact. Step 3 splits each session record into one record per message,
+history entry, run and admission record. `SCHEMA_VERSION` is the version this build reads and writes. A change to
 the schema is a new step, never an edit to a released one.
 
 ## Credential vault

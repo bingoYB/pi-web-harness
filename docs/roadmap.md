@@ -32,20 +32,22 @@ endpoint and a key, and has a working agent, with no backend involved._
 
 v0.1 built the hard foundation under that promise, which is a runtime that
 behaves correctly when tabs and service workers disappear. v0.2 built the
-promise itself in its first form: providers, keys and a connection test. The
-rest of the plan makes that agent better.
+promise itself in its first form: providers, keys and a connection test. v0.3
+rebuilt what travels and what is stored, so that a client can show what a run
+did and a long session stays cheap. The rest of the plan makes that agent
+better.
 
 | Area           | Has today                                                                                                                  | The promise needs                                                                                                            |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                          | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys.                 |
 | Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                    | A way around endpoints whose CORS policy refuses a client library's headers                                                  |
-| Protocol       | Text messages, full snapshots                                                                                              | Structured content, incremental events, usage, approvals                                                                     |
-| Storage        | One record per session, rewritten on every change. Ordered schema migrations.                                              | Append-friendly layout, quota handling, deletion                                                                             |
-| Run durability | A run tied to its tab or worker. History committed only on success.                                                        | Partial history kept. Runs that survive a closed tab. Resume.                                                                |
+| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors. | Images and files. Approvals. An event for provider changes.                                                                  |
+| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.       | Attachments. Compaction of long sessions.                                                                                    |
+| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.       | Runs that survive a closed tab. Resume.                                                                                      |
 | Tools          | Host-context tools and a veto hook                                                                                         | Tools that run in the page or a content script. A way to ask the user. MCP.                                                  |
-| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, on the default model or one the task names | Partial output while a task runs                                                                                             |
+| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks       | Partial values of a structured result                                                                                        |
 | Context        | The whole transcript, every turn                                                                                           | Budgeting, pruning and compaction                                                                                            |
-| UI             | A session panel and a provider settings form, with fixed Chinese labels                                                    | A complete conversation window that an application embeds: sessions, rich rendering, settings, i18n. Optional generative UI. |
+| UI             | A session panel that shows every part as plain text, and a provider settings form, with fixed Chinese labels               | A complete conversation window that an application embeds: sessions, rich rendering, settings, i18n. Optional generative UI. |
 | Distribution   | A workspace                                                                                                                | Published, versioned packages with a stable API                                                                              |
 
 ## 2. Target architecture
@@ -204,11 +206,15 @@ provider, and cannot be read back through the SDK.
 
 - Sign-in for providers that use OAuth, and a prompt for the vault passphrase.
   Both need UI that the v0.4 chat app brings.
-- An event for provider changes, with the incremental events of v0.3.
+- An event for provider changes. v0.3 did not add it. It moves to v0.4, where
+  the settings UI needs it.
 - A switch that removes the headers a client library adds, for endpoints whose
   CORS policy refuses them.
 
 ### v0.3 Protocol and storage v2
+
+**Status.** Built. Image parts and the attachment store moved to v0.7, where
+image attachments are planned.
 
 **Outcome.** The UI can render what actually happened in a run, long sessions
 stay cheap, and a failed run does not make the model forget.
@@ -222,110 +228,74 @@ stay cheap, and a failed run does not make the model forget.
 5. Session management: delete, rename, ordered and paged listing
 6. Usage accounting and typed error codes
 
-**Design**
+**Design.** The design is now a description of the code, in sections
+[5](./architecture.md#5-protocol), [6](./architecture.md#6-run-lifecycle) and
+[7](./architecture.md#7-persistence) of the architecture. In short:
 
-_Messages._
+- A **message** is a list of parts: text, thinking, tool calls with their
+  arguments and state, and tool results. An assistant message carries the usage
+  of its model request, and a run the sum. The projection from pi-agent-core
+  messages stays in one module of the host, so that upstream changes have one
+  place to land.
+- A session reports each change as a **small event**: a message added, text
+  appended to a part, a message replaced, the run or the session updated, the
+  session deleted. Events are numbered per session. A client applies the next
+  one, drops an old one and loads the session again when there is a gap. The
+  client package does this, and exports the reducer.
+- The host that owns a run numbers and sends events from memory and **writes at
+  fixed points**: a finished message, a tool starting and ending, the end of the
+  run, and once a second while a message streams. Each write reserves a block
+  of sequence numbers, so that a host which takes the session over after a
+  crash numbers its events above anything that was sent.
+- The **store** keeps one record per session, message, history entry, run and
+  admission record. Listing sessions reads no message, and finding a run reads
+  no session. Schema step 3 converts a v0.2 database.
+- The **model history grows with every finished message**. A run that fails or
+  is cancelled keeps its completed turns, and a tool call left without a result
+  is closed with one that says so.
+- Sessions are **listed** newest first in pages, **renamed** and **deleted**.
+- A **`hello`** command reports the protocol versions and capabilities of a
+  host. A command of another version fails with `UNSUPPORTED_VERSION`.
+- A task reports **progress** to a caller that passes `onProgress`: the reply's
+  text as it is written, and its tools.
+- `storage.usage` and `storage.persist` expose **storage pressure**, and a write
+  the browser refuses fails with `STORAGE_QUOTA`.
 
-```ts
-interface Message {
-  id: string;
-  role: "user" | "assistant" | "tool";
-  parts: Part[];
-  createdAt: number;
-  runId?: string;
-  model?: ModelRef;
-  usage?: {
-    input: number;
-    output: number;
-    cacheRead: number;
-    cacheWrite: number;
-  };
-}
+**What changed from the plan**
 
-type Part =
-  | { type: "text"; text: string }
-  | { type: "thinking"; text: string }
-  | {
-      type: "tool-call";
-      id: string;
-      name: string;
-      args: unknown;
-      status: ToolStatus;
-    }
-  | { type: "tool-result"; toolCallId: string; text: string; isError: boolean }
-  | { type: "image"; mediaType: string; attachmentId: string };
-```
-
-The projection from pi-agent-core messages stays in one module of the host, as
-it is today, so that upstream changes have one place to land.
-
-_Task progress._ A task resolves once, with its result. A caller that wants to
-show partial output passes a flag on `task.run`, and the host then emits the
-same text and tool deltas, keyed by the invocation id instead of a session.
-They are never persisted, because a task has no record to resynchronize from.
-
-_Events._ Snapshots remain as the resynchronization mechanism. Day-to-day
-traffic becomes deltas:
-
-| Event             | Carries                                                     |
-| ----------------- | ----------------------------------------------------------- |
-| `snapshot`        | The whole session, sent on subscribe and on request         |
-| `message.added`   | A new message                                               |
-| `message.delta`   | Text appended to one part of one message                    |
-| `message.updated` | A message replaced, for example a tool call changing status |
-| `run.updated`     | Run status and tool records                                 |
-| `session.updated` | Title and other metadata                                    |
-
-Every event carries the session's `sequence`, which increases by exactly one. A
-client applies an event when it is the next one, ignores it when it is old, and
-asks for a snapshot when there is a gap. This is the v0.1 rule generalized, and
-the extension client's reconnect path already works this way.
-
-Deltas are broadcast and not persisted one by one. The store checkpoints a
-streaming message on a timer and at its end. A host that recovers a session must
-continue from a sequence above anything that was broadcast, so the store
-persists a high-water mark ahead of use.
-
-_Version negotiation._ A `hello` command returns the protocol versions and
-capabilities a host supports. Clients pick the highest common version. v1
-commands keep working for one minor release.
-
-_Storage._
-
-| Store         | Key                      | Holds                                                                |
-| ------------- | ------------------------ | -------------------------------------------------------------------- |
-| `sessions`    | `id`                     | Title, timestamps, last model, sequence high-water mark, current run |
-| `messages`    | `[sessionId, index]`     | Display messages                                                     |
-| `entries`     | `[sessionId, index]`     | Model-facing history, append-only                                    |
-| `runs`        | `id`, indexed by session | Status, tools, usage, error                                          |
-| `requests`    | `[sessionId, requestId]` | Idempotency records with a creation time, so they can expire         |
-| `attachments` | `id`                     | Blobs                                                                |
-
-This removes the two scaling problems in v0.1: a streaming update no longer
-rewrites the whole session, and finding a run no longer scans every session.
-
-Migrations run as ordered steps inside the IndexedDB upgrade transaction. Each
-step has a test that opens a database captured at the previous version.
-
-_History per turn._ Model-facing entries are committed at each turn boundary,
-not only when a run completes. When a run fails or is cancelled, completed turns
-stay. A tool call left without a result is closed with a synthetic error result,
-because providers reject a history with a dangling tool call. After this change
-the model remembers exactly what the UI shows.
-
-_Storage pressure._ The host requests persistent storage, reports quota errors
-as a typed error, and exposes usage so an application can offer cleanup.
+| Planned                                                      | Built                                                                                              | Why                                                                                                     |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| v1 commands keep working for one minor release               | A v1 command fails with `UNSUPPORTED_VERSION`                                                      | No package was published at v1, so there is no client to keep working, and a release ships both halves  |
+| Clients pick the highest common version                      | `hello` reports versions and capabilities. The client speaks version 2.                            | There is one version to pick                                                                            |
+| `image` parts and an `attachments` store                     | Not built. They move to v0.7, with image attachments.                                              | Nothing writes an image before that feature exists, and a store nothing writes would be untested schema |
+| History committed at each turn boundary                      | At each finished message                                                                           | A tool result is kept even when the turn it belongs to did not finish. The guarantees are the same.     |
+| A `snapshot` event on subscribe and on request               | The client asks with `session.get`. A transport sends a `snapshot` event only after it reconnects. | A snapshot answers one client. As an event it would send the whole session to every tab.                |
+| The host requests persistent storage                         | A `storage.persist` command that the application calls                                             | Some browsers show a prompt, and the application knows the right moment                                 |
+| Six event kinds                                              | A seventh, `session.deleted`                                                                       | A tab that shows a session has to learn that another tab deleted it                                     |
+| Tool calls are `running`, `completed`, `failed` or `unknown` | A fifth state, `pending`                                                                           | A call the model asked for that has not started is not running, and recovery treats the two differently |
+| A bounded number of writes per message, whatever its length  | One when the message is complete, plus one a second while it streams                               | Without the checkpoint, a crash or another tab would find nothing of a long answer                      |
+| `usage` on a message has four counts                         | Five, with `totalTokens`, and the run carries the sum                                              | It is the shape tasks already report                                                                    |
+| An event for provider changes, left over from v0.2           | Not built. It moves to v0.4.                                                                       | It belongs with the settings UI that needs it                                                           |
 
 **Done when**
 
-- Streaming a long answer performs a bounded number of writes per message,
-  independent of its length.
-- A client that drops events mid-stream converges to the same state as one that
-  did not.
-- A v0.2 database migrates, with a test per step.
-- After a cancelled run, the next run's request contains the completed turns.
-- The existing panel shows thinking, tool calls with arguments and results, and
-  usage in plain form. The full conversation window is v0.4.
+| Criterion                                                                                          | State                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Streaming a long answer performs a bounded number of writes per message, independent of its length | Done. A test streams a 200,000 character answer and counts the same three writes as for a short one. While a message streams for longer than a second, each second adds a write. |
+| A client that drops events mid-stream converges to the same state as one that did not              | Done. A test loses every third event. The last event of a run is the exception: nothing follows it that would show the gap.                                                      |
+| A v0.2 database migrates, with a test per step                                                     | Done. One test opens a v0.2 database, another a v0.1 database that runs every step.                                                                                              |
+| After a cancelled run, the next run's request contains the completed turns                         | Done, and the same after a failed run and after a recovered one                                                                                                                  |
+| The existing panel shows thinking, tool calls with arguments and results, and usage in plain form  | Done. The browser smoke test checks tool calls, results and usage. Thinking is covered by host tests only: the demo model writes none, so no browser test shows it.              |
+
+**Left for later milestones**
+
+- Image parts and the `attachments` store, with the image attachments of v0.7.
+- An event for provider changes, with the settings UI of v0.4.
+- A way for a client to notice that the last event of a run was lost, other
+  than loading the session again.
+- Paging inside one session. `session.get` returns every message.
+- A browser test that fills an origin's storage. The quota error is mapped and
+  tested with an injected failure, not with a real full disk.
 
 ### v0.4 Embeddable chat app
 
@@ -731,8 +701,9 @@ _Steering._ Input sent during a run is queued through pi-agent-core's steering
 and follow-up queues instead of being rejected with `SESSION_BUSY`. This
 covers A2UI actions too.
 
-_Attachments._ Image parts are stored as Blobs and sent to models that accept
-image input.
+_Attachments._ This adds the `image` part and the `attachments` store that the
+v0.3 plan had listed. Image parts are stored as Blobs and sent to models that
+accept image input.
 
 **Done when**
 
@@ -793,12 +764,12 @@ v0.5: an exact pin, and imports from the `a2ui` package only.
 
 **Bundle size.** From the example builds, for reference:
 
-| Artifact                                                         | v0.1              | With direct model access |
-| ---------------------------------------------------------------- | ----------------- | ------------------------ |
-| Web example, main chunk                                          | 342 kB, 107 kB gz | 401 kB, 126 kB gz        |
-| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz         |
-| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz         |
-| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz        |
+| Artifact                                                         | v0.1              | v0.2, direct model access | v0.3              |
+| ---------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- |
+| Web example, main chunk                                          | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz |
+| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  |
+| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  |
+| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz |
 
 The extension's service worker grew because it now carries the
 OpenAI-compatible API. v0.1 shipped the demo model only.

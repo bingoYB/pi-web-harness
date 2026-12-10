@@ -1,17 +1,28 @@
-import type {
-  Command,
-  MemoryEntry,
-  ModelInfo,
-  ModelProfile,
-  ModelRef,
-  ProbeResult,
-  ProviderInfo,
-  ProviderProfile,
-  Session,
-  SessionEvent,
-  TaskInfo,
-  TaskResult,
-  ToolCallRecord,
+import {
+  type Command,
+  type HarnessEvent,
+  type HostInfo,
+  type MemoryEntry,
+  type Message,
+  type ModelInfo,
+  type ModelProfile,
+  type ModelRef,
+  type Part,
+  PROTOCOL_VERSION,
+  type ProbeResult,
+  type ProviderInfo,
+  type ProviderProfile,
+  type Run,
+  type Session,
+  type SessionEvent,
+  type SessionPage,
+  type SessionSummary,
+  type StorageUsage,
+  type TaskEvent,
+  type TaskInfo,
+  type TaskResult,
+  type ToolCallRecord,
+  type Usage,
 } from "./types.js";
 
 // Runtime validation for values that cross a transport boundary.
@@ -34,15 +45,14 @@ export function isMemoryEntry(e: unknown): e is MemoryEntry {
   );
 }
 
+const toolStatuses = ["pending", "running", "completed", "failed", "unknown"];
+
 function isToolCall(t: unknown): t is ToolCallRecord {
   return (
     record(t) &&
     identifier(t.id) &&
     identifier(t.name) &&
-    (t.status === "running" ||
-      t.status === "completed" ||
-      t.status === "failed" ||
-      t.status === "unknown")
+    toolStatuses.includes(t.status as string)
   );
 }
 
@@ -136,17 +146,29 @@ export function isProbeResult(r: unknown): r is ProbeResult {
   );
 }
 
+/**
+ * `hello` passes at any version, because it is how a client finds out which
+ * version to speak. Every other command must carry this build's version.
+ */
 export function isCommand(c: unknown): c is Command {
-  if (!record(c) || c.v !== 1) return false;
+  if (!record(c)) return false;
+  if (c.type === "hello") return Number.isSafeInteger(c.v);
+  if (c.v !== PROTOCOL_VERSION) return false;
   switch (c.type) {
     case "session.create":
-    case "session.list":
     case "task.list":
     case "provider.list":
     case "model.default":
+    case "storage.usage":
+    case "storage.persist":
       return true;
+    case "session.list":
+      return optional(c.limit, positive) && optional(c.cursor, identifier);
     case "session.get":
+    case "session.delete":
       return identifier(c.sessionId);
+    case "session.rename":
+      return identifier(c.sessionId) && text(c.title);
     case "run.start":
       return (
         identifier(c.sessionId) &&
@@ -170,7 +192,9 @@ export function isCommand(c: unknown): c is Command {
     case "run.cancel":
       return identifier(c.runId);
     case "task.run":
-      return identifier(c.id) && identifier(c.name);
+      return (
+        identifier(c.id) && identifier(c.name) && optional(c.progress, flag)
+      );
     case "task.cancel":
       return identifier(c.id);
     case "memory.search":
@@ -210,47 +234,177 @@ export function isTaskResult(r: unknown): r is TaskResult {
     typeof r.truncated === "boolean" &&
     Array.isArray(r.tools) &&
     r.tools.every(isToolCall) &&
-    record(r.usage) &&
-    count(r.usage.input) &&
-    count(r.usage.output) &&
-    count(r.usage.cacheRead) &&
-    count(r.usage.cacheWrite) &&
-    count(r.usage.totalTokens)
+    isUsage(r.usage)
   );
 }
 
-export function isSession(s: unknown): s is Session {
+export function isUsage(u: unknown): u is Usage {
+  return (
+    record(u) &&
+    count(u.input) &&
+    count(u.output) &&
+    count(u.cacheRead) &&
+    count(u.cacheWrite) &&
+    count(u.totalTokens)
+  );
+}
+
+const statuses = ["running", "completed", "failed", "cancelled", "interrupted"];
+const runErrors = ["PROVIDER_ERROR", "STORAGE_QUOTA", "RUN_FAILED"];
+
+function isRun(r: unknown): r is Run {
+  return (
+    record(r) &&
+    identifier(r.id) &&
+    statuses.includes(r.status as string) &&
+    count(r.startedAt) &&
+    optional(r.endedAt, count) &&
+    (r.error === undefined ||
+      (record(r.error) &&
+        runErrors.includes(r.error.code as string) &&
+        text(r.error.message))) &&
+    (r.tools === undefined ||
+      (Array.isArray(r.tools) && r.tools.every(isToolCall))) &&
+    optional(r.model, isModelRef) &&
+    optional(r.usage, isUsage)
+  );
+}
+
+function isPart(p: unknown): p is Part {
+  if (!record(p)) return false;
+  switch (p.type) {
+    case "text":
+    case "thinking":
+      return text(p.text);
+    case "tool-call":
+      return (
+        identifier(p.id) &&
+        identifier(p.name) &&
+        "args" in p &&
+        toolStatuses.includes(p.status as string)
+      );
+    case "tool-result":
+      return (
+        identifier(p.toolCallId) &&
+        text(p.name) &&
+        text(p.text) &&
+        flag(p.isError)
+      );
+    default:
+      return false;
+  }
+}
+
+export function isMessage(m: unknown): m is Message {
+  return (
+    record(m) &&
+    identifier(m.id) &&
+    (m.role === "user" || m.role === "assistant" || m.role === "tool") &&
+    Array.isArray(m.parts) &&
+    m.parts.every(isPart) &&
+    count(m.createdAt) &&
+    optional(m.runId, identifier) &&
+    optional(m.model, isModelRef) &&
+    optional(m.usage, isUsage)
+  );
+}
+
+function isSessionState(s: unknown): s is Record<string, unknown> {
   return (
     record(s) &&
     identifier(s.id) &&
+    text(s.title) &&
+    count(s.createdAt) &&
+    count(s.updatedAt) &&
+    count(s.sequence) &&
     Number.isSafeInteger(s.sequence) &&
-    Array.isArray(s.messages) &&
-    s.messages.every(
-      (m) =>
-        record(m) &&
-        (m.role === "user" || m.role === "assistant" || m.role === "tool") &&
-        typeof m.text === "string",
-    ) &&
-    (s.run === null ||
-      (record(s.run) &&
-        identifier(s.run.id) &&
-        typeof s.run.status === "string" &&
-        (s.run.tools === undefined ||
-          (Array.isArray(s.run.tools) && s.run.tools.every(isToolCall))) &&
-        ["running", "completed", "failed", "cancelled", "interrupted"].includes(
-          s.run.status,
-        ) &&
-        (s.run.error === undefined || typeof s.run.error === "string"))) &&
+    (s.run === null || isRun(s.run)) &&
     optional(s.model, isModelRef)
   );
 }
 
-export function isSessionEvent(e: unknown): e is SessionEvent {
+export function isSessionSummary(s: unknown): s is SessionSummary {
+  return isSessionState(s) && count(s.messageCount);
+}
+
+export function isSession(s: unknown): s is Session {
   return (
-    record(e) &&
-    e.kind === "snapshot" &&
-    isSession(e.snapshot) &&
-    e.snapshot.id === e.sessionId &&
-    e.snapshot.sequence === e.sequence
+    isSessionState(s) &&
+    Array.isArray(s.messages) &&
+    s.messages.every(isMessage)
+  );
+}
+
+export function isSessionPage(p: unknown): p is SessionPage {
+  return (
+    record(p) &&
+    Array.isArray(p.sessions) &&
+    p.sessions.every(isSessionSummary) &&
+    optional(p.nextCursor, identifier)
+  );
+}
+
+export function isSessionEvent(e: unknown): e is SessionEvent {
+  if (
+    !record(e) ||
+    !identifier(e.sessionId) ||
+    !Number.isSafeInteger(e.sequence)
+  )
+    return false;
+  switch (e.kind) {
+    case "snapshot":
+      return (
+        isSession(e.snapshot) &&
+        e.snapshot.id === e.sessionId &&
+        e.snapshot.sequence === e.sequence
+      );
+    case "message.added":
+    case "message.updated":
+      return isMessage(e.message);
+    case "message.delta":
+      return (
+        identifier(e.messageId) &&
+        count(e.part) &&
+        (e.type === "text" || e.type === "thinking") &&
+        text(e.text)
+      );
+    case "run.updated":
+      return isRun(e.run);
+    case "session.updated":
+      return (
+        text(e.title) && count(e.updatedAt) && optional(e.model, isModelRef)
+      );
+    case "session.deleted":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isTaskEvent(e: unknown): e is TaskEvent {
+  if (!record(e) || !identifier(e.taskId)) return false;
+  if (e.kind === "task.delta") return text(e.text);
+  return e.kind === "task.tool" && isToolCall(e.tool);
+}
+
+export function isHarnessEvent(e: unknown): e is HarnessEvent {
+  return isSessionEvent(e) || isTaskEvent(e);
+}
+
+export function isHostInfo(h: unknown): h is HostInfo {
+  return (
+    record(h) &&
+    Array.isArray(h.protocol) &&
+    h.protocol.every((v) => Number.isSafeInteger(v)) &&
+    strings(h.capabilities)
+  );
+}
+
+export function isStorageUsage(u: unknown): u is StorageUsage {
+  return (
+    record(u) &&
+    optional(u.usage, count) &&
+    optional(u.quota, count) &&
+    flag(u.persisted)
   );
 }

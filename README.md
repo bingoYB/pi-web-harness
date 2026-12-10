@@ -12,7 +12,7 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.1, experimental.** The runtime, both adapters and the examples
+> **Status: v0.3, experimental.** The runtime, both adapters and the examples
 > work and are covered by tests. Packages are not published to npm yet and the
 > API will change. See [what works today](#what-works-today).
 
@@ -66,14 +66,16 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Agent loop with streaming and tool calls                               | Yes                                                                                                                                         |
 | Web adapter with multi-tab coordination                                | Yes                                                                                                                                         |
 | MV3 extension adapter with reconnecting client                         | Yes                                                                                                                                         |
-| Sessions persisted in IndexedDB                                        | Yes                                                                                                                                         |
+| Sessions persisted in IndexedDB                                        | Yes, listed by last use, renamed and deleted                                                                                                |
 | Idempotent `run.start`, cancellation, interrupted-run recovery         | Yes                                                                                                                                         |
 | Explicit long-term memory (`put`, `search`, `delete`)                  | Yes                                                                                                                                         |
 | Tasks: single-purpose model calls with typed input and checked output  | Yes                                                                                                                                         |
 | Direct model access: providers the user adds, with keys sealed at rest | Yes, for OpenAI-compatible and Anthropic-compatible endpoints. Checked against a local fixture, not yet against hosted APIs with real keys. |
 | Connection test that says why an endpoint cannot be used               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                |
 | React hooks, conversation panel and provider settings                  | Yes, with Chinese labels only                                                                                                               |
-| Structured messages (thinking, tool arguments, images, usage)          | Not yet. Messages are text.                                                                                                                 |
+| Structured messages (thinking, tool arguments, images, usage)          | Yes for thinking, tool calls with arguments, tool results and usage. Images not yet.                                                        |
+| Incremental events, with resynchronization after a missed one          | Yes                                                                                                                                         |
+| Model history kept when a run fails or is cancelled                    | Yes, up to the last finished message                                                                                                        |
 | Tool approval prompts, content-script tools, MCP                       | Not yet                                                                                                                                     |
 | Embeddable chat window for any web app                                 | Not yet. `SessionPanel` is a minimal React panel.                                                                                           |
 | Generative UI through A2UI, opt-in                                     | Not yet                                                                                                                                     |
@@ -126,13 +128,15 @@ const harness = await createWebHarness({
 const { client } = harness;
 
 const { id: sessionId } = await client.sessions.create();
-const unsubscribe = client.sessions.subscribe(sessionId, ({ snapshot }) => {
-  render(snapshot.messages, snapshot.run);
+// Called with the session after every change: a new message, more text, a tool call.
+const unsubscribe = client.sessions.subscribe(sessionId, ({ session }) => {
+  render(session.messages, session.run);
 });
 
 const { id: runId } = await client.runs.start({ sessionId, input: "Hello" });
 
 // client.runs.cancel(runId) stops generation.
+// client.sessions.list(), rename() and delete() manage what is stored.
 // unsubscribe() when the view goes away.
 // await harness.dispose() when the app shuts down.
 ```
@@ -175,7 +179,7 @@ import "@pi-web/ui-react/styles.css";
 <ProviderSettings client={client} />;
 
 // Or build your own on the hooks:
-const { session, error } = useSession(client, sessionId);
+const { session, deleted, error } = useSession(client, sessionId);
 const { models, defaultModel } = useModels(client);
 ```
 

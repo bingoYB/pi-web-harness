@@ -1,0 +1,751 @@
+import {
+  Agent,
+  type AgentEvent,
+  type AgentMessage,
+} from "@earendil-works/pi-agent-core";
+import {
+  type HistoryEntry,
+  type SessionRecord,
+  type Store,
+  sessionTitle,
+} from "@pi-web/persistence";
+import {
+  type Command,
+  HarnessError,
+  type Message,
+  type Run,
+  type RunError,
+  type Session,
+  type SessionEvent,
+  type SessionPage,
+  type SessionSummary,
+  type ToolStatus,
+} from "@pi-web/protocol";
+import { acquire } from "./locks.js";
+import { publicError } from "./models.js";
+import {
+  addUsage,
+  assistantParts,
+  type Change,
+  danglingResults,
+  diff,
+  modelOf,
+  toolResultParts,
+  usageOf,
+  userEntry,
+  withToolStatus,
+} from "./projection.js";
+import type { ModelBinding, ModelResolver, RuntimeOptions } from "./types.js";
+
+/**
+ * Sequence numbers the owner of a run may hand out between two writes. Every
+ * write reserves this many ahead, so that a host which takes the session over
+ * after a crash starts above anything that was broadcast.
+ */
+const RESERVE = 512;
+/** The shortest time between two deltas of one message. Text in between rides on the next one. */
+const DELTA_INTERVAL = 35;
+/** How often a streaming message is written, so that a crash or another tab finds most of it. */
+const CHECKPOINT_INTERVAL = 1000;
+/** How long an admitted request is remembered for retries. */
+const REQUEST_TTL = 7 * 24 * 60 * 60 * 1000;
+
+const NOT_RUN = "The run ended before this tool call was carried out.";
+const NO_OUTCOME =
+  "The run was interrupted while this tool call was in progress. It may or may not have taken effect.";
+
+/** A run this host owns, and the state of its session as this host numbers it. */
+interface Live {
+  runId: string;
+  agent: Agent;
+  /**
+   * The session record as of the last event. `sequence` is the number of that
+   * event, which may be ahead of the store.
+   */
+  record: SessionRecord;
+  /** The highest sequence the store has reserved for this host. */
+  reserved: number;
+  /** Index of the run's first message in the session. */
+  first: number;
+  /** The run's messages. Earlier ones cannot change during a run, so they stay in the store. */
+  messages: Message[];
+  /** Positions in `messages` that the store does not have yet. */
+  dirty: Set<number>;
+  /** Model history not yet appended to the store. */
+  entries: HistoryEntry[];
+  /** Every message this run has added to the model history, stored or not. */
+  recorded: unknown[];
+  /** The assistant message being streamed: its position and when it last sent a delta. */
+  streaming?: { at: number; sent: number };
+  /** Work on this session, one piece at a time and in order. */
+  queue: Promise<unknown>;
+  done: Promise<void>;
+}
+
+const summary = ({
+  id,
+  title,
+  createdAt,
+  updatedAt,
+  sequence,
+  run,
+  model,
+  messageCount,
+}: SessionRecord): SessionSummary => ({
+  id,
+  title,
+  createdAt,
+  updatedAt,
+  sequence,
+  run,
+  ...modelOf(model),
+  messageCount,
+});
+
+function session(record: SessionRecord, messages: Message[]): Session {
+  const { messageCount: _count, ...state } = summary(record);
+  return { ...state, messages };
+}
+
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/** Sessions and their runs: admission, ownership, streaming, history and recovery. */
+export function createRuns(
+  options: RuntimeOptions,
+  store: Store,
+  resolver: ModelResolver,
+  publish: (event: SessionEvent) => void,
+  lifetime: AbortSignal,
+) {
+  /** By session id. A session is here while this host owns its run. */
+  const lives = new Map<string, Live>();
+  /** The same runs by run id. */
+  const active = new Map<string, Live>();
+
+  function enqueue<T>(live: Live, work: () => Promise<T>): Promise<T> {
+    const next = live.queue.then(work);
+    live.queue = next.catch(() => undefined);
+    return next;
+  }
+  /** Number a change and send it. The caller has made room with `room`. */
+  function emit(live: Live, change: Change) {
+    publish({
+      ...change,
+      sessionId: live.record.id,
+      sequence: ++live.record.sequence,
+    } as SessionEvent);
+  }
+  /**
+   * Write what the store lacks, in one transaction, and reserve the next block
+   * of sequence numbers. The stored state is then exactly the state at
+   * `sequence`, which is what a host in another tab serves as a snapshot.
+   */
+  async function save(live: Live, ahead = RESERVE) {
+    const record = structuredClone(live.record);
+    record.reserved = record.sequence + ahead;
+    const messages = [...live.dirty].map(
+      (at) => [live.first + at, live.messages[at]] as const,
+    );
+    const entries = live.entries.splice(0);
+    const written = [...live.dirty];
+    live.dirty.clear();
+    try {
+      await store.write(record.id, async (tx) => {
+        // Whoever recovered or deleted the session owns it now.
+        if ((await tx.session()).run?.id !== live.runId)
+          throw new HarnessError("NOT_OWNER", "Run owner changed");
+        for (const [index, item] of messages) tx.putMessage(index, item);
+        entries.forEach((entry, i) => {
+          tx.putEntry(record.entryCount - entries.length + i, entry);
+        });
+        tx.putSession(record);
+        if (record.run) tx.putRun(record.run);
+      });
+    } catch (error) {
+      // Nothing was written, so all of it is still owed to the store.
+      for (const at of written) live.dirty.add(at);
+      live.entries.unshift(...entries);
+      throw error;
+    }
+    live.reserved = record.reserved;
+  }
+  /** Make sure `count` more events can be numbered without passing the reservation. */
+  async function room(live: Live, count: number) {
+    if (live.record.sequence + count > live.reserved)
+      await save(live, Math.max(RESERVE, count));
+  }
+  function replace(live: Live, at: number, next: Message, changes: Change[]) {
+    live.messages[at] = next;
+    live.dirty.add(at);
+    for (const change of changes) emit(live, change);
+  }
+  function setRun(live: Live, run: Run) {
+    live.record.run = run;
+    emit(live, { kind: "run.updated", run });
+  }
+
+  /** Apply one agent event to the session. Events of a run are handled one at a time. */
+  async function handle(live: Live, event: AgentEvent, binding: ModelBinding) {
+    const run = live.record.run;
+    if (!run) return;
+    const status = (id: string): ToolStatus =>
+      run.tools?.find((call) => call.id === id)?.status ?? "pending";
+    const project = (source: AgentMessage, id: string, createdAt: number) =>
+      source.role === "assistant"
+        ? ({
+            id,
+            role: "assistant",
+            parts: assistantParts(source, status),
+            createdAt,
+            runId: live.runId,
+            ...modelOf(binding.ref),
+          } satisfies Message)
+        : undefined;
+    switch (event.type) {
+      case "message_start": {
+        const next = project(event.message, crypto.randomUUID(), Date.now());
+        if (!next) return;
+        await room(live, 1);
+        live.streaming = { at: live.messages.length, sent: Date.now() };
+        live.messages.push(next);
+        live.dirty.add(live.streaming.at);
+        live.record.messageCount++;
+        emit(live, { kind: "message.added", message: next });
+        return;
+      }
+      case "message_update": {
+        const { streaming } = live;
+        if (!streaming || Date.now() - streaming.sent < DELTA_INTERVAL) return;
+        const current = live.messages[streaming.at];
+        const next = project(event.message, current.id, current.createdAt);
+        if (!next) return;
+        const changes = diff(current, next);
+        if (!changes.length) return;
+        await room(live, changes.length);
+        streaming.sent = Date.now();
+        replace(live, streaming.at, next, changes);
+        return;
+      }
+      case "message_end": {
+        const source = event.message;
+        if (source.role === "toolResult") {
+          await room(live, 1);
+          const result: Message = {
+            id: crypto.randomUUID(),
+            role: "tool",
+            parts: toolResultParts(source),
+            createdAt: Date.now(),
+            runId: live.runId,
+          };
+          live.dirty.add(live.messages.length);
+          live.messages.push(result);
+          live.record.messageCount++;
+          emit(live, { kind: "message.added", message: result });
+        } else if (source.role === "assistant" && live.streaming) {
+          await room(live, 2);
+          const current = live.messages[live.streaming.at];
+          const usage = usageOf(source);
+          const next = {
+            ...project(source, current.id, current.createdAt),
+            ...(usage ? { usage } : {}),
+          } as Message;
+          replace(live, live.streaming.at, next, [
+            { kind: "message.updated", message: next },
+          ]);
+          live.streaming = undefined;
+          if (usage)
+            setRun(live, { ...run, usage: addUsage(run.usage, usage) });
+        } else {
+          // The input was stored when the run was admitted.
+          return;
+        }
+        // The model history grows with every finished message, so a run that
+        // fails later keeps the turns it completed.
+        live.entries.push({ runId: live.runId, message: source });
+        live.recorded.push(source);
+        live.record.entryCount++;
+        await save(live);
+        return;
+      }
+      case "tool_execution_start":
+      case "tool_execution_end": {
+        await room(live, 2);
+        const next: ToolStatus =
+          event.type === "tool_execution_start"
+            ? "running"
+            : event.isError
+              ? "failed"
+              : "completed";
+        const record = { id: event.toolCallId, name: event.toolName };
+        setRun(live, {
+          ...run,
+          tools: [
+            ...(run.tools ?? []).filter((call) => call.id !== record.id),
+            { ...record, status: next },
+          ],
+        });
+        // The call belongs to the latest message that names it.
+        let at = live.messages.length - 1;
+        while (
+          at >= 0 &&
+          !live.messages[at].parts.some(
+            (part) => part.type === "tool-call" && part.id === record.id,
+          )
+        )
+          at--;
+        if (at >= 0) {
+          const changed = withToolStatus(live.messages[at], (part) =>
+            part.id === record.id ? next : part.status,
+          );
+          replace(live, at, changed, [
+            { kind: "message.updated", message: changed },
+          ]);
+        }
+        // Stored before the tool runs, so that a crash never hides a call that may have taken effect.
+        await save(live);
+        return;
+      }
+    }
+  }
+
+  /** Give the run its final status and close whatever it left open. */
+  async function finish(
+    live: Live,
+    error: RunError | undefined,
+    cancelled: boolean,
+  ) {
+    const run = live.record.run;
+    if (!run) return;
+    const now = Date.now();
+    // The agent settles every call it starts, so what is left was never run.
+    const closed = live.messages.map((item) =>
+      withToolStatus(item, (part) =>
+        part.status === "pending" || part.status === "running"
+          ? "failed"
+          : part.status,
+      ),
+    );
+    await room(live, closed.length + 1);
+    closed.forEach((item, at) => {
+      if (item !== live.messages[at])
+        replace(live, at, item, [{ kind: "message.updated", message: item }]);
+    });
+    // Judged by what was recorded, not by what the agent holds: a message
+    // that could not be recorded must not count as an answer.
+    const unanswered = danglingResults(live.recorded, () => NOT_RUN, now);
+    for (const result of unanswered)
+      live.entries.push({ runId: live.runId, message: result });
+    live.record.entryCount += unanswered.length;
+    setRun(live, {
+      ...run,
+      status: cancelled ? "cancelled" : error ? "failed" : "completed",
+      endedAt: now,
+      ...(error && !cancelled ? { error } : {}),
+      ...(run.tools
+        ? {
+            tools: run.tools.map((call) =>
+              call.status === "running" || call.status === "pending"
+                ? { ...call, status: "failed" as const }
+                : call,
+            ),
+          }
+        : {}),
+    });
+    // Nothing is numbered after this, so the reservation is given back.
+    await save(live, 0);
+  }
+
+  async function execute(
+    live: Live,
+    input: AgentMessage,
+    binding: ModelBinding,
+  ) {
+    // What went wrong on this side, as opposed to what the provider reported.
+    let fault: unknown;
+    const off = live.agent.subscribe((event) =>
+      // The agent may report two tools at once. The queue puts them in order,
+      // and returning its promise holds the agent until the event is stored.
+      enqueue(live, () => handle(live, event, binding)).catch((error) => {
+        fault ??= error;
+        live.agent.abort();
+      }),
+    );
+    const checkpoint = setInterval(() => {
+      void enqueue(live, async () => {
+        if (live.dirty.size) await save(live);
+      }).catch((error) => {
+        fault ??= error;
+        live.agent.abort();
+      });
+    }, CHECKPOINT_INTERVAL);
+    let failure: RunError | undefined;
+    let cancelled = false;
+    try {
+      await live.agent.prompt(input);
+      const last = live.agent.state.messages.at(-1);
+      cancelled = last?.role === "assistant" && last.stopReason === "aborted";
+      const reported =
+        live.agent.state.errorMessage ??
+        (last?.role === "assistant" && last.stopReason === "error"
+          ? (last.errorMessage ?? "Provider failed")
+          : undefined);
+      if (reported)
+        failure = {
+          code: "PROVIDER_ERROR",
+          message: await publicError(binding, reported),
+        };
+    } catch (error) {
+      fault ??= error;
+    } finally {
+      off();
+      clearInterval(checkpoint);
+    }
+    if (fault)
+      failure = {
+        code:
+          fault instanceof HarnessError && fault.code === "STORAGE_QUOTA"
+            ? "STORAGE_QUOTA"
+            : "RUN_FAILED",
+        message: message(fault),
+      };
+    await enqueue(live, () => finish(live, failure, cancelled && !fault));
+  }
+
+  /**
+   * A run whose owner is gone can be claimed by its lock. Mark it interrupted
+   * and close what it left open. Resolves to whether this call did so.
+   */
+  async function recover(record: SessionRecord): Promise<boolean> {
+    const run = record.run;
+    if (run?.status !== "running" || lives.has(record.id)) return false;
+    const release = await acquire(run.id);
+    if (!release) return false;
+    try {
+      const events = await store.write(record.id, async (tx) => {
+        const stored = await tx.session();
+        if (stored.run?.id !== run.id || stored.run.status !== "running")
+          return [];
+        const start = stored.runStart ?? {
+          message: stored.messageCount,
+          entry: stored.entryCount,
+        };
+        const now = Date.now();
+        let sequence = Math.max(stored.sequence, stored.reserved);
+        const changes: SessionEvent[] = [];
+        const send = (change: Change) =>
+          changes.push({
+            ...change,
+            sessionId: stored.id,
+            sequence: ++sequence,
+          } as SessionEvent);
+        // A call that had started may have taken effect. One that had not, did not.
+        const settle = (status: ToolStatus): ToolStatus =>
+          status === "running"
+            ? "unknown"
+            : status === "pending"
+              ? "failed"
+              : status;
+        const started = new Set<string>();
+        (await tx.messages(start.message)).forEach((item, i) => {
+          for (const part of item.parts)
+            if (part.type === "tool-call" && part.status === "running")
+              started.add(part.id);
+          const closed = withToolStatus(item, (part) => settle(part.status));
+          if (closed === item) return;
+          tx.putMessage(start.message + i, closed);
+          send({ kind: "message.updated", message: closed });
+        });
+        const history = (await tx.entries(start.entry)).map(
+          (entry) => entry.message,
+        );
+        const why = (id: string) => (started.has(id) ? NO_OUTCOME : NOT_RUN);
+        for (const result of danglingResults(history, why, now))
+          tx.putEntry(stored.entryCount++, { runId: run.id, message: result });
+        stored.run = {
+          ...stored.run,
+          status: "interrupted",
+          endedAt: now,
+          ...(stored.run.tools
+            ? {
+                tools: stored.run.tools.map((call) => ({
+                  ...call,
+                  status: settle(call.status),
+                })),
+              }
+            : {}),
+        };
+        send({ kind: "run.updated", run: stored.run });
+        stored.sequence = sequence;
+        stored.reserved = sequence;
+        tx.putSession(stored);
+        tx.putRun(stored.run);
+        return changes;
+      });
+      for (const event of events) publish(event);
+      return true;
+    } finally {
+      release();
+    }
+  }
+
+  /** A change to a session that has no run. Refused while another host runs it. */
+  async function change(
+    sessionId: string,
+    apply: (record: SessionRecord) => Change | "remove",
+  ) {
+    await recover(await store.read(sessionId, (tx) => tx.session()));
+    const event = await store.write(sessionId, async (tx) => {
+      const record = await tx.session();
+      if (record.run?.status === "running")
+        throw new HarnessError(
+          "SESSION_BUSY",
+          "The session has an active run. Stop it first.",
+        );
+      const sequence = Math.max(record.sequence, record.reserved) + 1;
+      const result = apply(record);
+      if (result === "remove") tx.remove();
+      else tx.putSession({ ...record, sequence, reserved: sequence });
+      return {
+        ...(result === "remove" ? { kind: "session.deleted" } : result),
+        sessionId,
+        sequence,
+      } as SessionEvent;
+    });
+    publish(event);
+  }
+
+  async function start(c: Extract<Command, { type: "run.start" }>) {
+    const current = await store.read(c.sessionId, async (tx) => ({
+      record: await tx.session(),
+      admitted: await tx.request(c.requestId),
+    }));
+    await recover(current.record);
+    // A model that cannot be resolved rejects the request before anything is recorded.
+    // A retried request already has its run, and that run keeps the model it started with.
+    const binding = current.admitted
+      ? undefined
+      : await resolver.resolve(c.model, lifetime);
+    const id = crypto.randomUUID();
+    const release = await acquire(id);
+    if (!release)
+      throw new HarnessError("LOCK_BUSY", "Unable to acquire run lock");
+    let owned = false;
+    try {
+      const now = Date.now();
+      const input = userEntry(c.input, now);
+      const asked: Message = {
+        id: crypto.randomUUID(),
+        role: "user",
+        parts: [{ type: "text", text: c.input }],
+        createdAt: now,
+        runId: id,
+      };
+      // One transaction: the request is admitted with its run and its input, or not at all.
+      const admitted = await store.write(c.sessionId, async (tx) => {
+        const record = await tx.session();
+        const previous = await tx.request(c.requestId);
+        if (previous) {
+          if (previous.input !== c.input)
+            throw new HarnessError(
+              "REQUEST_CONFLICT",
+              "Request id reused with different input",
+            );
+          return { runId: previous.runId, admitted: undefined };
+        }
+        if (record.run?.status === "running")
+          throw new HarnessError(
+            "SESSION_BUSY",
+            "Session already has an active run",
+          );
+        if (!binding)
+          throw new HarnessError(
+            "REQUEST_CONFLICT",
+            "The request changed while it was being admitted. Send it again.",
+          );
+        const history = await tx.entries();
+        await tx.expireRequests(now - REQUEST_TTL);
+        tx.putRequest({
+          requestId: c.requestId,
+          runId: id,
+          input: c.input,
+          createdAt: now,
+        });
+        const first = Math.max(record.sequence, record.reserved);
+        const run: Run = {
+          id,
+          status: "running",
+          startedAt: now,
+          ...modelOf(binding.ref),
+        };
+        const next: SessionRecord = {
+          ...record,
+          title: record.title || sessionTitle(c.input),
+          updatedAt: now,
+          // Three events follow: the session, the input and the run.
+          sequence: first + 3,
+          reserved: first + 3 + RESERVE,
+          run,
+          messageCount: record.messageCount + 1,
+          entryCount: record.entryCount + 1,
+          runStart: { message: record.messageCount, entry: record.entryCount },
+        };
+        if (binding.ref) next.model = binding.ref;
+        else delete next.model;
+        tx.putMessage(record.messageCount, asked);
+        tx.putEntry(record.entryCount, { runId: id, message: input });
+        tx.putSession(next);
+        tx.putRun(run);
+        return { runId: id, admitted: { record: next, history, first } };
+      });
+      if (!admitted.admitted || !binding) return { id: admitted.runId };
+      const { record, history, first } = admitted.admitted;
+      const agent = new Agent({
+        initialState: {
+          model: binding.model,
+          systemPrompt: options.systemPrompt ?? "",
+          tools: options.tools ?? [],
+        },
+        streamFn: binding.streamFn,
+        beforeToolCall: options.beforeToolCall,
+        sessionId: c.sessionId,
+      });
+      agent.state.messages = [
+        ...agent.state.messages,
+        ...(history.map((entry) => entry.message) as AgentMessage[]),
+      ];
+      const live: Live = {
+        runId: id,
+        agent,
+        record,
+        reserved: record.reserved,
+        first: record.messageCount - 1,
+        messages: [asked],
+        dirty: new Set(),
+        entries: [],
+        recorded: [input],
+        queue: Promise.resolve(),
+        done: Promise.resolve(),
+      };
+      lives.set(c.sessionId, live);
+      active.set(id, live);
+      owned = true;
+      const numbered = (change: Change, offset: number) =>
+        publish({
+          ...change,
+          sessionId: c.sessionId,
+          sequence: first + offset,
+        } as SessionEvent);
+      numbered(
+        {
+          kind: "session.updated",
+          title: record.title,
+          updatedAt: record.updatedAt,
+          ...modelOf(record.model),
+        },
+        1,
+      );
+      numbered({ kind: "message.added", message: asked }, 2);
+      // biome-ignore lint/style/noNonNullAssertion: the transaction above set the run
+      numbered({ kind: "run.updated", run: record.run! }, 3);
+      live.done = execute(live, input, binding)
+        .catch((error) => console.error("Run could not be persisted", error))
+        .finally(() => {
+          // The session may already be running its next input.
+          if (lives.get(c.sessionId) === live) lives.delete(c.sessionId);
+          active.delete(id);
+          release();
+        });
+      if (lifetime.aborted) agent.abort();
+      return { id };
+    } finally {
+      if (!owned) release();
+    }
+  }
+
+  return {
+    start,
+    async create(): Promise<Session> {
+      return session(await store.create(), []);
+    },
+    /** The session as of now. For a run this host owns, that includes what is not stored yet. */
+    async snapshot(sessionId: string): Promise<Session> {
+      for (;;) {
+        const live = lives.get(sessionId);
+        const stored = await store.read(sessionId, async (tx) => ({
+          record: await tx.session(),
+          messages: await tx.messages(),
+        }));
+        // The run may have ended, or started, while the store was read.
+        if (lives.get(sessionId) !== live) continue;
+        if (live)
+          return structuredClone(
+            session(live.record, [
+              ...stored.messages.slice(0, live.first),
+              ...live.messages,
+            ]),
+          );
+        if (await recover(stored.record)) continue;
+        return session(stored.record, stored.messages);
+      }
+    },
+    async list(
+      c: Extract<Command, { type: "session.list" }>,
+    ): Promise<SessionPage> {
+      const page = await store.list({ limit: c.limit, cursor: c.cursor });
+      const sessions = await Promise.all(
+        page.sessions.map(async (record) => {
+          const live = lives.get(record.id);
+          if (live) return structuredClone(summary(live.record));
+          if (!(await recover(record))) return summary(record);
+          return summary(await store.read(record.id, (tx) => tx.session()));
+        }),
+      );
+      return {
+        sessions,
+        ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+      };
+    },
+    async rename(sessionId: string, title: string) {
+      const live = lives.get(sessionId);
+      // The time stays as it is: a session moves up the list when it is used, not when it is renamed.
+      const renamed = (record: SessionRecord): Change => {
+        record.title = title;
+        return {
+          kind: "session.updated",
+          title,
+          updatedAt: record.updatedAt,
+          ...modelOf(record.model),
+        };
+      };
+      if (!live) return change(sessionId, renamed);
+      // This host owns the run, so the rename takes the next number in its sequence.
+      await enqueue(live, async () => {
+        await room(live, 1);
+        emit(live, renamed(live.record));
+        // A run that has just ended numbers nothing more.
+        await save(live, live.record.run?.status === "running" ? RESERVE : 0);
+      });
+    },
+    async remove(sessionId: string) {
+      await change(sessionId, () => "remove");
+    },
+    async cancel(runId: string) {
+      const live = active.get(runId);
+      if (live) {
+        live.agent.abort();
+        return;
+      }
+      const found = await store.findRun(runId);
+      if (!found) throw new HarnessError("RUN_NOT_FOUND", "Unknown run");
+      const record = await store.read(found.sessionId, (tx) => tx.session());
+      if (record.run?.id !== runId || record.run.status !== "running") return;
+      if (!(await recover(record)))
+        throw new HarnessError("NOT_OWNER", "Another host owns the active run");
+    },
+    async dispose() {
+      for (const live of active.values()) live.agent.abort();
+      await Promise.all([...active.values()].map((live) => live.done));
+    },
+  };
+}

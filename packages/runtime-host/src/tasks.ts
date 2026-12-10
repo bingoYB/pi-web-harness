@@ -5,6 +5,7 @@ import {
   type Command,
   HarnessError,
   isModelRef,
+  type TaskEvent,
   type TaskInfo,
   type TaskResult,
   type ToolCallRecord,
@@ -26,6 +27,8 @@ type Part = { type: string; text?: string };
 /** The tool a model calls to hand back a result that has a schema. */
 const RESULT_TOOL = "submit_result";
 const DEFAULT_MAX_TURNS = 8;
+/** The shortest time between two progress events of one reply. */
+const PROGRESS_INTERVAL = 35;
 
 /** Identity helper that fixes a task's input and output types. */
 export function defineTask<TInput = unknown, TOutput = string>(
@@ -86,6 +89,7 @@ function parseJson(reply: string): unknown {
 export function createTaskRunner(
   options: RuntimeOptions,
   resolver: ModelResolver,
+  publish: (event: TaskEvent) => void,
 ) {
   const definitions = new Map<string, TaskDefinition>();
   for (const task of options.tasks ?? []) {
@@ -106,6 +110,7 @@ export function createTaskRunner(
     definition: TaskDefinition,
     rawInput: unknown,
     signal: AbortSignal,
+    progress: boolean,
   ): Promise<TaskResult> {
     const { name } = definition;
     const invalid = (message: string) =>
@@ -232,6 +237,23 @@ export function createTaskRunner(
         : undefined,
       finishTurn: () => (submitted ? { action: "end" } : undefined),
     });
+    // Progress is the reply's text as it grows, and the tools as they run.
+    // Nothing of it is stored: the caller gets the whole result at the end.
+    let shown = 0;
+    let shownAt = 0;
+    const show = (reply: AgentMessage, flush: boolean) => {
+      if (!progress || reply.role !== "assistant") return;
+      if (!flush && Date.now() - shownAt < PROGRESS_INTERVAL) return;
+      const soFar = text(reply.content);
+      if (soFar.length <= shown) return;
+      publish({ kind: "task.delta", taskId: id, text: soFar.slice(shown) });
+      shown = soFar.length;
+      shownAt = Date.now();
+    };
+    const report = (call: ToolCallRecord) => {
+      if (progress)
+        publish({ kind: "task.tool", taskId: id, tool: { ...call } });
+    };
     agent.subscribe((event) => {
       if (event.type === "turn_start") {
         // A turn only starts when the loop wants another model request.
@@ -239,16 +261,28 @@ export function createTaskRunner(
           limited = true;
           agent.abort();
         }
+      } else if (event.type === "message_start") {
+        shown = 0;
+      } else if (event.type === "message_update") {
+        show(event.message, false);
+      } else if (event.type === "message_end") {
+        show(event.message, true);
       } else if (event.type === "tool_execution_start") {
-        if (event.toolName !== RESULT_TOOL)
-          calls.push({
+        if (event.toolName !== RESULT_TOOL) {
+          const call: ToolCallRecord = {
             id: event.toolCallId,
             name: event.toolName,
             status: "running",
-          });
+          };
+          calls.push(call);
+          report(call);
+        }
       } else if (event.type === "tool_execution_end") {
         const call = calls.find((c) => c.id === event.toolCallId);
-        if (call) call.status = event.isError ? "failed" : "completed";
+        if (call) {
+          call.status = event.isError ? "failed" : "completed";
+          report(call);
+        }
       }
     });
 
@@ -372,6 +406,7 @@ export function createTaskRunner(
         definition,
         command.input,
         controller.signal,
+        command.progress === true,
       ).finally(() => active.delete(command.id));
       active.set(command.id, { controller, done });
       return done;

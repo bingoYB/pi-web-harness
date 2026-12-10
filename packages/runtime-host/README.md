@@ -2,7 +2,8 @@
 
 The agent runtime. It drives pi-agent-core runs and owns everything around them:
 command dispatch, idempotent admission, one owner per run through a Web Lock,
-snapshot persistence, cancellation, and recovery of runs whose owner vanished.
+incremental events, persistence, cancellation, and recovery of runs whose owner
+vanished.
 
 ```ts
 import { createRuntimeHost, type HostTool } from "@pi-web/runtime-host";

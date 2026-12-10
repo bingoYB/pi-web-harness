@@ -6,21 +6,34 @@ export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Subscribe a component to the latest snapshot of one session. */
+/**
+ * Follow one session. `session` is its latest state and keeps the identity of
+ * every message that did not change, so a list keyed by message id re-renders
+ * only what did. `deleted` turns true when the session is removed.
+ */
 export function useSession(client: HarnessClient, id: string | null) {
-  const [snapshot, setSnapshot] = useState<Session | null>(null);
+  const [state, setState] = useState<{
+    session: Session;
+    deleted: boolean;
+  } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    setSnapshot(null);
+    setState(null);
     setError("");
     if (!id) return;
     return client.sessions.subscribe(
       id,
-      (event) => setSnapshot(event.snapshot),
+      ({ session, event }) =>
+        setState({ session, deleted: event.kind === "session.deleted" }),
       (reason) => {
         setError(messageOf(reason));
       },
     );
   }, [client, id]);
-  return { session: snapshot?.id === id ? snapshot : null, error };
+  const current = state?.session.id === id ? state : null;
+  return {
+    session: current?.session ?? null,
+    deleted: current?.deleted ?? false,
+    error,
+  };
 }

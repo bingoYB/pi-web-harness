@@ -1,4 +1,8 @@
-import type { Session } from "@pi-web/protocol";
+import {
+  HarnessError,
+  type HarnessEvent,
+  type Session,
+} from "@pi-web/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   type ExtensionHostOptions,
@@ -13,9 +17,15 @@ const hostRequest = vi.hoisted(() =>
     throw new Error("unexpected command");
   }),
 );
+const hostListeners = vi.hoisted(
+  () => new Set<(event: HarnessEvent) => void>(),
+);
 vi.mock("@pi-web/runtime-host", () => ({
   createRuntimeHost: () => ({
-    subscribe: () => () => {},
+    subscribe: (listener: (event: HarnessEvent) => void) => {
+      hostListeners.add(listener);
+      return () => hostListeners.delete(listener);
+    },
     dispose: async () => {},
     request: hostRequest,
   }),
@@ -43,6 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   hostRequest.mockClear();
+  hostListeners.clear();
 });
 
 it("admits extension pages and rejects content-script ports before attaching handlers", async () => {
@@ -58,16 +69,21 @@ it("admits extension pages and rejects content-script ports before attaching han
   expect(external.disconnect).toHaveBeenCalledOnce();
   expect(external.onMessage.listeners.size).toBe(0);
 
+  // A page left open across an update speaks the old protocol. The host says
+  // so with a code, and the page gets that answer instead of silence.
+  hostRequest.mockRejectedValueOnce(
+    new HarnessError("UNSUPPORTED_VERSION", "This host speaks protocol 2"),
+  );
   const panel = port(`${root}panel.html`);
   onConnect.fire(panel);
-  panel.onMessage.fire({
-    type: "request",
-    id: "c",
-    command: { v: 2, type: "session.list" },
-  });
-  expect(panel.postMessage).toHaveBeenCalledWith(
-    expect.objectContaining({ code: "INVALID_COMMAND", id: "c" }),
+  const stale = { v: 1, type: "session.list" };
+  panel.onMessage.fire({ type: "request", id: "c", command: stale });
+  await vi.waitFor(() =>
+    expect(panel.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "UNSUPPORTED_VERSION", id: "c" }),
+    ),
   );
+  expect(hostRequest).toHaveBeenCalledWith(stale);
   await host.dispose();
   expect(onConnect.listeners.size).toBe(0);
 });
@@ -83,13 +99,21 @@ it("restores the newest subscribed snapshot after the worker connection drops", 
   vi.stubGlobal("chrome", { runtime: { connect } });
   const client = connectExtensionClient();
   const observed: number[] = [];
-  const snapshot: Session = { id: "s", sequence: 0, run: null, messages: [] };
-  const unsubscribe = client.sessions.subscribe("s", (e) =>
-    observed.push(e.sequence),
+  const snapshot: Session = {
+    id: "s",
+    title: "",
+    createdAt: 1,
+    updatedAt: 1,
+    sequence: 0,
+    run: null,
+    messages: [],
+  };
+  const unsubscribe = client.sessions.subscribe("s", (update) =>
+    observed.push(update.session.sequence),
   );
   const reply = (p: typeof first, sequence: number) => {
     const { id, command } = p.postMessage.mock.calls[0][0];
-    expect(command).toEqual({ v: 1, type: "session.get", sessionId: "s" });
+    expect(command).toEqual({ v: 2, type: "session.get", sessionId: "s" });
     p.onMessage.fire({ type: "result", id, value: { ...snapshot, sequence } });
   };
   reply(first, 0);
@@ -128,12 +152,34 @@ it("cancels the tasks a page was waiting for when its port closes, and serves th
     return { ...result, id: c.id };
   });
   const host = startExtensionHost({ store: {} } as ExtensionHostOptions);
-  const run = (id: string) => ({ v: 1, type: "task.run", id, name: "echo" });
+  const run = (id: string) => ({ v: 2, type: "task.run", id, name: "echo" });
 
   const panel = port(`${root}panel.html`);
+  const other = port(`${root}options.html`);
   onConnect.fire(panel);
+  onConnect.fire(other);
   panel.onMessage.fire({ type: "request", id: "a", command: run("t1") });
   panel.onMessage.fire({ type: "request", id: "b", command: run("t2") });
+  // A task's progress goes to the page that started it. Session events go to every page.
+  const progress = { kind: "task.delta", taskId: "t1", text: "Hel" } as const;
+  const renamed = {
+    kind: "session.updated",
+    sessionId: "s",
+    sequence: 3,
+    title: "Notes",
+    updatedAt: 1,
+  } as const;
+  for (const listener of hostListeners) {
+    listener(progress);
+    listener(renamed);
+  }
+  const events = (p: typeof panel) =>
+    p.postMessage.mock.calls
+      .map(([message]) => message)
+      .filter((message) => message.type === "event")
+      .map((message) => message.event);
+  expect(events(panel)).toEqual([progress, renamed]);
+  expect(events(other)).toEqual([renamed]);
   await vi.waitFor(() =>
     expect(panel.postMessage).toHaveBeenCalledWith({
       type: "result",
@@ -146,7 +192,7 @@ it("cancels the tasks a page was waiting for when its port closes, and serves th
   const cancelled = hostRequest.mock.calls
     .map(([command]) => command as { type: string; id?: string })
     .filter((command) => command.type === "task.cancel");
-  expect(cancelled).toEqual([{ v: 1, type: "task.cancel", id: "t1" }]);
+  expect(cancelled).toEqual([{ v: 2, type: "task.cancel", id: "t1" }]);
 
   // Code in the worker uses the same SDK without a port.
   await expect(host.client.tasks.run("echo")).resolves.toMatchObject({

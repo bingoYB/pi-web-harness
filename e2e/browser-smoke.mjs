@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { checkGateway } from "./gateway-fixture.mjs";
 import { startModelEndpoint } from "./model-endpoint.mjs";
-import { completeRun } from "./panel.mjs";
+import { checkSession, completeRun } from "./panel.mjs";
 import {
   checkExtensionProviders,
   checkWebProviders,
@@ -115,6 +115,10 @@ try {
     .first()
     .waitFor();
   console.log("PASS web tool round trip and persisted transcript after reload");
+  await checkSession(page, marker);
+  console.log(
+    "PASS tool call, result and usage shown, session renamed and deleted",
+  );
 
   await checkGateway(page, url);
   console.log("PASS browser pi-ai gateway streaming and tool result");

@@ -2,9 +2,10 @@
 
 **English** · [简体中文](./architecture.zh-CN.md)
 
-This document describes Pi Web Harness as it is now: v0.1, plus the direct model
-access that the v0.2 milestone adds. It covers what the parts are, how they
-talk, and which rules hold them together. Where the code falls short of the
+This document describes Pi Web Harness as it is now, with the v0.3 milestone
+done: direct model access, structured messages, incremental events and storage
+by entity. It covers what the parts are, how they talk, and which rules hold
+them together. Where the code falls short of the
 goal, the section says so and [roadmap.md](./roadmap.md) says what changes.
 The one exception is the UI layer: section 12 also sets out its target design,
 which is not built yet.
@@ -90,7 +91,7 @@ Between them is `ClientTransport`:
 ```ts
 interface ClientTransport {
   request(command: Command): Promise<unknown>;
-  subscribe(listener: (event: SessionEvent) => void): () => void;
+  subscribe(listener: (event: HarnessEvent) => void): () => void;
 }
 ```
 
@@ -173,10 +174,12 @@ flowchart LR
 `databaseName` gets its own host over the same IndexedDB database, so the tabs
 are peers.
 
-- **Events.** A host publishes snapshots to its own listeners and to
-  `BroadcastChannel("pi-web/v1/<databaseName>")`. Each adapter forwards what it
-  hears on the channel to its local listeners, so a tab sees runs that another
-  tab owns.
+- **Events.** A host publishes session events to its own listeners and to
+  `BroadcastChannel("pi-web/v2/<databaseName>")`. Each adapter forwards what it
+  hears on the channel to its local listeners, so a tab follows runs that
+  another tab owns. The channel is named for the protocol version, so a tab
+  that still runs an older build is not sent events it cannot read. A task's
+  progress stays in the tab that started it.
 - **Ownership.** The host that admits a run holds the Web Lock for it. Other
   hosts cannot acquire it while that tab is alive.
 - **Cancellation.** `run.cancel` goes to the local host first. If the host
@@ -222,7 +225,12 @@ Chrome start the worker when a page connects.
 - **Reconnect.** `connectExtensionClient` reopens a dropped port with backoff
   from 100 ms up to 5 s. Pending requests fail with `DISCONNECTED`. They are not
   resent, because a request may have committed before the port dropped. After a
-  reconnect the client reloads a snapshot for every subscribed session.
+  reconnect the client loads every subscribed session again and hands it on as a
+  `snapshot` event, which covers whatever was sent while the port was down.
+- **Events.** Session events go to every connected page. A task's progress goes
+  only to the page that started the task.
+- **Versions.** The host checks each command. A page left open across an
+  extension update gets `UNSUPPORTED_VERSION` and can ask the user to reload.
 - **In the worker.** `startExtensionHost` also returns a `client` bound to the
   host without a port. Worker code that starts work on its own, such as a
   context-menu handler, uses it.
@@ -236,22 +244,27 @@ task that was in flight is simply lost, and its caller sees `DISCONNECTED`.
 
 ## 5. Protocol
 
-Version 1 of the protocol is small on purpose.
+The protocol is at version 2. Version 1 was never published as a package, so a
+host does not accept it. It answers with a typed error instead, which a page
+left open across an update can act on.
 
-**Commands.** Every command is `{ v: 1, type, ... }`:
+**Commands.** Every command is `{ v: 2, type, ... }`:
 
 | Type               | Fields                                              | Result               |
 | ------------------ | --------------------------------------------------- | -------------------- |
+| `hello`            |                                                     | `HostInfo`           |
 | `session.create`   |                                                     | `Session`            |
 | `session.get`      | `sessionId`                                         | `Session`            |
-| `session.list`     |                                                     | `Session[]`          |
+| `session.list`     | optional `limit`, `cursor`                          | `SessionPage`        |
+| `session.rename`   | `sessionId`, `title`                                | `null`               |
+| `session.delete`   | `sessionId`                                         | `null`               |
 | `run.start`        | `sessionId`, `requestId`, `input`, optional `model` | `{ id }`             |
 | `run.cancel`       | `runId`                                             | `null`               |
 | `memory.put`       | `entry`                                             | `null`               |
 | `memory.search`    | `scope`, `query`, `tags`                            | `MemoryEntry[]`      |
 | `memory.delete`    | `scope`, `id`                                       | `null`               |
 | `task.list`        |                                                     | `TaskInfo[]`         |
-| `task.run`         | `id`, `name`, `input`                               | `TaskResult`         |
+| `task.run`         | `id`, `name`, `input`, optional `progress`          | `TaskResult`         |
 | `task.cancel`      | `id`                                                | `null`               |
 | `provider.list`    |                                                     | `ProviderInfo[]`     |
 | `provider.put`     | `provider`                                          | `ProviderInfo`       |
@@ -262,6 +275,8 @@ Version 1 of the protocol is small on purpose.
 | `model.list`       | optional `providerId`, `refresh`                    | `ModelInfo[]`        |
 | `model.default`    |                                                     | `ModelRef` or `null` |
 | `model.setDefault` | `model`, a `ModelRef` or `null`                     | `null`               |
+| `storage.usage`    |                                                     | `StorageUsage`       |
+| `storage.persist`  |                                                     | `boolean`            |
 
 The three `task` commands are described in [section 11](#11-tasks), and the
 `provider`, `credential` and `model` commands in [section 8](#8-models). No
@@ -269,37 +284,112 @@ command returns a stored key. On a host that runs one fixed model, `model.list`
 answers with an empty list, `model.default` with `null`, and the commands that
 manage providers fail with `PROVIDERS_UNAVAILABLE`.
 
-**Events.** There is one event kind, a full snapshot:
+**Versions.** `hello` answers `{ protocol: number[], capabilities: string[] }`:
+the versions the host speaks and the optional features it has, such as
+`providers` when it holds a provider registry. It is the one command a host
+answers at any `v`, because a client asks it before it knows the version. Any
+other command with a `v` the host does not speak fails with
+`UNSUPPORTED_VERSION`.
+
+**Messages.** A message is a list of parts in the order the model produced
+them:
 
 ```ts
-interface SessionEvent {
-  kind: "snapshot";
-  sessionId: string;
-  sequence: number;
-  snapshot: Session; // { id, sequence, messages, run, model? }
+interface Message {
+  id: string;
+  role: "user" | "assistant" | "tool";
+  parts: Part[];
+  createdAt: number;
+  runId?: string;
+  model?: ModelRef;
+  usage?: Usage; // on an assistant message, once its model request has finished
 }
+type Part =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      name: string;
+      args: unknown;
+      status: ToolStatus;
+    }
+  | {
+      type: "tool-result";
+      toolCallId: string;
+      name: string;
+      text: string;
+      isError: boolean;
+    };
+type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 ```
 
-`sequence` increases by one on every write to a session. A client keeps the
-highest sequence it has seen and drops anything older, so snapshots that arrive
-late or twice are harmless. Because every event is the whole state, a client
-that missed events only needs the newest one.
+A tool call's `args` are what the model wrote. They are model output, so a UI
+shows them as text and never interprets them. `Usage` is
+`{ input, output, cacheRead, cacheWrite, totalTokens }` as the provider
+reported it. A `Run` carries its `status`, `startedAt` and `endedAt`, the model
+it uses, its tool calls, the `usage` summed over its model requests, and on
+failure an `error` with a code: `PROVIDER_ERROR`, `STORAGE_QUOTA` or
+`RUN_FAILED`.
+
+**Sessions.** A `Session` is `{ id, title, createdAt, updatedAt, sequence, run,
+model?, messages }`. `session.list` returns summaries, which have a
+`messageCount` in place of the messages, newest `updatedAt` first, `limit` at a
+time (50 by default) with a `nextCursor` for the next page. `updatedAt` moves
+when a session is created or given input, and not when it is renamed. The title
+is taken from the first input until `session.rename` sets one.
+
+**Events.** A session reports each change as a small event:
+
+| Kind              | Carries                             | Meaning                                                                               |
+| ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `snapshot`        | `snapshot`                          | The whole session. Sent by a transport after it reconnects.                           |
+| `message.added`   | `message`                           | A new message at the end                                                              |
+| `message.delta`   | `messageId`, `part`, `type`, `text` | Text appended to a text or thinking part. A `part` one past the end starts a new one. |
+| `message.updated` | `message`                           | A message replaced as a whole, for example when a tool call changes status            |
+| `run.updated`     | `run`                               | The run's status, tool calls or usage changed                                         |
+| `session.updated` | `title`, `updatedAt`, `model?`      | The session was renamed or given input                                                |
+| `session.deleted` |                                     | The session is gone                                                                   |
+
+Every event carries `sessionId` and `sequence`. The sequence grows by one per
+event, and `Session.sequence` is the number of the last event the state
+includes. That is all a client needs to stay correct:
+
+- the next event (`sequence + 1`) is applied,
+- an older one is dropped,
+- one further ahead means events were missed. The client holds it back, asks
+  for the session with `session.get`, and carries on from there.
+
+`client.sessions.subscribe` does this, and hands its listener the session after
+every change together with the event that caused it. The reducer is exported as
+`applyEvent(session, event)` for callers that keep their own state. It returns a
+new session that shares every unchanged message with the old one. A missing
+event is noticed when the next one arrives, so the last event of a run is the
+one loss a client cannot see by itself. The extension client covers that case by
+loading a snapshot after every reconnect.
+
+A task that asked for it reports `task.delta` and `task.tool` events, keyed by
+`taskId`. They have no sequence and are not stored. See
+[section 11](#11-tasks).
 
 **Validation.** Both directions are checked at the boundary. The host rejects
 anything that is not a well-formed `Command` (`INVALID_COMMAND`). The client
 rejects responses that are not what the command promises (`BAD_RESPONSE`).
 
-**Errors.** Failures cross the boundary as `HarnessError` with a stable `code`:
+**Errors.** Failures cross the boundary as `HarnessError` with a stable `code`.
+The codes are exported as the `ErrorCode` type:
 
 | Code                    | Raised by        | Meaning                                                                                  |
 | ----------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
 | `INVALID_COMMAND`       | host             | The command failed validation                                                            |
+| `UNSUPPORTED_VERSION`   | host             | The command's `v` is not a version this host speaks                                      |
 | `SESSION_NOT_FOUND`     | store            | No such session                                                                          |
-| `SESSION_BUSY`          | host             | The session already has a running run                                                    |
+| `SESSION_BUSY`          | host             | The session has a running run, so it cannot start another or be deleted                  |
 | `REQUEST_CONFLICT`      | host             | A `requestId` was reused with different input, or a task invocation id is already in use |
 | `RUN_NOT_FOUND`         | host             | `run.cancel` named an unknown run                                                        |
 | `NOT_OWNER`             | host             | The run is owned by another host                                                         |
 | `LOCK_BUSY`             | host             | The lock for a new run could not be acquired                                             |
+| `STORAGE_QUOTA`         | store            | The browser refused a write because the origin's storage is full                         |
 | `HOST_CLOSED`           | host             | The host has been disposed                                                               |
 | `TASK_NOT_FOUND`        | host             | No task has that name                                                                    |
 | `INVALID_TASK`          | host             | A task definition, or the request it prepared, cannot be used                            |
@@ -330,7 +420,7 @@ rejects responses that are not what the command promises (`BAD_RESPONSE`).
 stateDiagram-v2
   [*] --> running: run.start admitted
   running --> completed: agent finished
-  running --> failed: provider or loop error
+  running --> failed: provider, storage or loop error
   running --> cancelled: owner aborted the agent
   running --> interrupted: owner gone, another host took the lock
   completed --> [*]
@@ -344,7 +434,7 @@ A session has at most one run at a time. A finished run stays on the session as
 
 ### 6.1 Admission
 
-`run.start` is the only command that needs care, because it starts work that
+`run.start` is the command that needs the most care, because it starts work that
 costs money and may have side effects.
 
 ```mermaid
@@ -358,19 +448,20 @@ sequenceDiagram
   H->>S: recover a stale run if its owner is gone
   H->>H: resolve the model, unless the request is a retry
   H->>H: acquire the lock for a new run id
-  H->>S: one transaction: dedupe, check busy, mark running
+  H->>S: one transaction: dedupe, check busy, store the run and the input
   H-->>C: run id
-  H-)C: snapshot
+  H-)C: session.updated, message.added, run.updated
   H->>A: prompt(input)
-  loop each turn
+  loop each model request
     A->>M: streamFn(model, context)
     M-->>A: tokens and tool calls
     A->>H: message and tool events
-    H->>S: write snapshot
-    H-)C: snapshot
+    H-)C: message.added, then message.delta as text arrives
+    H->>S: the finished message and its history entry
+    H-)C: message.updated, run.updated
   end
-  H->>S: final status, commit transcript on success
-  H-)C: snapshot
+  H->>S: final status
+  H-)C: run.updated
   H->>H: release the lock
 ```
 
@@ -379,13 +470,15 @@ The admission transaction does three things atomically:
 1. **Deduplicate.** If `requestId` was admitted before, return the run it
    created. If the input differs, fail with `REQUEST_CONFLICT`.
 2. **Serialize.** If the session has a running run, fail with `SESSION_BUSY`.
-3. **Commit.** Record the request, set the run to `running`, append the user
-   message and bump the sequence.
+3. **Commit.** Record the request, the run as `running`, the user's message and
+   its entry in the model history. A session without a title takes one from the
+   input.
 
 This makes `run.start` safe to retry. A caller that loses the response, for
 example across an extension reconnect, sends the same `requestId` again and gets
 the same run. Two hosts that receive the same request concurrently agree on one
-run, and the one that lost the race releases its lock.
+run, and the one that lost the race releases its lock. A request is remembered
+for seven days.
 
 The model is resolved before admission. A model that does not exist therefore
 rejects the command with nothing recorded: no user message, no run. A retried
@@ -405,40 +498,92 @@ to a process-local set. That is correct for one host and wrong for several.
 
 ### 6.3 Execution
 
-While the agent runs, the host listens to its events and rewrites the session
-snapshot on `message_end`, `tool_execution_start`, `tool_execution_end`, and on
-`message_update` at most once every 35 ms. Each write bumps the sequence and
-publishes a snapshot.
+The host that owns a run keeps the run's messages in memory, numbers the events
+itself and sends them as they happen. It handles the agent's events one at a
+time, so two tools that finish together still produce events in one order.
+
+What it sends and what it writes are decoupled:
+
+| Moment                                    | Events                                              | Write                                      |
+| ----------------------------------------- | --------------------------------------------------- | ------------------------------------------ |
+| A reply starts                            | `message.added`                                     | none                                       |
+| Text or thinking arrives                  | `message.delta`, at most one per 35 ms per message  | none                                       |
+| A reply is still streaming a second later | none                                                | one checkpoint per second while it changes |
+| A reply or a tool result is complete      | `message.updated` or `message.added`, `run.updated` | one, with the entry for the model history  |
+| A tool starts, and when it ends           | `run.updated`, `message.updated`                    | one, before the tool runs                  |
+| The run ends                              | `run.updated`                                       | one                                        |
+
+So the number of writes for a message depends on how long it streams, not on
+how much text it has: one when it is complete, plus one per second on the way.
+A test streams a 200,000 character answer and counts the same three writes as
+for a short one.
+
+Each write is one transaction that stores everything that changed since the
+last one, together with the sequence the state had at that moment. What the
+store holds is therefore always a state the session really had. A host that
+does not own the run, such as another tab, answers `session.get` from the
+store, and a client that follows the run through it catches up from there.
+The owner answers `session.get` from memory, with everything up to the last
+event.
+
+**Sequence reservation.** The owner numbers events between writes, so the
+store's sequence lags behind what clients have seen. If the owner dies, the
+next host must not reuse those numbers. Every write therefore also stores a
+`reserved` sequence, 512 ahead, and the owner writes again before it passes it.
+A host that takes a session over starts numbering above `reserved`. A client
+sees a gap, loads a snapshot, and is in step again.
 
 Every write first checks that the session's run is still this run. If not, the
 write is rejected with `NOT_OWNER`, so a host that lost ownership cannot
 overwrite the session.
 
-Tool calls are tracked on the run as `running`, then `completed` or `failed`.
+Tool calls are tracked on the run and on the tool-call part of their message:
+`pending` when the model asks, `running` when the tool starts, then `completed`
+or `failed`.
 
 ### 6.4 Completion
 
 When `prompt` returns, the host writes the final status:
 
 - `cancelled` if the last assistant message was aborted,
-- `failed` if the agent or the provider reported an error,
+- `failed` if the agent or the provider reported an error, or a write failed,
 - `completed` otherwise.
 
-A provider's error message is stored and shown, so it first passes through the
-binding's `redact`, which removes a key the provider may have echoed.
+A failed run says why in `run.error`: `PROVIDER_ERROR` for what the provider
+reported, `STORAGE_QUOTA` when the browser refused a write, `RUN_FAILED` for
+anything else. A provider's message is stored and shown, so it first passes
+through the binding's `redact`, which removes a key the provider may have
+echoed. A write that fails loses nothing while the host lives: what it could not
+store stays owed and goes out with the next write.
 
-The model-facing history (`transcript`) is committed only for `completed` runs.
-A failed or cancelled run leaves its visible messages in the snapshot but adds
-nothing to what the model will see next time.
+**The model history grows with every finished message**, not with the run. A
+run that fails or is cancelled in its third model request has still recorded
+the first two with their tool results, and the next run sends them. The reply
+that was cut off is recorded too. pi-ai leaves a failed or aborted reply out
+when it replays a history, so it costs nothing and is there for the display.
+
+Providers reject a history in which a tool call has no result. When a run ends
+with such calls, the host appends a result for each that says the call was not
+carried out.
 
 ### 6.5 Recovery
 
 A host recovers lazily. Whenever it reads a session whose run is `running`, it
-tries to take that run's lock. If it gets the lock, the owner is gone: the run
-becomes `interrupted`, and any tool call still `running` becomes `unknown`.
+tries to take that run's lock. If it gets the lock, the owner is gone, and in
+one transaction:
+
+- the run becomes `interrupted`,
+- a tool call that was `running` becomes `unknown`, and one that was `pending`
+  becomes `failed`,
+- every tool call without a result gets one in the model history. It says that
+  the call may or may not have taken effect, or that it never ran.
 
 `unknown` is honest. The tool may or may not have taken effect, and the harness
 cannot know. It never re-executes a tool on its own. The application decides.
+
+What the dead host had stored is kept: the messages up to its last checkpoint
+and every completed turn of the model history. At most the last second of a
+streaming reply is lost.
 
 ### 6.6 Cancellation
 
@@ -447,43 +592,69 @@ signal and are expected to honour it. If another host owns the run the command
 fails with `NOT_OWNER`, which the web adapter turns into a routed cancel
 (section 4.1).
 
+### 6.7 Renaming and deleting
+
+`session.rename` works at any time. During a run it goes through the host that
+owns the run, which gives it the next number in the session's sequence. A host
+that does not own the run refuses it with `SESSION_BUSY`.
+
+`session.delete` removes the session with its messages, its model history, its
+runs and its admission records in one transaction, and reports
+`session.deleted`. It is refused with `SESSION_BUSY` while the session has a
+run. Stop the run first.
+
 ## 7. Persistence
 
-`Store` is a narrow interface: `create`, `get`, `list`, `update` for sessions,
-`put`, `search`, `delete` for memory, and three small key-value stores for
-provider profiles, sealed credentials and settings. `update` takes a synchronous
-callback and runs the read and the write in one transaction. Every invariant in
-section 6 depends on that.
+`Store` is a narrow interface. For sessions it has `create`, `list`, `findRun`
+and two transactions over one session, `read` and `write`. Inside a transaction
+a host reads and writes the session's records one kind at a time: the session
+record, messages, history entries, admission records and runs. A `write` is
+atomic: all of it is stored or none of it. Every invariant in section 6 depends
+on that. Beside sessions the store has `put`, `search`, `delete` for memory, and
+three small key-value stores for provider profiles, sealed credentials and
+settings.
 
-The IndexedDB implementation is at database version 2:
+The IndexedDB implementation is at database version 3. It keeps one record per
+entity, so that a change to one message writes one message:
 
-| Store         | Key                               | Value                                                                      | Since |
-| ------------- | --------------------------------- | -------------------------------------------------------------------------- | ----- |
-| `sessions`    | `snapshot.id`                     | `SessionRecord`                                                            | 1     |
-| `memory`      | `[scope, id]`, indexed by `scope` | `MemoryEntry`                                                              | 1     |
-| `providers`   | provider id                       | `ProviderProfile`                                                          | 2     |
-| `credentials` | provider id                       | One sealed credential                                                      | 2     |
-| `settings`    | name                              | The default model, the models an endpoint listed, the vault's key material | 2     |
+| Store         | Key                                | Value                                                                      | Since |
+| ------------- | ---------------------------------- | -------------------------------------------------------------------------- | ----- |
+| `sessions`    | `id`, indexed by `[updatedAt, id]` | Title, times, sequence, the current run, counts. No messages.              | 3     |
+| `messages`    | `[sessionId, index]`               | `Message`, what clients show                                               | 3     |
+| `entries`     | `[sessionId, index]`               | One pi-agent-core message of the model history, with the run it came from  | 3     |
+| `runs`        | `id`, indexed by session           | `Run`                                                                      | 3     |
+| `requests`    | `[sessionId, requestId]`           | `requestId` to `runId`, for idempotency                                    | 3     |
+| `memory`      | `[scope, id]`, indexed by `scope`  | `MemoryEntry`                                                              | 1     |
+| `providers`   | provider id                        | `ProviderProfile`                                                          | 2     |
+| `credentials` | provider id                        | One sealed credential                                                      | 2     |
+| `settings`    | name                               | The default model, the models an endpoint listed, the vault's key material | 2     |
 
-A `SessionRecord` holds three things with different audiences:
+`messages` and `entries` have different audiences. Keeping the display
+projection apart from the model history is intentional. The UI gets a stable,
+validated shape. The model gets exactly what the agent produced, including
+content a UI would not render.
 
-| Field        | Audience  | Content                                                       |
-| ------------ | --------- | ------------------------------------------------------------- |
-| `snapshot`   | Clients   | What the UI shows: text messages and run status               |
-| `transcript` | The model | pi-agent-core messages, committed at completed run boundaries |
-| `requests`   | Admission | `requestId` to `runId`, for idempotency                       |
-
-Keeping the display projection apart from the model history is intentional. The
-UI gets a stable, validated shape. The model gets exactly what the agent
-produced, including content a UI would not render.
+Listing sessions walks the `[updatedAt, id]` index backwards and reads no
+message. `run.cancel` finds a run through the `runs` store.
 
 **Migrations.** The schema is a list of steps. Step `n` takes a database from
 version `n` to `n + 1` inside the IndexedDB upgrade transaction, and a database
 of any older version runs the steps it has not seen. A released step is never
-edited. A v0.1 database opens with its sessions and memory intact, and a test
-builds one to prove it. When a newer build in another tab asks to upgrade, an
-open connection closes itself instead of blocking the upgrade, and that tab
-works again after a reload.
+edited. Step 3 splits each v0.2 session record into the stores above: its text
+messages become messages with one text part, its transcript becomes history
+entries, and its title is taken from the first input. Two tests build a v0.1
+and a v0.2 database by hand and open them. When a newer build in another tab
+asks to upgrade, an open connection closes itself instead of blocking the
+upgrade, and that tab works again after a reload.
+
+**Storage pressure.** Browsers evict the data of origins they consider unused,
+and refuse writes when an origin is over quota. `storage.usage` reports what
+the browser says about usage, quota and whether the data is persistent.
+`storage.persist` asks the browser to keep it. The host never asks by itself,
+because some browsers show a prompt, and the application knows the right
+moment. A write the browser refuses for lack of space fails with
+`STORAGE_QUOTA`, and a run in which that happens ends `failed` with the same
+code.
 
 **Credential vault.** `createCredentialVault(store)` reads and writes the
 `credentials` store. It is described with the model layer, in
@@ -750,8 +921,8 @@ for example, build its schema from the categories the user already has.
 
 **Invocation.** `task.run` carries an invocation id chosen by the client, the
 task name and the input. It resolves once, with a `TaskResult`:
-`{ id, name, output, text, requests, truncated, tools, usage }`. There are no
-task events. Only the name crosses the boundary: passing the definition to
+`{ id, name, output, text, requests, truncated, tools, usage }`. Only the name
+crosses the boundary: passing the definition to
 `client.tasks.run` types the input and the output, and does nothing else. Input
 and output must be JSON values, because an extension port carries nothing more.
 
@@ -784,7 +955,27 @@ the host aborts the agent, and the call rejects with `TASK_CANCELLED`. Disposing
 a host cancels its tasks. The extension host also cancels the tasks of a page
 whose port closes, since their results have nowhere to go.
 
-**What a task does not do.** It does not stream partial output. It is not
+**Progress.** A caller that wants to show a task at work passes `onProgress`:
+
+```ts
+const { output } = await client.tasks.run(summarize, text, {
+  onProgress(step) {
+    if (step.type === "text")
+      append(step.text); // the reply, as it is written
+    else showTool(step.tool); // { id, name, status }
+  },
+});
+```
+
+The client then sets `progress` on `task.run`, and the host sends `task.delta`
+and `task.tool` events for that invocation, text at most once every 35 ms.
+Without the flag the host sends nothing. Progress is for display: it is not
+stored, it has no sequence, and the result still arrives whole. With a schema,
+what streams is whatever the model writes as text, which in `"tool"` mode can be
+nothing at all. The web adapter keeps these events in the tab that asked, and
+the extension host sends them to the page that asked.
+
+**What a task does not do.** It is not
 recorded, so it cannot be recovered or deduplicated: if the worker stops in the
 middle, the caller sees `DISCONNECTED`, and calling again is a second model
 call. And it does not see a conversation. A model call that belongs in a session
@@ -796,14 +987,19 @@ is a run.
 
 `ui-react` is a thin layer over the client:
 
-- `useSession(client, id)` subscribes to one session and returns the latest
-  snapshot.
+- `useSession(client, id)` follows one session and returns its latest state,
+  and whether it has been deleted. Messages that did not change keep their
+  identity from one state to the next, so a list keyed by message id re-renders
+  only the message that is being written.
 - `useProviders(client)` and `useModels(client)` load what the user configured,
   and load it again when a component reports a change or the page regains
   focus.
 - `SessionPanel` is a complete surface: session picker, model picker,
   transcript, composer, status and a stop button. The model picker appears when
-  the host has models to choose from.
+  the host has models to choose from. The transcript shows every part of a
+  message: text, thinking behind a disclosure, each tool call with its arguments
+  and state, each tool result, and the tokens a model request used. Sessions are
+  listed by title and can be renamed and deleted.
 - `ProviderSettings` is where the user adds a provider, stores its key, tests
   the connection and picks the default model. Its `requestAccess` prop is the
   hook for an extension's permission request.
@@ -811,9 +1007,9 @@ is a run.
 The components work identically on both targets because they only know the
 client. Their labels are currently fixed in Chinese.
 
-They are a demonstration, not a product surface. They render plain text, they
-need React in the application that hosts them, and their styles are ordinary
-global CSS. The hooks are what the chat app of section 12.2 will be built on.
+They are a demonstration, not a product surface. They render every part as
+plain text, with no Markdown and no code highlighting, they need React in the
+application that hosts them, and their styles are ordinary global CSS. The hooks are what the chat app of section 12.2 will be built on.
 
 ### 12.2 Target: a conversation window you embed
 
@@ -976,8 +1172,11 @@ steer it. These rules do not depend on the model behaving:
 | Model output to tools      | Tool arguments come from the model and are untrusted. Schemas are validated by pi-agent-core, and `beforeToolCall` can veto.                                                    |
 | Tool results to model      | Page content returned by a tool is data, and may contain text that tries to instruct the model. Tools with side effects need a policy that does not rely on the model behaving. |
 
-The planned UI layer adds one more boundary, from model output to rendered UI.
-Sections 12.2 and 12.3 cover it.
+The protocol carries a tool call's arguments and its result to clients, where
+the panel shows both as plain text. They are model output and page content, so a
+client must not interpret them as markup or as instructions. The planned UI
+layer adds one more boundary, from model output to rendered UI. Sections 12.2
+and 12.3 cover it.
 
 **Credentials.** A fixed binding gets its credentials from the application, and
 the harness never sees them. With a provider registry the harness stores the
@@ -1005,8 +1204,11 @@ keys in the extension's origin, where web pages cannot reach them. Direct access
 is for a key that belongs to the person using the application.
 
 **Data at rest.** Sessions, memory and provider profiles are stored unencrypted
-in IndexedDB under the page's or the extension's origin. Browser profile access
-is access to that data. Keys are sealed as described above.
+in IndexedDB under the page's or the extension's origin. That includes tool
+arguments and tool results, which may quote the pages a tool read. Browser
+profile access is access to that data. Keys are sealed as described above.
+`session.delete` removes a session's records from the database. It does not
+reach copies a browser may keep elsewhere, such as a profile backup.
 
 **Network.** The only outbound requests go to the endpoints the application or
 the user configured: model requests, model listings and connection tests. A
@@ -1016,14 +1218,19 @@ harness has no telemetry.
 
 ## 14. Testing
 
-| Layer             | Tool                                            | What it covers                                                                                                                                                                                                                                          |
-| ----------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, transcript restore, tasks, port admission, reconnect, schema migration, the credential vault, the provider registry, every connection test reason, that no command returns a key |
-| Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets                                                                       |
+| Layer             | Tool                                            | What it covers                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
+| Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the panel, session rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets                                                                                                                                    |
 
 Node 22 has no `navigator.locks`, so the web adapter test installs a stub with
 the same `ifAvailable` contract. Node 24 runs the real implementation. The CI
 workflow is set up to run both.
+
+Tests that need a model to say something particular use a scripted one
+(`packages/runtime-host/test/scripted-model.ts`): it gives the replies it was
+handed, in order, and records every request, which is how a test reads what the
+next request carries after a cancelled run.
 
 Two fixtures stand in for a model endpoint, and neither needs a network:
 
@@ -1063,19 +1270,18 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | The headers a client library adds cannot be switched off               | An endpoint whose CORS policy refuses them cannot be reached from the web target                                                  |
 | Unknown model limits fall back to fixed defaults                       | A long conversation on a small model fails at the provider, and long replies stop at 4,096 tokens until the user states the limit |
 | A connection test with a model is a real request                       | It costs a few tokens                                                                                                             |
-| Messages are text only                                                 | No thinking, tool arguments, images or token usage in the UI                                                                      |
-| Every change rewrites and broadcasts the whole session                 | Write and message volume grows with session length                                                                                |
-| The transcript is committed only on success                            | After a failed or cancelled run, the UI shows messages the model will not remember                                                |
+| Messages carry no images or files                                      | A tool result that holds an image shows `[image]`, and the user cannot attach anything                                            |
+| A lost event is noticed when the next one arrives                      | If the last event of a run is lost, a client shows the run as running until it loads the session again                            |
+| A tab that does not own a run resynchronizes from the store            | After a missed event it can lag by up to a second, until the owner's next write                                                   |
+| A host cannot rename or delete a session while another host runs it    | The command fails with `SESSION_BUSY` in the other tab                                                                            |
+| `session.get` returns every message                                    | A very long session is loaded and sent whole when it is opened                                                                    |
+| A session's records are never compacted                                | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                     |
 | A run cannot outlive its tab, and nothing keeps a service worker alive | Long runs are fragile                                                                                                             |
 | An interrupted run cannot be resumed                                   | The user starts over                                                                                                              |
 | The whole transcript is sent on every turn                             | No pruning or compaction as context fills                                                                                         |
 | Tools run only in the host context                                     | No DOM tools from a worker host, no content-script tools                                                                          |
 | No approval protocol                                                   | A tool with side effects cannot ask the user first                                                                                |
-| A task returns only its final result                                   | No partial output or progress while a task runs                                                                                   |
 | A task is neither recorded nor deduplicated                            | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
-| `run.cancel` for a run this host does not own scans every session      | Cost grows with the number of sessions                                                                                            |
-| `requests` grows without bound                                         | Idempotency records are never expired                                                                                             |
-| No session delete or rename, no quota handling                         | Storage only grows                                                                                                                |
 | UI labels are fixed in Chinese                                         | Not usable as is for other languages                                                                                              |
 | The UI is one minimal React panel with global styles                   | No complete conversation window to embed, and nothing for applications without React                                              |
 | No generative UI                                                       | The model can answer with text only                                                                                               |

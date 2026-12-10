@@ -1,3 +1,6 @@
+/** The protocol version this build speaks. A command carries it as `v`. */
+export const PROTOCOL_VERSION = 2;
+
 /** Lifecycle of a single agent run inside a session. */
 export type RunStatus =
   | "running"
@@ -6,25 +9,85 @@ export type RunStatus =
   | "cancelled"
   | "interrupted";
 
-/** A tool invocation observed during a run. */
+/**
+ * Where a tool call stands. `pending` is a call the model asked for that has
+ * not started. `unknown` marks a call whose host disappeared before it reported
+ * an outcome: it may or may not have taken effect.
+ */
+export type ToolStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "unknown";
+
+/** A tool invocation observed during a run or a task. */
 export interface ToolCallRecord {
   id: string;
   name: string;
-  /** `unknown` marks a call whose host disappeared before it reported an outcome. */
-  status: "running" | "completed" | "failed" | "unknown";
+  status: ToolStatus;
+}
+
+/** Token counts as the provider reported them. */
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  totalTokens: number;
+}
+
+/** Why a run failed. `RUN_FAILED` is everything that is not one of the others. */
+export type RunErrorCode = "PROVIDER_ERROR" | "STORAGE_QUOTA" | "RUN_FAILED";
+
+export interface RunError {
+  code: RunErrorCode;
+  message: string;
 }
 
 export interface Run {
   id: string;
   status: RunStatus;
-  error?: string;
+  startedAt: number;
+  endedAt?: number;
+  error?: RunError;
   tools?: ToolCallRecord[];
+  /** The model the run uses. Absent when it runs on the host's own model. */
+  model?: ModelRef;
+  /** Summed over the model requests of the run so far. */
+  usage?: Usage;
 }
 
-/** Display projection of a model or tool message. */
+/** One piece of a message, in the order the model produced it. */
+export type Part =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      name: string;
+      /** The arguments as the model wrote them. They are model output, so treat them as untrusted. */
+      args: unknown;
+      status: ToolStatus;
+    }
+  | {
+      type: "tool-result";
+      toolCallId: string;
+      name: string;
+      text: string;
+      isError: boolean;
+    };
+
+/** A message as clients show it. The model-facing history is kept apart from it. */
 export interface Message {
+  id: string;
   role: "user" | "assistant" | "tool";
-  text: string;
+  parts: Part[];
+  createdAt: number;
+  runId?: string;
+  model?: ModelRef;
+  /** Set on an assistant message when its model request has finished. */
+  usage?: Usage;
 }
 
 /** Names one model of one provider that the user configured. */
@@ -33,14 +96,35 @@ export interface ModelRef {
   modelId: string;
 }
 
-/** The client-visible state of a session. `sequence` increases on every write. */
-export interface Session {
+/** A session without its messages, as a list shows it. */
+export interface SessionSummary {
   id: string;
+  /** Set by `session.rename`, or taken from the first input. */
+  title: string;
+  createdAt: number;
+  /** When the session was created or last given input. Lists are ordered by it. */
+  updatedAt: number;
+  /**
+   * The number of the last event of the session. It grows by one per event,
+   * except when a host takes the session over from one that disappeared.
+   */
   sequence: number;
-  messages: Message[];
   run: Run | null;
   /** The model of the last run. Absent when it ran on the host's own model. */
   model?: ModelRef;
+  messageCount: number;
+}
+
+/** The client-visible state of a session. */
+export interface Session extends Omit<SessionSummary, "messageCount"> {
+  messages: Message[];
+}
+
+/** One page of `session.list`, newest first. */
+export interface SessionPage {
+  sessions: SessionSummary[];
+  /** Pass it as `cursor` to get the next page. Absent on the last one. */
+  nextCursor?: string;
 }
 
 export interface MemoryEntry {
@@ -50,21 +134,55 @@ export interface MemoryEntry {
   tags: string[];
 }
 
-export interface SessionEvent {
-  kind: "snapshot";
-  sequence: number;
+/**
+ * A change to one session. `sequence` grows by one per event, so a client
+ * applies the next one, ignores an old one and asks for a snapshot when there
+ * is a gap.
+ */
+export type SessionEvent = {
   sessionId: string;
-  snapshot: Session;
-}
+  sequence: number;
+} & ( // The whole session. A client receives it on subscribe and when it resynchronizes.
+  | { kind: "snapshot"; snapshot: Session }
+  | { kind: "message.added"; message: Message }
+  // Text appended to part `part` of a message. When `part` equals the number
+  // of parts, a new part of `type` starts with this text.
+  | {
+      kind: "message.delta";
+      messageId: string;
+      part: number;
+      type: "text" | "thinking";
+      text: string;
+    }
+  // A message replaced as a whole, for example when a tool call changes status.
+  | { kind: "message.updated"; message: Message }
+  | { kind: "run.updated"; run: Run }
+  | {
+      kind: "session.updated";
+      title: string;
+      updatedAt: number;
+      model?: ModelRef;
+    }
+  | { kind: "session.deleted" }
+);
+
+/**
+ * Progress of a task invocation that asked for it. Keyed by the invocation
+ * id, never persisted and never numbered: a task has no record to
+ * resynchronize from.
+ */
+export type TaskEvent = {
+  taskId: string;
+} & ( // Text appended to the model's reply.
+  | { kind: "task.delta"; text: string }
+  | { kind: "task.tool"; tool: ToolCallRecord }
+);
+
+/** Everything a host pushes to its clients. */
+export type HarnessEvent = SessionEvent | TaskEvent;
 
 /** Token counts summed over every model request of one task invocation. */
-export interface TaskUsage {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  totalTokens: number;
-}
+export type TaskUsage = Usage;
 
 /** What a task invocation resolves to. */
 export interface TaskResult<TOutput = unknown> {
@@ -177,10 +295,36 @@ export interface TaskRef<TInput = unknown, TOutput = unknown> {
   readonly [taskTypes]?: { input: TInput; output: TOutput };
 }
 
+/** What a host answers to `hello`. */
+export interface HostInfo {
+  /** The protocol versions the host accepts, in ascending order. */
+  protocol: number[];
+  /** Optional features, such as `"providers"` for a host with a provider registry. */
+  capabilities: string[];
+}
+
+/** What the browser reports about the origin's storage. */
+export interface StorageUsage {
+  /** Bytes in use, when the browser says. */
+  usage?: number;
+  /** Bytes available to the origin, when the browser says. */
+  quota?: number;
+  /** True when the browser will not evict the data under storage pressure. */
+  persisted: boolean;
+}
+
 /** Versioned request envelope sent from a client to a runtime host. */
-export type Command = { v: 1 } & (
-  | { type: "session.create" | "session.list" }
+export type Command = {
+  v: typeof PROTOCOL_VERSION;
+} & ( // Answered at any `v`, so that a client can find a version both sides speak.
+  | { type: "hello" }
+  | { type: "session.create" }
   | { type: "session.get"; sessionId: string }
+  // Newest first. `limit` defaults to 50.
+  | { type: "session.list"; limit?: number; cursor?: string }
+  | { type: "session.rename"; sessionId: string; title: string }
+  // Removes the session with its messages, history and runs. Refused while a run is active.
+  | { type: "session.delete"; sessionId: string }
   | {
       type: "run.start";
       sessionId: string;
@@ -195,7 +339,14 @@ export type Command = { v: 1 } & (
   | { type: "memory.delete"; scope: string; id: string }
   | { type: "task.list" }
   // `id` names this invocation so that `task.cancel` can reach it. `input` must be a JSON value.
-  | { type: "task.run"; id: string; name: string; input?: unknown }
+  // With `progress` the host emits `task.delta` and `task.tool` events for this invocation.
+  | {
+      type: "task.run";
+      id: string;
+      name: string;
+      input?: unknown;
+      progress?: boolean;
+    }
   | { type: "task.cancel"; id: string }
   | { type: "provider.list" }
   | { type: "provider.put"; provider: ProviderProfile }
@@ -210,10 +361,13 @@ export type Command = { v: 1 } & (
   | { type: "model.list"; providerId?: string; refresh?: boolean }
   | { type: "model.default" }
   | { type: "model.setDefault"; model: ModelRef | null }
+  | { type: "storage.usage" }
+  // Asks the browser not to evict the data. Some browsers ask the user.
+  | { type: "storage.persist" }
 );
 
 /** The only contract between a client and a host, whatever carries it. */
 export interface ClientTransport {
   request(command: Command): Promise<unknown>;
-  subscribe(listener: (event: SessionEvent) => void): () => void;
+  subscribe(listener: (event: HarnessEvent) => void): () => void;
 }

@@ -2,8 +2,8 @@
 
 [English](./architecture.md) · **简体中文**
 
-本文描述 Pi Web Harness 当前的实际状态，即 v0.1 加上 v0.2 里程碑新增的模型直连：
-有哪些部分、它们如何通信、靠哪些规则保持一致。
+本文描述 Pi Web Harness 当前的实际状态，即完成 v0.3 里程碑之后的状态：
+模型直连、结构化消息、增量事件和按实体划分的存储。内容包括有哪些部分、它们如何通信、靠哪些规则保持一致。
 代码与目标有差距的地方，相应章节会直接说明，后续如何改变见
 [roadmap.zh-CN.md](./roadmap.zh-CN.md)。
 唯一的例外是 UI 层：第 12 节同时给出了它的目标设计，这部分尚未实现。
@@ -81,7 +81,7 @@ flowchart TB
 ```ts
 interface ClientTransport {
   request(command: Command): Promise<unknown>;
-  subscribe(listener: (event: SessionEvent) => void): () => void;
+  subscribe(listener: (event: HarnessEvent) => void): () => void;
 }
 ```
 
@@ -153,9 +153,10 @@ flowchart LR
 `createWebHarness` 在页面内构建一个 Host。每个打开相同 `databaseName` 的标签页，
 都会在同一个 IndexedDB 数据库上得到自己的 Host，因此各标签页是对等的。
 
-- **事件。** Host 把快照发布给自己的监听者，同时发布到
-  `BroadcastChannel("pi-web/v1/<databaseName>")`。每个适配器把从通道收到的内容转发给本地监听者，
-  所以一个标签页能看到另一个标签页持有的运行。
+- **事件。** Host 把会话事件发布给自己的监听者，同时发布到
+  `BroadcastChannel("pi-web/v2/<databaseName>")`。每个适配器把从通道收到的内容转发给本地监听者，
+  所以一个标签页能跟随另一个标签页持有的运行。通道以协议版本命名，
+  所以仍在运行旧构建的标签页不会收到它读不懂的事件。任务的进度只留在发起它的标签页内。
 - **所有权。** 接纳某次运行的 Host 持有它的 Web Lock。只要那个标签页还在，其他 Host 就拿不到这把锁。
 - **取消。** `run.cancel` 先发给本地 Host。如果 Host 返回 `NOT_OWNER`，适配器会在通道上发出取消请求，
   并等待所有者确认。5 秒内没有确认，调用以 `OWNER_UNAVAILABLE` 失败。
@@ -191,7 +192,11 @@ flowchart LR
   并推送 `{ type: "event", event }`。
 - **重连。** `connectExtensionClient` 会重新打开断开的 Port，退避间隔从 100 毫秒到 5 秒。
   未完成的请求以 `DISCONNECTED` 失败，不会重发，因为请求可能在 Port 断开之前已经提交。
-  重连后，客户端会为每个已订阅的会话重新加载快照。
+  重连后，客户端会重新加载每个已订阅的会话，并把它作为 `snapshot` 事件交出去，
+  这就覆盖了 Port 断开期间发出的全部内容。
+- **事件。** 会话事件发给每个已连接的页面。任务的进度只发给发起该任务的页面。
+- **版本。** Host 检查每一条命令。跨越扩展更新仍然开着的页面会收到 `UNSUPPORTED_VERSION`，
+  可以据此提示用户刷新。
 - **在 Worker 内。** `startExtensionHost` 还会返回一个不经过 Port、直接绑定到 Host 的 `client`。
   Worker 中自行发起工作的代码（比如右键菜单的处理函数）使用它。
 - **访问端点。** 模型请求从 Worker 发出，Worker 需要每个端点的主机权限。
@@ -202,22 +207,26 @@ Service Worker 是唯一的 Host。如果 Chrome 在运行期间停止它，锁�
 
 ## 5. 协议
 
-协议第 1 版有意保持精简。
+协议目前是第 2 版。第 1 版从未作为包发布过，所以 Host 不接受它，而是返回一个带类型的错误，
+让跨越更新仍然开着的页面可以据此处理。
 
-**命令。** 每条命令的形式都是 `{ v: 1, type, ... }`：
+**命令。** 每条命令的形式都是 `{ v: 2, type, ... }`：
 
 | 类型               | 字段                                              | 结果                 |
 | ------------------ | ------------------------------------------------- | -------------------- |
+| `hello`            |                                                   | `HostInfo`           |
 | `session.create`   |                                                   | `Session`            |
 | `session.get`      | `sessionId`                                       | `Session`            |
-| `session.list`     |                                                   | `Session[]`          |
+| `session.list`     | 可选的 `limit`、`cursor`                          | `SessionPage`        |
+| `session.rename`   | `sessionId`、`title`                              | `null`               |
+| `session.delete`   | `sessionId`                                       | `null`               |
 | `run.start`        | `sessionId`、`requestId`、`input`，可选的 `model` | `{ id }`             |
 | `run.cancel`       | `runId`                                           | `null`               |
 | `memory.put`       | `entry`                                           | `null`               |
 | `memory.search`    | `scope`、`query`、`tags`                          | `MemoryEntry[]`      |
 | `memory.delete`    | `scope`、`id`                                     | `null`               |
 | `task.list`        |                                                   | `TaskInfo[]`         |
-| `task.run`         | `id`、`name`、`input`                             | `TaskResult`         |
+| `task.run`         | `id`、`name`、`input`，可选的 `progress`          | `TaskResult`         |
 | `task.cancel`      | `id`                                              | `null`               |
 | `provider.list`    |                                                   | `ProviderInfo[]`     |
 | `provider.put`     | `provider`                                        | `ProviderInfo`       |
@@ -228,39 +237,106 @@ Service Worker 是唯一的 Host。如果 Chrome 在运行期间停止它，锁�
 | `model.list`       | 可选的 `providerId`、`refresh`                    | `ModelInfo[]`        |
 | `model.default`    |                                                   | `ModelRef` 或 `null` |
 | `model.setDefault` | `model`，即 `ModelRef` 或 `null`                  | `null`               |
+| `storage.usage`    |                                                   | `StorageUsage`       |
+| `storage.persist`  |                                                   | `boolean`            |
 
 三条 `task` 命令见[第 11 节](#11-任务)，`provider`、`credential` 和 `model` 命令见[第 8 节](#8-模型)。
 没有任何命令会返回已存储的密钥。在只运行一个固定模型的 Host 上，`model.list` 返回空列表，
 `model.default` 返回 `null`，管理 Provider 的命令以 `PROVIDERS_UNAVAILABLE` 失败。
 
-**事件。** 只有一种事件，即完整快照：
+**版本。** `hello` 返回 `{ protocol: number[], capabilities: string[] }`：Host 支持的协议版本，
+以及它具备的可选能力，例如持有 Provider 注册表时的 `providers`。
+它是唯一一条 Host 在任何 `v` 下都会回答的命令，因为客户端是在还不知道版本时询问的。
+其他命令如果带着 Host 不支持的 `v`，会以 `UNSUPPORTED_VERSION` 失败。
+
+**消息。** 一条消息是一组片段（part），顺序与模型产生它们的顺序一致：
 
 ```ts
-interface SessionEvent {
-  kind: "snapshot";
-  sessionId: string;
-  sequence: number;
-  snapshot: Session; // { id, sequence, messages, run, model? }
+interface Message {
+  id: string;
+  role: "user" | "assistant" | "tool";
+  parts: Part[];
+  createdAt: number;
+  runId?: string;
+  model?: ModelRef;
+  usage?: Usage; // 助手消息在对应的模型请求结束后才有
 }
+type Part =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      name: string;
+      args: unknown;
+      status: ToolStatus;
+    }
+  | {
+      type: "tool-result";
+      toolCallId: string;
+      name: string;
+      text: string;
+      isError: boolean;
+    };
+type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 ```
 
-`sequence` 在会话每次写入时加一。客户端记录见过的最大序号，丢弃更旧的事件，
-所以迟到或重复的快照不会造成影响。由于每个事件都是完整状态，错过事件的客户端只需要最新的一个。
+工具调用的 `args` 是模型写出的原样内容。它属于模型输出，所以 UI 只把它当作文本显示，绝不解释执行。
+`Usage` 是 Provider 报告的 `{ input, output, cacheRead, cacheWrite, totalTokens }`。
+`Run` 带有 `status`、`startedAt` 和 `endedAt`、使用的模型、工具调用、
+各次模型请求累加的 `usage`，失败时还有一个带错误码的 `error`：
+`PROVIDER_ERROR`、`STORAGE_QUOTA` 或 `RUN_FAILED`。
+
+**会话。** `Session` 是 `{ id, title, createdAt, updatedAt, sequence, run, model?, messages }`。
+`session.list` 返回会话摘要：用 `messageCount` 代替消息列表，按 `updatedAt` 从新到旧排列，
+每次返回 `limit` 条（默认 50），并用 `nextCursor` 取下一页。
+`updatedAt` 在会话创建或收到输入时更新，重命名不会改变它。
+标题取自第一条输入，直到 `session.rename` 设置了新的标题。
+
+**事件。** 会话把每一次变化作为一个小事件报告：
+
+| 类型              | 携带                                | 含义                                                                      |
+| ----------------- | ----------------------------------- | ------------------------------------------------------------------------- |
+| `snapshot`        | `snapshot`                          | 整个会话。由传输层在重连之后发出。                                        |
+| `message.added`   | `message`                           | 末尾新增了一条消息                                                        |
+| `message.delta`   | `messageId`、`part`、`type`、`text` | 追加到某个 text 或 thinking 片段的文本。`part` 等于片段数时新开一个片段。 |
+| `message.updated` | `message`                           | 整条消息被替换，例如工具调用的状态发生变化                                |
+| `run.updated`     | `run`                               | 运行的状态、工具调用或用量发生变化                                        |
+| `session.updated` | `title`、`updatedAt`、`model?`      | 会话被重命名或收到了输入                                                  |
+| `session.deleted` |                                     | 会话已被删除                                                              |
+
+每个事件都带有 `sessionId` 和 `sequence`。序号每个事件加一，
+`Session.sequence` 则是这份状态已包含的最后一个事件的序号。客户端只靠这一点就能保持正确：
+
+- 下一个事件（`sequence + 1`）被应用，
+- 更旧的事件被丢弃，
+- 更靠后的事件说明中间有事件丢失。客户端先把它留着，用 `session.get` 取回会话，再从那里继续。
+
+`client.sessions.subscribe` 实现了这套逻辑，并在每次变化后把会话连同引起变化的事件一起交给监听函数。
+其中的 reducer 以 `applyEvent(session, event)` 导出，供自己管理状态的调用方使用。
+它返回一个新的会话对象，没有变化的消息与旧对象共享。
+丢失的事件要等下一个事件到达时才会被发现，所以一次运行的最后一个事件是客户端自己无法察觉的唯一一种丢失。
+扩展客户端通过在每次重连后加载快照来覆盖这种情况。
+
+要求了进度的任务会报告 `task.delta` 和 `task.tool` 事件，以 `taskId` 标识。
+它们没有序号，也不会被存储。见[第 11 节](#11-任务)。
 
 **校验。** 两个方向都在边界处检查。Host 拒绝任何格式不正确的 `Command`（`INVALID_COMMAND`）。
 客户端拒绝与命令约定不符的响应（`BAD_RESPONSE`）。
 
-**错误。** 失败以带有稳定 `code` 的 `HarnessError` 跨越边界：
+**错误。** 失败以带有稳定 `code` 的 `HarnessError` 跨越边界。全部错误码以 `ErrorCode` 类型导出：
 
 | 错误码                  | 抛出方       | 含义                                                        |
 | ----------------------- | ------------ | ----------------------------------------------------------- |
 | `INVALID_COMMAND`       | Host         | 命令未通过校验                                              |
+| `UNSUPPORTED_VERSION`   | Host         | 命令的 `v` 不是这个 Host 支持的版本                         |
 | `SESSION_NOT_FOUND`     | 存储         | 会话不存在                                                  |
-| `SESSION_BUSY`          | Host         | 会话已有正在进行的运行                                      |
+| `SESSION_BUSY`          | Host         | 会话有正在进行的运行，因此不能再启动一次运行，也不能被删除  |
 | `REQUEST_CONFLICT`      | Host         | 同一个 `requestId` 被用于不同的输入，或任务调用 id 已被占用 |
 | `RUN_NOT_FOUND`         | Host         | `run.cancel` 指定的运行不存在                               |
 | `NOT_OWNER`             | Host         | 该运行由另一个 Host 持有                                    |
 | `LOCK_BUSY`             | Host         | 无法获取新运行的锁                                          |
+| `STORAGE_QUOTA`         | 存储         | 当前源的存储空间已满，浏览器拒绝了写入                      |
 | `HOST_CLOSED`           | Host         | Host 已被销毁                                               |
 | `TASK_NOT_FOUND`        | Host         | 没有这个名字的任务                                          |
 | `INVALID_TASK`          | Host         | 任务定义或它生成的请求无法使用                              |
@@ -291,7 +367,7 @@ interface SessionEvent {
 stateDiagram-v2
   [*] --> running: run.start 被接纳
   running --> completed: Agent 正常结束
-  running --> failed: 供应商或循环出错
+  running --> failed: 供应商、存储或循环出错
   running --> cancelled: 所有者中止了 Agent
   running --> interrupted: 所有者消失，另一个 Host 拿到了锁
   completed --> [*]
@@ -304,7 +380,7 @@ stateDiagram-v2
 
 ### 6.1 准入
 
-`run.start` 是唯一需要小心处理的命令，因为它启动的工作要花钱，还可能产生副作用。
+`run.start` 是最需要小心处理的命令，因为它启动的工作要花钱，还可能产生副作用。
 
 ```mermaid
 sequenceDiagram
@@ -317,19 +393,20 @@ sequenceDiagram
   H->>S: 若旧运行的所有者已消失则恢复它
   H->>H: 解析模型，重试的请求除外
   H->>H: 为新的运行 id 获取锁
-  H->>S: 单个事务内完成去重、忙碌检查、标记为运行中
+  H->>S: 单个事务内完成去重、忙碌检查、存入运行和输入
   H-->>C: 运行 id
-  H-)C: 快照
+  H-)C: session.updated、message.added、run.updated
   H->>A: prompt(input)
-  loop 每个回合
+  loop 每次模型请求
     A->>M: streamFn(model, context)
     M-->>A: token 与工具调用
     A->>H: 消息事件与工具事件
-    H->>S: 写入快照
-    H-)C: 快照
+    H-)C: message.added，随后文本到达时发 message.delta
+    H->>S: 完成的消息及其历史条目
+    H-)C: message.updated、run.updated
   end
-  H->>S: 写入最终状态，成功时提交历史
-  H-)C: 快照
+  H->>S: 写入最终状态
+  H-)C: run.updated
   H->>H: 释放锁
 ```
 
@@ -337,10 +414,12 @@ sequenceDiagram
 
 1. **去重。** 如果 `requestId` 之前已被接纳，返回它当时创建的运行。如果输入不同，以 `REQUEST_CONFLICT` 失败。
 2. **串行化。** 如果会话有正在进行的运行，以 `SESSION_BUSY` 失败。
-3. **提交。** 记录请求，把运行设为 `running`，追加用户消息，并递增序号。
+3. **提交。** 记录请求、状态为 `running` 的运行、用户消息，以及它在模型历史中的条目。
+   还没有标题的会话从这条输入取得标题。
 
 这使得 `run.start` 可以安全重试。调用方如果丢失了响应（例如遇到扩展重连），用相同的 `requestId` 再发一次，
 会得到同一个运行。两个 Host 同时收到相同请求时，会对同一个运行达成一致，竞争失败的一方释放自己的锁。
+请求记录保留七天。
 
 模型在准入之前解析。因此模型不存在时命令直接被拒绝，什么都不会记录：没有用户消息，也没有运行。
 重试的请求不会再解析一次，它的运行保持开始时用的模型，即使那个模型之后已被删除。
@@ -356,71 +435,126 @@ sequenceDiagram
 
 ### 6.3 执行
 
-Agent 运行期间，Host 监听它的事件，并在 `message_end`、`tool_execution_start`、`tool_execution_end`
-时重写会话快照，`message_update` 则最多每 35 毫秒写一次。每次写入都会递增序号并发布快照。
+持有运行的 Host 把这次运行的消息放在内存中，自己给事件编号，并在事件发生时发出。
+它逐个处理 Agent 的事件，所以两个同时结束的工具产生的事件仍然只有一种顺序。
+
+发出什么和写入什么是分开的：
+
+| 时刻                       | 事件                                                     | 写入                       |
+| -------------------------- | -------------------------------------------------------- | -------------------------- |
+| 一条回复开始               | `message.added`                                          | 无                         |
+| 文本或思考内容到达         | `message.delta`，每条消息最多每 35 毫秒一个              | 无                         |
+| 一秒之后回复仍在流式输出   | 无                                                       | 内容变化期间每秒一次检查点 |
+| 一条回复或一个工具结果完成 | `message.updated` 或 `message.added`，以及 `run.updated` | 一次，连同模型历史的条目   |
+| 工具开始时，以及工具结束时 | `run.updated`、`message.updated`                         | 一次，在工具执行之前完成   |
+| 运行结束                   | `run.updated`                                            | 一次                       |
+
+所以一条消息的写入次数取决于它流式输出了多久，而不是它有多少文本：完成时一次，途中每秒一次。
+有一个测试流式输出 20 万字符的回答，写入次数和短回答一样是三次。
+
+每次写入是一个事务，存入自上次写入以来变化的全部内容，以及这份状态当时的序号。
+因此存储中保存的始终是会话确实经历过的某个状态。
+不持有运行的 Host（例如另一个标签页）从存储回答 `session.get`，通过它跟随运行的客户端从那里追上进度。
+所有者则从内存回答 `session.get`，包含直到最后一个事件的全部内容。
+
+**序号预留。** 所有者在两次写入之间给事件编号，所以存储里的序号会落后于客户端已经看到的序号。
+如果所有者崩溃，接手的 Host 不能重用这些序号。因此每次写入还会存入一个 `reserved` 序号，
+比当前序号大 512，所有者在用完之前会再写一次。接手会话的 Host 从 `reserved` 之上开始编号。
+客户端会看到序号出现空缺，加载一次快照，然后重新同步。
 
 每次写入都会先检查会话的当前运行是否仍是这一次。如果不是，写入会以 `NOT_OWNER` 被拒绝，
 所以失去所有权的 Host 无法覆盖会话。
 
-工具调用记录在运行上，状态先是 `running`，随后变为 `completed` 或 `failed`。
+工具调用同时记录在运行上和所在消息的 tool-call 片段上：模型提出时为 `pending`，
+工具开始时为 `running`，随后变为 `completed` 或 `failed`。
 
 ### 6.4 完成
 
 `prompt` 返回后，Host 写入最终状态：
 
 - 最后一条助手消息被中止时为 `cancelled`，
-- Agent 或供应商报告错误时为 `failed`，
+- Agent 或供应商报告错误、或者某次写入失败时为 `failed`，
 - 其他情况为 `completed`。
 
+失败的运行在 `run.error` 中说明原因：`PROVIDER_ERROR` 表示供应商报告的错误，
+`STORAGE_QUOTA` 表示浏览器拒绝了写入，其余都是 `RUN_FAILED`。
 供应商的错误信息会被存储并显示，所以它先经过绑定上的 `redact`，把供应商可能回显的密钥去掉。
+只要 Host 还在，写入失败不会丢失任何内容：没能存入的部分会记着，随下一次写入一起存入。
 
-面向模型的历史（`transcript`）只在运行 `completed` 时提交。
-失败或取消的运行会把可见消息留在快照中，但不会给模型下次看到的内容增加任何东西。
+**模型历史随每条完成的消息增长**，而不是随运行增长。
+一次在第三个模型请求中失败或被取消的运行，仍然记录了前两个请求及其工具结果，下一次运行会把它们发送出去。
+被打断的那条回复也会记录。pi-ai 在重放历史时会略过失败或被中止的回复，所以它不产生开销，只用于显示。
+
+供应商会拒绝工具调用没有结果的历史。运行结束时如果留下这样的调用，
+Host 会为每一个追加一条结果，说明该调用没有被执行。
 
 ### 6.5 恢复
 
 Host 的恢复是惰性的。每当读到一个运行状态为 `running` 的会话，它就尝试获取该运行的锁。
-如果拿到了锁，说明所有者已经不在：运行变为 `interrupted`，仍处于 `running` 的工具调用变为 `unknown`。
+如果拿到了锁，说明所有者已经不在，于是在一个事务中：
+
+- 运行变为 `interrupted`，
+- 处于 `running` 的工具调用变为 `unknown`，处于 `pending` 的变为 `failed`，
+- 每个没有结果的工具调用都会在模型历史中得到一条结果，说明该调用可能已经生效也可能没有，或者说明它从未执行。
 
 `unknown` 是如实的说法。工具可能已经生效，也可能没有，Harness 无从得知。
 它绝不会自行重新执行工具，由应用来决定。
+
+已消失的 Host 存入的内容都会保留：直到它最后一次检查点为止的消息，以及模型历史中每一个已完成的回合。
+最多丢失流式回复的最后一秒左右。
 
 ### 6.6 取消
 
 如果当前 Host 持有该运行，`run.cancel` 会中止 Agent。工具会收到中止信号，并应当响应它。
 如果运行由另一个 Host 持有，命令以 `NOT_OWNER` 失败，网页适配器会把它转成一次路由取消（见 4.1 节）。
 
+### 6.7 重命名与删除
+
+`session.rename` 任何时候都可以用。运行期间它经由持有该运行的 Host 处理，取得会话序列中的下一个序号。
+不持有该运行的 Host 会以 `SESSION_BUSY` 拒绝它。
+
+`session.delete` 在一个事务中删除会话及其消息、模型历史、运行和准入记录，并报告 `session.deleted`。
+会话有运行时它会以 `SESSION_BUSY` 被拒绝，需要先停止运行。
+
 ## 7. 持久化
 
-`Store` 是一个很窄的接口：会话用 `create`、`get`、`list`、`update`，记忆用 `put`、`search`、`delete`，
+`Store` 是一个很窄的接口。会话方面有 `create`、`list`、`findRun`，以及针对单个会话的两种事务 `read` 和 `write`。
+在事务内，Host 按类别读写会话的记录：会话记录、消息、历史条目、准入记录和运行。
+`write` 是原子的：要么全部存入，要么什么都不存。第 6 节的每一条不变式都依赖这一点。
+除了会话，存储还为记忆提供 `put`、`search`、`delete`，
 另有三个小的键值存储，分别保存 Provider 配置、加密后的凭证和设置。
-`update` 接收一个同步回调，并在同一个事务中完成读和写。第 6 节的每一条不变式都依赖这一点。
 
-IndexedDB 实现目前是数据库版本 2：
+IndexedDB 实现目前是数据库版本 3。它为每个实体保存一条记录，所以修改一条消息只会写入一条消息：
 
-| 存储          | 键                               | 值                                         | 起始版本 |
-| ------------- | -------------------------------- | ------------------------------------------ | -------- |
-| `sessions`    | `snapshot.id`                    | `SessionRecord`                            | 1        |
-| `memory`      | `[scope, id]`，按 `scope` 建索引 | `MemoryEntry`                              | 1        |
-| `providers`   | Provider id                      | `ProviderProfile`                          | 2        |
-| `credentials` | Provider id                      | 一条加密后的凭证                           | 2        |
-| `settings`    | 名称                             | 默认模型、端点列出的模型、保险库的密钥材料 | 2        |
+| 存储          | 键                                | 值                                                      | 起始版本 |
+| ------------- | --------------------------------- | ------------------------------------------------------- | -------- |
+| `sessions`    | `id`，按 `[updatedAt, id]` 建索引 | 标题、时间、序号、当前运行、计数。不含消息。            | 3        |
+| `messages`    | `[sessionId, index]`              | `Message`，即客户端显示的内容                           | 3        |
+| `entries`     | `[sessionId, index]`              | 模型历史中的一条 pi-agent-core 消息，以及它来自哪次运行 | 3        |
+| `runs`        | `id`，按会话建索引                | `Run`                                                   | 3        |
+| `requests`    | `[sessionId, requestId]`          | `requestId` 到 `runId` 的映射，用于幂等                 | 3        |
+| `memory`      | `[scope, id]`，按 `scope` 建索引  | `MemoryEntry`                                           | 1        |
+| `providers`   | Provider id                       | `ProviderProfile`                                       | 2        |
+| `credentials` | Provider id                       | 一条加密后的凭证                                        | 2        |
+| `settings`    | 名称                              | 默认模型、端点列出的模型、保险库的密钥材料              | 2        |
 
-`SessionRecord` 保存三样东西，各自面向不同的对象：
+`messages` 和 `entries` 面向不同的对象。把显示用的投影和模型历史分开是有意的。
+UI 得到稳定、经过校验的结构。模型得到 Agent 产生的原样内容，包括 UI 不会渲染的部分。
 
-| 字段         | 面向   | 内容                                     |
-| ------------ | ------ | ---------------------------------------- |
-| `snapshot`   | 客户端 | UI 显示的内容：文本消息和运行状态        |
-| `transcript` | 模型   | pi-agent-core 消息，在运行完成的边界提交 |
-| `requests`   | 准入   | `requestId` 到 `runId` 的映射，用于幂等  |
-
-把显示用的投影和模型历史分开是有意的。UI 得到稳定、经过校验的结构。
-模型得到 Agent 产生的原样内容，包括 UI 不会渲染的部分。
+列出会话时沿 `[updatedAt, id]` 索引倒序遍历，不读取任何消息。`run.cancel` 通过 `runs` 存储找到运行。
 
 **迁移。** 数据库结构是一个步骤列表。第 `n` 步在 IndexedDB 的升级事务中把数据库从版本 `n` 升到 `n + 1`，
 任何旧版本的数据库都会执行它还没执行过的步骤。已发布的步骤绝不修改。
-v0.1 的数据库打开后，会话和记忆完好无损，有一个测试专门构造这样的数据库来证明这一点。
+第 3 步把 v0.2 的每条会话记录拆分到上面这些存储中：文本消息变成只有一个 text 片段的消息，
+transcript 变成历史条目，标题取自第一条输入。
+有两个测试分别手工构造 v0.1 和 v0.2 的数据库并打开它们。
 另一个标签页中更新的构建请求升级时，已打开的连接会自行关闭而不是阻塞升级，那个标签页刷新后即可恢复工作。
+
+**存储压力。** 浏览器会清除它认为不再使用的源的数据，也会在某个源超出配额时拒绝写入。
+`storage.usage` 报告浏览器给出的用量、配额以及数据是否为持久存储。
+`storage.persist` 请求浏览器保留这些数据。Host 从不自行发起这个请求，
+因为有些浏览器会弹出提示，而什么时机合适只有应用知道。
+浏览器因空间不足拒绝的写入以 `STORAGE_QUOTA` 失败，发生这种情况的运行以同样的错误码结束为 `failed`。
 
 **凭证保险库。** `createCredentialVault(store)` 读写 `credentials` 存储。
 它和模型层一起说明，见 [8.2 节](#82-凭证)。
@@ -640,7 +774,7 @@ const { output } = await client.tasks.run(analyzeBookmark, { url, text });
 请求中的一切都可以依赖输入和 Host 的状态。例如，任务可以用用户已有的分类来构造它的 Schema。
 
 **调用。** `task.run` 携带客户端选定的调用 id、任务名和输入，只返回一次，结果是 `TaskResult`：
-`{ id, name, output, text, requests, truncated, tools, usage }`。任务没有事件。
+`{ id, name, output, text, requests, truncated, tools, usage }`。
 跨越边界的只有任务名：把定义传给 `client.tasks.run` 只是为了得到输入和输出的类型，没有别的作用。
 输入和输出必须是 JSON 值，因为扩展的 Port 只能传递这些。
 
@@ -666,7 +800,25 @@ const { output } = await client.tasks.run(analyzeBookmark, { url, text });
 Host 中止 Agent，调用以 `TASK_CANCELLED` 拒绝。销毁 Host 会取消它的全部任务。
 页面的 Port 关闭时，扩展 Host 也会取消该页面的任务，因为结果已经无处可送。
 
-**任务不做的事。** 它不流式输出中间结果。它没有任何记录，所以无法恢复，也无法去重：
+**进度。** 想展示任务执行过程的调用方传入 `onProgress`：
+
+```ts
+const { output } = await client.tasks.run(summarize, text, {
+  onProgress(step) {
+    if (step.type === "text")
+      append(step.text); // 回复文本，边写边到
+    else showTool(step.tool); // { id, name, status }
+  },
+});
+```
+
+这时客户端会在 `task.run` 上设置 `progress`，Host 为这次调用发送 `task.delta` 和 `task.tool` 事件，
+文本最多每 35 毫秒一次。没有这个标志时 Host 什么都不发。
+进度只用于显示：它不会被存储，没有序号，结果仍然是完整地一次返回。
+带 Schema 时，流出来的是模型以文本形式写出的内容，在 `"tool"` 模式下可能什么都没有。
+网页适配器把这些事件留在发起调用的标签页内，扩展 Host 只把它们发给发起调用的页面。
+
+**任务不做的事。** 它没有任何记录，所以无法恢复，也无法去重：
 如果 Worker 中途停止，调用方会看到 `DISCONNECTED`，再调用一次就是第二次模型调用。
 它也看不到对话。属于某个会话的模型调用应该是一次运行。
 
@@ -676,17 +828,20 @@ Host 中止 Agent，调用以 `TASK_CANCELLED` 拒绝。销毁 Host 会取消它
 
 `ui-react` 是客户端之上的一个薄层：
 
-- `useSession(client, id)` 订阅一个会话，并返回最新快照。
+- `useSession(client, id)` 跟随一个会话，返回它的最新状态，以及它是否已被删除。
+  没有变化的消息在前后两个状态之间保持同一个对象，所以以消息 id 为 key 的列表只会重新渲染正在写入的那条消息。
 - `useProviders(client)` 和 `useModels(client)` 加载用户配置的内容，
   并在某个组件报告变化或页面重新获得焦点时重新加载。
 - `SessionPanel` 是一个完整的界面：会话选择器、模型选择器、消息记录、输入框、状态和停止按钮。
-  Host 有模型可选时，模型选择器才会出现。
+  Host 有模型可选时，模型选择器才会出现。消息记录会显示消息的每一个片段：文本、可展开的思考过程、
+  带参数和状态的每次工具调用、每个工具结果，以及一次模型请求用掉的 token。
+  会话按标题列出，可以重命名和删除。
 - `ProviderSettings` 是用户添加 Provider、保存密钥、测试连接和选择默认模型的地方。
   它的 `requestAccess` 属性是扩展发起权限请求的挂接点。
 
 这些组件在两种目标上的表现完全相同，因为它们只认识客户端。界面文案目前固定为中文。
 
-它们是演示用的，不是面向产品的界面。它们只渲染纯文本，要求宿主应用使用 React，
+它们是演示用的，不是面向产品的界面。它们把每个片段都渲染成纯文本，没有 Markdown 也没有代码高亮，要求宿主应用使用 React，
 样式也是普通的全局 CSS。12.2 节的对话应用将建立在这些 Hook 之上。
 
 ### 12.2 目标：可嵌入的对话窗口
@@ -822,6 +977,8 @@ sequenceDiagram
 | 模型输出到工具  | 工具参数来自模型，不可信。Schema 由 pi-agent-core 校验，`beforeToolCall` 可以否决。                                |
 | 工具结果到模型  | 工具返回的页面内容是数据，其中可能包含试图指挥模型的文字。有副作用的工具需要一套不依赖模型守规矩的策略。           |
 
+协议会把工具调用的参数和结果带给客户端，面板把两者都当作纯文本显示。
+它们分别是模型输出和页面内容，所以客户端不得把它们当作标记或指令来解释。
 规划中的 UI 层会再增加一条边界：从模型输出到渲染出的 UI，见 12.2 和 12.3 节。
 
 **凭证。** 固定绑定的凭证由应用提供，Harness 从不接触。
@@ -841,7 +998,9 @@ sequenceDiagram
 扩展把密钥放在扩展自己的源中，网页够不到那里。直连适用于密钥属于应用使用者本人的情况。
 
 **静态数据。** 会话、记忆和 Provider 配置以未加密的形式存储在页面或扩展所在源的 IndexedDB 中。
+其中包括工具参数和工具结果，后者可能引用了工具读取过的页面内容。
 能访问浏览器配置文件，就能访问这些数据。密钥的加密方式如上所述。
+`session.delete` 会从数据库中删除会话的记录，但管不到浏览器可能保存在别处的副本，例如配置文件的备份。
 
 **网络。** 对外请求只发往应用或用户配置的端点：模型请求、模型列表查询和连接测试。
 连接测试得不到响应时，会向同一个 URL 再发一次不带密钥的请求，用来区分“被 CORS 拒绝”和“服务器不存在”。
@@ -849,13 +1008,16 @@ Harness 没有任何遥测。
 
 ## 14. 测试
 
-| 层次       | 工具                                      | 覆盖内容                                                                                                                                                 |
-| ---------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 单元与契约 | Node 中的 Vitest、`fake-indexeddb`        | 准入、跨 Host 去重、取消、恢复、记忆、历史恢复、任务、Port 准入、重连、数据迁移、凭证保险库、Provider 注册表、连接测试的每一种原因、没有任何命令返回密钥 |
-| 浏览器冒烟 | `playwright-core` 驱动本机安装的 Chromium | 端到端验证已构建的示例：工具往返、刷新后的持久化、针对 SSE 夹具的 pi-ai 流式解析、带 Service Worker 的 MV3 面板、两种目标上的模型直连                    |
+| 层次       | 工具                                      | 覆盖内容                                                                                                                                                                                                                           |
+| ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 单元与契约 | Node 中的 Vitest、`fake-indexeddb`        | 准入、跨 Host 去重、取消、恢复、记忆、历史恢复、长回答的写入次数、丢失事件的客户端、会话分页、重命名与删除、任务及其进度、Port 准入、重连、每一步数据迁移、凭证保险库、Provider 注册表、连接测试的每一种原因、没有任何命令返回密钥 |
+| 浏览器冒烟 | `playwright-core` 驱动本机安装的 Chromium | 端到端验证已构建的示例：工具往返、刷新后的持久化、面板中的工具调用、结果和用量、会话重命名与删除、针对 SSE 夹具的 pi-ai 流式解析、带 Service Worker 的 MV3 面板、两种目标上的模型直连                                              |
 
 Node 22 没有 `navigator.locks`，所以网页适配器的测试会装入一个遵循相同 `ifAvailable` 约定的替身。
 Node 24 运行的是真实实现。CI 工作流被配置为两者都跑。
+
+需要模型说出特定内容的测试使用一个脚本化模型（`packages/runtime-host/test/scripted-model.ts`）：
+它按顺序给出事先交给它的回复，并记录每一次请求。测试就是靠它读出取消一次运行之后下一次请求带了什么。
 
 有两个夹具充当模型端点，都不需要网络：
 
@@ -888,19 +1050,18 @@ Node 24 运行的是真实实现。CI 工作流被配置为两者都跑。
 | 客户端库添加的请求头无法关闭                                           | CORS 策略拒绝这些请求头的端点，网页目标无法访问                                     |
 | 未知的模型上限采用固定的默认值                                         | 小模型上的长对话会在供应商一侧失败；在用户说明上限之前，长回复会停在 4,096 个 token |
 | 带模型的连接测试是一次真实请求                                         | 会消耗少量 token                                                                    |
-| 消息只有文本                                                           | UI 中没有思考过程、工具参数、图片和 token 用量                                      |
-| 每次变化都会重写并广播整个会话                                         | 写入量和消息量随会话长度增长                                                        |
-| 历史只在成功时提交                                                     | 运行失败或取消后，UI 上显示的消息模型并不记得                                       |
+| 消息不能携带图片和文件                                                 | 含图片的工具结果显示为 `[image]`，用户也无法添加附件                                |
+| 丢失的事件要等下一个事件到达才会被发现                                 | 如果丢的是运行的最后一个事件，客户端会一直显示运行中，直到重新加载会话              |
+| 不持有运行的标签页从存储重新同步                                       | 丢失事件后它最多会落后一秒，直到所有者下一次写入                                    |
+| 另一个 Host 正在运行某个会话时，本 Host 无法重命名或删除它             | 在另一个标签页中该命令以 `SESSION_BUSY` 失败                                        |
+| `session.get` 返回全部消息                                             | 很长的会话在打开时会被整个加载和发送                                                |
+| 会话的记录从不压缩                                                     | 存储会一直增长，直到用户删除会话。`storage.usage` 可以看到用量                      |
 | 运行无法比它的标签页活得更久，也没有任何机制让 Service Worker 保持存活 | 长时间运行很脆弱                                                                    |
 | 被中断的运行无法恢复                                                   | 用户只能从头再来                                                                    |
 | 每个回合都发送完整历史                                                 | 上下文填满时没有裁剪和压缩                                                          |
 | 工具只能在 Host 上下文中运行                                           | Worker 中的 Host 无法使用 DOM 工具，也没有内容脚本工具                              |
 | 没有审批协议                                                           | 有副作用的工具无法事先询问用户                                                      |
-| 任务只返回最终结果                                                     | 任务执行期间没有中间输出和进度                                                      |
 | 任务既不记录也不去重                                                   | Worker 中途停止时调用方只能再调用一次，也就是第二次模型调用                         |
-| 对非本 Host 持有的运行执行 `run.cancel` 会扫描所有会话                 | 开销随会话数量增长                                                                  |
-| `requests` 无限增长                                                    | 幂等记录永不过期                                                                    |
-| 无法删除或重命名会话，没有配额处理                                     | 存储只增不减                                                                        |
 | UI 文案固定为中文                                                      | 无法直接用于其他语言                                                                |
 | UI 只是一个带全局样式的简易 React 面板                                 | 没有可嵌入的完整对话窗口，不使用 React 的应用无现成界面可用                         |
 | 没有生成式 UI                                                          | 模型只能用文本回答                                                                  |

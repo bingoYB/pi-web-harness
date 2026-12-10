@@ -1,7 +1,8 @@
 # @pi-web/client
 
 The SDK that application code calls. It wraps any `ClientTransport` in a typed
-API, validates what the host returns, and delivers session snapshots in order.
+API, validates what the host returns, and keeps a session's state up to date
+from the events the host sends.
 
 It is framework-free and contains no agent runtime, so it is safe to bundle into
 a UI.
@@ -12,13 +13,41 @@ import { createClient } from "@pi-web/client";
 const client = createClient(transport);
 
 const session = await client.sessions.create();
-const off = client.sessions.subscribe(session.id, ({ snapshot }) => {
-  console.log(snapshot.messages, snapshot.run);
+const off = client.sessions.subscribe(session.id, ({ session, event }) => {
+  console.log(event.kind, session.messages, session.run);
 });
 const run = await client.runs.start({ sessionId: session.id, input: "Hello" });
 await client.runs.cancel(run.id);
 off();
 ```
+
+## Following a session
+
+The host reports each change as a small event: a message added, text appended,
+a tool call changing state. `sessions.subscribe` applies them for you. The
+listener gets the session after every change, starting with the whole session,
+together with the event that caused the change.
+
+- A message is a list of `parts`: `text`, `thinking`, `tool-call` and
+  `tool-result`. A tool call's `args` are model output. Show them as text.
+- Messages that did not change are the same objects from one call to the next,
+  so a list keyed by `message.id` re-renders only what changed.
+- When an event is missed, the client loads the session again and carries on.
+  The session it reports is always a state the host had.
+- `event.kind === "session.deleted"` says that the session is gone.
+
+`applyEvent(session, event)` is the reducer behind it, for code that keeps its
+own state.
+
+```ts
+const { sessions, nextCursor } = await client.sessions.list({ limit: 20 });
+const older = await client.sessions.list({ limit: 20, cursor: nextCursor });
+await client.sessions.rename(session.id, "Trip notes");
+await client.sessions.delete(session.id); // SESSION_BUSY while a run is active
+```
+
+`sessions.list` returns summaries without messages, the session used last
+first.
 
 You rarely call `createClient` yourself. `@pi-web/adapter-web` and
 `@pi-web/adapter-webextension` return a ready client.
@@ -36,6 +65,14 @@ const pending = analyze({ url, text }, { signal: controller.signal });
 controller.abort(); // `pending` rejects with code TASK_CANCELLED
 
 await client.tasks.list(); // names, descriptions and schemas
+
+// Show the reply while it is written, and the tools while they run.
+await client.tasks.run(analyzeBookmark, input, {
+  onProgress(step) {
+    if (step.type === "text") append(step.text);
+    else showTool(step.tool);
+  },
+});
 ```
 
 On a host with a provider registry, the client also manages what the user
@@ -71,5 +108,10 @@ On a host that runs one fixed model, `models.list()` is empty and the
 
 `runs.start` accepts a `requestId`. Reuse it when you retry a call whose outcome
 you do not know, and the host returns the run that the first attempt created.
+
+`client.hello()` returns the protocol versions and capabilities of the host.
+`client.storage.usage()` reports what the browser says about the origin's
+storage, and `client.storage.persist()` asks the browser to keep the data. Call
+the second from a user action: some browsers show a prompt.
 
 Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md) for how the packages fit together.

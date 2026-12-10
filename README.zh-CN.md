@@ -10,7 +10,7 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.1，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> **状态：v0.3，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
 > 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -58,14 +58,16 @@ flowchart LR
 | 支持流式输出和工具调用的 Agent 循环           | 可用                                                                                              |
 | 网页适配器，含多标签页协调                    | 可用                                                                                              |
 | MV3 扩展适配器，含自动重连的客户端            | 可用                                                                                              |
-| 会话持久化到 IndexedDB                        | 可用                                                                                              |
+| 会话持久化到 IndexedDB                        | 可用，按最近使用排序，可重命名和删除                                                              |
 | 幂等的 `run.start`、取消、中断运行恢复        | 可用                                                                                              |
 | 显式长期记忆（`put`、`search`、`delete`）     | 可用                                                                                              |
 | 任务：输入有类型、输出经过校验的单项模型调用  | 可用                                                                                              |
 | 模型直连：用户自行添加 Provider，密钥加密存储 | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。 |
 | 能说明端点为什么不能用的连接测试              | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                       |
 | React Hook、会话面板与 Provider 设置          | 可用，界面文案目前只有中文                                                                        |
-| 结构化消息（思考过程、工具参数、图片、用量）  | 尚未支持，消息目前是纯文本                                                                        |
+| 结构化消息（思考过程、工具参数、图片、用量）  | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                      |
+| 增量事件，漏掉事件后自动重新同步              | 可用                                                                                              |
+| 运行失败或取消后保留模型历史                  | 可用，保留到最后一条完成的消息                                                                    |
 | 工具审批、内容脚本工具、MCP                   | 尚未支持                                                                                          |
 | 可嵌入任意网页应用的完整对话窗口              | 尚未支持，`SessionPanel` 只是一个简易 React 面板                                                  |
 | 基于 A2UI 的生成式 UI（可选开启）             | 尚未支持                                                                                          |
@@ -114,13 +116,15 @@ const harness = await createWebHarness({
 const { client } = harness;
 
 const { id: sessionId } = await client.sessions.create();
-const unsubscribe = client.sessions.subscribe(sessionId, ({ snapshot }) => {
-  render(snapshot.messages, snapshot.run);
+// 每次变化后都会带着最新的会话被调用：新消息、更多文本、一次工具调用。
+const unsubscribe = client.sessions.subscribe(sessionId, ({ session }) => {
+  render(session.messages, session.run);
 });
 
 const { id: runId } = await client.runs.start({ sessionId, input: "你好" });
 
 // client.runs.cancel(runId) 停止生成。
+// client.sessions.list()、rename() 和 delete() 管理已存储的会话。
 // 视图卸载时调用 unsubscribe()。
 // 应用退出时调用 await harness.dispose()。
 ```
@@ -160,7 +164,7 @@ import "@pi-web/ui-react/styles.css";
 <ProviderSettings client={client} />;
 
 // 或基于 Hook 自行实现：
-const { session, error } = useSession(client, sessionId);
+const { session, deleted, error } = useSession(client, sessionId);
 const { models, defaultModel } = useModels(client);
 ```
 

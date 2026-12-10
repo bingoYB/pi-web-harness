@@ -9,6 +9,41 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- The protocol is at version 2. Every command carries `v: 2`, and a command of
+  another version fails with `UNSUPPORTED_VERSION`. Version 1 was never
+  published, so nothing keeps it working.
+- A `Message` has `id`, `parts`, `createdAt` and optional `runId`, `model` and
+  `usage` in place of `text`. A part is text, thinking, a tool call with its
+  arguments and state, or a tool result.
+- A session reports changes as small events instead of whole snapshots:
+  `message.added`, `message.delta`, `message.updated`, `run.updated`,
+  `session.updated` and `session.deleted`. `client.sessions.subscribe` applies
+  them and calls its listener with `{ session, event }` instead of
+  `{ snapshot }`.
+- `ClientTransport.subscribe` delivers a `HarnessEvent`, which is a session
+  event or the progress of a task.
+- `Session` gains `title`, `createdAt` and `updatedAt`. `Run` gains `startedAt`,
+  `endedAt`, `model` and `usage`, and its `error` is `{ code, message }` instead
+  of a string. Tool calls gain the state `pending`.
+- `session.list` returns `{ sessions, nextCursor }` with summaries that have no
+  messages, newest first, and takes `limit` and `cursor`.
+- The model history grows with every finished message. A run that fails or is
+  cancelled keeps the turns it completed, and the next run sends them. A tool
+  call left without a result is closed with one that says so.
+- A streamed reply is written when it is complete and once a second on the way,
+  not on every piece of text.
+- `Store` changes for sessions: `get` and `update` give way to `read` and
+  `write`, which are transactions over a session's records, and to `findRun`.
+  `list` is paged. A custom store must be rewritten.
+- The IndexedDB database is at version 3, with one record per session, message,
+  history entry, run and admission record. A v0.1 or v0.2 database is converted
+  when it is opened. A build from before this change cannot open the converted
+  database.
+- The `BroadcastChannel` between tabs is named `pi-web/v2/<databaseName>`. A tab
+  left open on an older build no longer exchanges events with newer tabs.
+  Reload it.
+- Admission records are forgotten after seven days.
+- `useSession` returns `{ session, deleted, error }`.
 - A host takes either `models` or `model` with `streamFn`. Both are optional in
   the type, and a host given neither or both throws `INVALID_OPTIONS`.
 - `Store` gains `name`, `providers`, `credentials` and `settings`. A custom
@@ -26,6 +61,24 @@ then, anything may change between minor versions.
 
 ### Added
 
+- `session.rename` and `session.delete`, as `client.sessions.rename` and
+  `client.sessions.delete`. A session is named after its first input until it
+  is renamed.
+- `hello`, as `client.hello()`: the protocol versions and capabilities of a
+  host.
+- Token usage on each assistant message and summed on its run.
+- `applyEvent(session, event)` in the client package, the reducer behind
+  `sessions.subscribe`. A client that misses an event loads the session again
+  by itself.
+- Progress for tasks. `client.tasks.run(task, input, { onProgress })` reports
+  the reply as it is written and the tools as they run.
+- `storage.usage` and `storage.persist`, as `client.storage`. A write the
+  browser refuses for lack of space fails with `STORAGE_QUOTA`, and a run in
+  which that happens ends `failed` with that code.
+- The `ErrorCode` type, which lists every code a `HarnessError` can carry.
+- `SessionPanel` shows thinking, tool calls with their arguments and state,
+  tool results and token usage, lists sessions by title, and can rename and
+  delete them.
 - Direct model access. `createProviderRegistry` lets users add
   OpenAI-compatible and Anthropic-compatible endpoints at run time, with
   built-in pi-ai providers as an option. Pass it to a host as `models`. The

@@ -1,30 +1,69 @@
 import {
   type ClientTransport,
+  type Command,
   HarnessError,
+  type HostInfo,
+  isHostInfo,
   isMemoryEntry,
   isModelInfo,
   isModelRef,
   isProbeResult,
   isProviderInfo,
   isSession,
+  isSessionPage,
+  isStorageUsage,
   isTaskInfo,
   isTaskResult,
   type MemoryEntry,
   type ModelInfo,
   type ModelRef,
+  PROTOCOL_VERSION,
   type ProbeResult,
   type ProviderInfo,
   type ProviderProfile,
+  type Session,
   type SessionEvent,
+  type SessionPage,
+  type StorageUsage,
+  type TaskEvent,
   type TaskInfo,
   type TaskRef,
   type TaskResult,
 } from "@pi-web/protocol";
+import { applyEvent } from "./session-state.js";
+
+/** Progress of a running task: text appended to the reply, or a tool changing state. */
+export type TaskProgress =
+  | { type: "text"; text: string }
+  | { type: "tool"; tool: Extract<TaskEvent, { kind: "task.tool" }>["tool"] };
 
 export interface TaskRunOptions {
   /** Aborting it cancels the invocation, which then rejects with `TASK_CANCELLED`. */
   signal?: AbortSignal;
+  /**
+   * Called while the task runs, with the reply as it is written and the tools
+   * as they run. The result still arrives whole when the task resolves.
+   */
+  onProgress?: (progress: TaskProgress) => void;
 }
+
+/** What a session subscriber receives: the session after an event, and the event. */
+export interface SessionUpdate {
+  session: Session;
+  event: SessionEvent;
+}
+
+/** Events held back while a gap is being closed. Past this many, the oldest go. */
+const MAX_PENDING = 2000;
+/** How soon a snapshot is asked for again when the last one did not close the gap. */
+const RESYNC_INTERVAL = 250;
+
+/** A command without its version, which `createClient` adds. */
+type Unversioned = Command extends infer C
+  ? C extends unknown
+    ? Omit<C, "v">
+    : never
+  : never;
 
 /** The input is optional only for tasks whose input type allows `undefined`. */
 type TaskArgs<TInput> = undefined extends TInput
@@ -37,8 +76,10 @@ function session(value: unknown) {
   return value;
 }
 export function createClient(transport: ClientTransport) {
+  const send = (command: Unversioned) =>
+    transport.request({ v: PROTOCOL_VERSION, ...command } as Command);
   const get = async (sessionId: string) =>
-    session(await transport.request({ v: 1, type: "session.get", sessionId }));
+    session(await send({ type: "session.get", sessionId }));
   /**
    * Run a task registered at the host. Pass its name, or its definition to get
    * typed input and output. Only the name is sent.
@@ -54,65 +95,160 @@ export function createClient(transport: ClientTransport) {
     const id = crypto.randomUUID();
     const cancel = () => {
       // The run itself reports the outcome, so a failed cancel has nothing to add.
-      void transport
-        .request({ v: 1, type: "task.cancel", id })
-        .catch(() => undefined);
+      void send({ type: "task.cancel", id }).catch(() => undefined);
     };
     signal?.addEventListener("abort", cancel, { once: true });
+    const onProgress = options?.onProgress;
+    const off = onProgress
+      ? transport.subscribe((event) => {
+          if (!("taskId" in event) || event.taskId !== id) return;
+          onProgress(
+            event.kind === "task.delta"
+              ? { type: "text", text: event.text }
+              : { type: "tool", tool: event.tool },
+          );
+        })
+      : undefined;
     try {
-      const result = await transport.request({
-        v: 1,
+      const result = await send({
         type: "task.run",
         id,
         name,
         input,
+        ...(onProgress ? { progress: true } : {}),
       });
       if (!isTaskResult(result))
         throw new HarnessError("BAD_RESPONSE", "Invalid task result");
       return result as TaskResult<TOutput>;
     } finally {
+      off?.();
       signal?.removeEventListener("abort", cancel);
     }
   }
   return {
+    /** The protocol versions and optional features of the host. */
+    async hello(): Promise<HostInfo> {
+      const info = await send({ type: "hello" });
+      if (!isHostInfo(info))
+        throw new HarnessError("BAD_RESPONSE", "Invalid host description");
+      return info;
+    },
     sessions: {
-      create: async () =>
-        session(await transport.request({ v: 1, type: "session.create" })),
+      create: async () => session(await send({ type: "session.create" })),
       get,
-      list: async () => {
-        const list = await transport.request({ v: 1, type: "session.list" });
-        if (!Array.isArray(list))
-          throw new HarnessError("BAD_RESPONSE", "Expected session list");
-        return list.map(session);
+      /** Sessions without their messages, newest first, a page at a time. */
+      async list(
+        options: { limit?: number; cursor?: string } = {},
+      ): Promise<SessionPage> {
+        const page = await send({ type: "session.list", ...options });
+        if (!isSessionPage(page))
+          throw new HarnessError("BAD_RESPONSE", "Invalid session list");
+        return page;
       },
+      async rename(sessionId: string, title: string) {
+        await send({ type: "session.rename", sessionId, title });
+      },
+      /** Removes the session and its history. Rejects with `SESSION_BUSY` while it has an active run. */
+      async delete(sessionId: string) {
+        await send({ type: "session.delete", sessionId });
+      },
+      /**
+       * Follow one session. The listener gets the session after every change,
+       * starting with a snapshot. Events arrive as small changes. When one is
+       * missed, the client loads a snapshot and carries on from there, so the
+       * session it reports is always a state the host had.
+       */
       subscribe(
         sessionId: string,
-        listener: (e: SessionEvent) => void,
+        listener: (update: SessionUpdate) => void,
         onError?: (error: unknown) => void,
       ) {
-        let latest = -1,
-          active = true;
-        function receive(e: SessionEvent) {
-          if (active && e.sessionId === sessionId && e.sequence > latest) {
-            latest = e.sequence;
-            listener(e);
-          }
+        let state: Session | undefined;
+        let active = true;
+        let loading = false;
+        let retry: ReturnType<typeof setTimeout> | undefined;
+        // Events that arrived ahead of the state.
+        let pending: SessionEvent[] = [];
+        function deliver(next: Session, event: SessionEvent) {
+          state = next;
+          listener({ session: next, event });
         }
-        const off = transport.subscribe(receive);
-        void get(sessionId)
-          .then((snapshot) =>
-            receive({
-              kind: "snapshot",
-              sessionId,
-              sequence: snapshot.sequence,
-              snapshot,
-            }),
-          )
-          .catch((e) => {
-            if (active) onError?.(e);
+        /**
+         * Apply what is next in line. Returns true when events stay behind
+         * that cannot be applied, which means some were missed.
+         */
+        function drain(): boolean {
+          if (!state) return false;
+          pending.sort((a, b) => a.sequence - b.sequence);
+          while (pending.length) {
+            const [event] = pending;
+            if (event.sequence > state.sequence + 1) return true;
+            pending.shift();
+            if (event.sequence <= state.sequence) continue;
+            const next = applyEvent(state, event);
+            // An event that does not fit means the state is not what the host has.
+            if (!next) {
+              pending = [];
+              return true;
+            }
+            deliver(next, event);
+          }
+          return false;
+        }
+        function adopt(snapshot: Session) {
+          if (state && snapshot.sequence <= state.sequence) return;
+          deliver(snapshot, {
+            kind: "snapshot",
+            sessionId,
+            sequence: snapshot.sequence,
+            snapshot,
           });
+        }
+        /** Ask for a snapshot, now or after `delay`, but never twice at once. */
+        function load(delay = 0) {
+          if (!active || loading || retry !== undefined) return;
+          if (delay) {
+            retry = setTimeout(() => {
+              retry = undefined;
+              load();
+            }, delay);
+            return;
+          }
+          loading = true;
+          get(sessionId)
+            .then((snapshot) => {
+              loading = false;
+              if (!active) return;
+              adopt(snapshot);
+              // A host that does not own the run serves its last stored state,
+              // which can be older than the events held back. Ask again soon:
+              // the owner stores the run's progress about once a second.
+              if (drain()) load(RESYNC_INTERVAL);
+            })
+            .catch((error) => {
+              loading = false;
+              if (active) onError?.(error);
+            });
+        }
+        const off = transport.subscribe((event) => {
+          if (
+            !active ||
+            !("sessionId" in event) ||
+            event.sessionId !== sessionId
+          )
+            return;
+          // A transport sends a snapshot itself after it reconnects.
+          if (event.kind === "snapshot") adopt(event.snapshot);
+          else {
+            pending.push(event);
+            if (pending.length > MAX_PENDING) pending.shift();
+          }
+          if (drain()) load();
+        });
+        load();
         return () => {
           active = false;
+          clearTimeout(retry);
           off();
         };
       },
@@ -125,8 +261,7 @@ export function createClient(transport: ClientTransport) {
         /** One of the user's models. Omit to run on the host's default model. */
         model?: ModelRef;
       }) {
-        const result = await transport.request({
-          v: 1,
+        const result = await send({
           type: "run.start",
           ...input,
           requestId: input.requestId ?? crypto.randomUUID(),
@@ -141,12 +276,12 @@ export function createClient(transport: ClientTransport) {
         return { id: result.id };
       },
       async cancel(runId: string) {
-        await transport.request({ v: 1, type: "run.cancel", runId });
+        await send({ type: "run.cancel", runId });
       },
     },
     tasks: {
       async list(): Promise<TaskInfo[]> {
-        const list = await transport.request({ v: 1, type: "task.list" });
+        const list = await send({ type: "task.list" });
         if (!Array.isArray(list) || !list.every(isTaskInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid task list");
         return list;
@@ -165,37 +300,28 @@ export function createClient(transport: ClientTransport) {
      */
     providers: {
       async list(): Promise<ProviderInfo[]> {
-        const list = await transport.request({ v: 1, type: "provider.list" });
+        const list = await send({ type: "provider.list" });
         if (!Array.isArray(list) || !list.every(isProviderInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid provider list");
         return list;
       },
       /** Create a provider, or replace the one with the same id. Its key is kept. */
       async put(provider: ProviderProfile): Promise<ProviderInfo> {
-        const saved = await transport.request({
-          v: 1,
-          type: "provider.put",
-          provider,
-        });
+        const saved = await send({ type: "provider.put", provider });
         if (!isProviderInfo(saved))
           throw new HarnessError("BAD_RESPONSE", "Invalid provider");
         return saved;
       },
       /** Also removes the provider's key. */
       async delete(providerId: string) {
-        await transport.request({ v: 1, type: "provider.delete", providerId });
+        await send({ type: "provider.delete", providerId });
       },
       /** Store the provider's API key. It can be replaced or cleared, never read back. */
       async setCredential(providerId: string, apiKey: string) {
-        await transport.request({
-          v: 1,
-          type: "credential.set",
-          providerId,
-          apiKey,
-        });
+        await send({ type: "credential.set", providerId, apiKey });
       },
       async clearCredential(providerId: string) {
-        await transport.request({ v: 1, type: "credential.clear", providerId });
+        await send({ type: "credential.clear", providerId });
       },
       /**
        * Check that the provider can be used from the host. With `modelId` the
@@ -203,8 +329,7 @@ export function createClient(transport: ClientTransport) {
        * lists its models. A failed test resolves with the reason.
        */
       async test(providerId: string, modelId?: string): Promise<ProbeResult> {
-        const result = await transport.request({
-          v: 1,
+        const result = await send({
           type: "provider.test",
           providerId,
           modelId,
@@ -219,36 +344,31 @@ export function createClient(transport: ClientTransport) {
       async list(
         options: { providerId?: string; refresh?: boolean } = {},
       ): Promise<ModelInfo[]> {
-        const list = await transport.request({
-          v: 1,
-          type: "model.list",
-          ...options,
-        });
+        const list = await send({ type: "model.list", ...options });
         if (!Array.isArray(list) || !list.every(isModelInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid model list");
         return list;
       },
       /** The model that runs and tasks use when they name none. */
       async getDefault(): Promise<ModelRef | null> {
-        const model = await transport.request({ v: 1, type: "model.default" });
+        const model = await send({ type: "model.default" });
         if (model !== null && !isModelRef(model))
           throw new HarnessError("BAD_RESPONSE", "Invalid default model");
         return model;
       },
       async setDefault(model: ModelRef | null) {
-        await transport.request({ v: 1, type: "model.setDefault", model });
+        await send({ type: "model.setDefault", model });
       },
     },
     memory: {
       async put(entry: MemoryEntry) {
-        await transport.request({ v: 1, type: "memory.put", entry });
+        await send({ type: "memory.put", entry });
       },
       async delete(scope: string, id: string) {
-        await transport.request({ v: 1, type: "memory.delete", scope, id });
+        await send({ type: "memory.delete", scope, id });
       },
       async search(scope: string, query = "", tags: string[] = []) {
-        const entries = await transport.request({
-          v: 1,
+        const entries = await send({
           type: "memory.search",
           scope,
           query,
@@ -257,6 +377,22 @@ export function createClient(transport: ClientTransport) {
         if (!Array.isArray(entries) || !entries.every(isMemoryEntry))
           throw new HarnessError("BAD_RESPONSE", "Invalid memory entries");
         return entries;
+      },
+    },
+    storage: {
+      /** How much of the origin's storage is in use, as far as the browser says. */
+      async usage(): Promise<StorageUsage> {
+        const usage = await send({ type: "storage.usage" });
+        if (!isStorageUsage(usage))
+          throw new HarnessError("BAD_RESPONSE", "Invalid storage usage");
+        return usage;
+      },
+      /**
+       * Ask the browser not to evict the stored data under storage pressure.
+       * Some browsers ask the user. Resolves to whether it was granted.
+       */
+      async persist(): Promise<boolean> {
+        return (await send({ type: "storage.persist" })) === true;
       },
     },
   };

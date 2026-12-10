@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import type { HarnessError } from "@pi-web/protocol";
-import { openDB } from "idb";
-import { expect, it, vi } from "vitest";
+import { type IDBPDatabase, openDB } from "idb";
+import { describe, expect, it, vi } from "vitest";
 import {
   createCredentialVault,
   createIndexedDBStore,
@@ -9,6 +9,7 @@ import {
   SCHEMA_VERSION,
 } from "./index.js";
 import { withLock } from "./locks.js";
+import { storageError } from "./shared.js";
 
 type Credential = { type: "api_key"; key: string };
 const secret = "sk-fixture-4f1c9d7e2ab8";
@@ -16,19 +17,36 @@ const name = () => `db-${crypto.randomUUID()}`;
 const coded = (code: string) =>
   expect.objectContaining({ code }) as unknown as HarnessError;
 
-it("opens a v0.1 database and keeps what it holds", async () => {
+/** The schema as v0.1 created it. */
+function createV1(db: IDBPDatabase) {
+  db.createObjectStore("sessions", { keyPath: "snapshot.id" });
+  db.createObjectStore("memory", { keyPath: ["scope", "id"] }).createIndex(
+    "scope",
+    "scope",
+  );
+}
+/** What v0.2 added to it. */
+function createV2(db: IDBPDatabase) {
+  db.createObjectStore("providers");
+  db.createObjectStore("credentials");
+  db.createObjectStore("settings");
+}
+const STORES = [
+  "credentials",
+  "entries",
+  "memory",
+  "messages",
+  "providers",
+  "requests",
+  "runs",
+  "sessions",
+  "settings",
+];
+
+it("migrates a v0.1 database through every step and keeps what it holds", async () => {
   const database = name();
-  // The v0.1 schema, exactly as that release created it.
-  const v1 = await openDB(database, 1, {
-    upgrade(db) {
-      db.createObjectStore("sessions", { keyPath: "snapshot.id" });
-      db.createObjectStore("memory", { keyPath: ["scope", "id"] }).createIndex(
-        "scope",
-        "scope",
-      );
-    },
-  });
-  const session = {
+  const v1 = await openDB(database, 1, { upgrade: createV1 });
+  await v1.put("sessions", {
     snapshot: {
       id: "session-1",
       sequence: 4,
@@ -37,27 +55,169 @@ it("opens a v0.1 database and keeps what it holds", async () => {
     },
     requests: [{ key: "request-1", runId: "run-1", input: "kept" }],
     transcript: [{ role: "user", content: "kept", timestamp: 1 }],
-  };
-  await v1.put("sessions", session);
+  });
   await v1.put("memory", { scope: "s", id: "m", text: "note", tags: ["t"] });
   v1.close();
 
   const store = createIndexedDBStore(database);
-  expect(await store.get("session-1")).toEqual(session);
+  const { session, messages, entries } = await store.read(
+    "session-1",
+    async (tx) => ({
+      session: await tx.session(),
+      messages: await tx.messages(),
+      entries: await tx.entries(),
+    }),
+  );
+  expect(session).toMatchObject({ title: "kept", sequence: 4, createdAt: 1 });
+  expect(messages.map((m) => m.parts)).toEqual([
+    [{ type: "text", text: "kept" }],
+  ]);
+  expect(entries).toEqual([
+    { message: { role: "user", content: "kept", timestamp: 1 } },
+  ]);
   expect(await store.memory.search("s", "note", ["t"])).toHaveLength(1);
+  // Step 2 added the provider stores.
   expect(await store.providers.entries()).toEqual([]);
   await store.settings.set("answer", 42);
   expect(await store.settings.get("answer")).toBe(42);
 
   const upgraded = await openDB(database);
   expect(upgraded.version).toBe(SCHEMA_VERSION);
-  expect([...upgraded.objectStoreNames].sort()).toEqual([
-    "credentials",
-    "memory",
-    "providers",
-    "sessions",
-    "settings",
+  expect([...upgraded.objectStoreNames].sort()).toEqual(STORES);
+  upgraded.close();
+});
+
+it("migrates the sessions of a v0.2 database into one store per entity", async () => {
+  const database = name();
+  // The v0.2 schema, exactly as that release created it.
+  const v2 = await openDB(database, 2, {
+    upgrade(db) {
+      createV1(db);
+      createV2(db);
+    },
+  });
+  const model = { providerId: "local", modelId: "small" };
+  const transcript = [
+    { role: "user", content: "Read it", timestamp: 100 },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "Done" }],
+      timestamp: 200,
+    },
+  ];
+  await v2.put("sessions", {
+    snapshot: {
+      id: "done",
+      sequence: 9,
+      messages: [
+        { role: "user", text: "Read  it\nplease" },
+        { role: "tool", text: "read_document: Notes" },
+        { role: "assistant", text: "Done" },
+      ],
+      run: {
+        id: "run-done",
+        status: "failed",
+        error: "Provider failed",
+        tools: [{ id: "call-1", name: "read_document", status: "completed" }],
+      },
+      model,
+    },
+    requests: [
+      { key: "r1", runId: "run-old", input: "Earlier" },
+      { key: "r2", runId: "run-done", input: "Read  it\nplease" },
+    ],
+    transcript,
+  });
+  await v2.put("sessions", {
+    snapshot: { id: "empty", sequence: 0, messages: [], run: null },
+    requests: [],
+    transcript: [],
+  });
+  await v2.put("sessions", {
+    snapshot: {
+      id: "abandoned",
+      sequence: 2,
+      messages: [{ role: "user", text: "Hello" }],
+      run: { id: "run-live", status: "running" },
+    },
+    requests: [{ key: "r1", runId: "run-live", input: "Hello" }],
+    transcript: [],
+  });
+  const profile = {
+    id: "local",
+    name: "Local",
+    kind: "openai-compatible",
+    baseUrl: "http://localhost:11434/v1",
+    models: [],
+  };
+  await v2.put("providers", profile, "local");
+  await v2.put("settings", model, "model.default");
+  v2.close();
+
+  const before = Date.now();
+  const store = createIndexedDBStore(database);
+  const done = await store.read("done", async (tx) => ({
+    session: await tx.session(),
+    messages: await tx.messages(),
+    entries: await tx.entries(),
+    retried: await tx.request("r2"),
+  }));
+  expect(done.session).toEqual({
+    id: "done",
+    // The first input, on one line.
+    title: "Read it please",
+    createdAt: 100,
+    updatedAt: 200,
+    sequence: 9,
+    reserved: 9,
+    run: {
+      id: "run-done",
+      status: "failed",
+      startedAt: 200,
+      endedAt: 200,
+      error: { code: "RUN_FAILED", message: "Provider failed" },
+      tools: [{ id: "call-1", name: "read_document", status: "completed" }],
+      model,
+    },
+    model,
+    messageCount: 3,
+    entryCount: 2,
+    runStart: { message: 3, entry: 2 },
+  });
+  // Old messages were text, and stay text in the order they had.
+  expect(done.messages.map(({ role, parts }) => ({ role, parts }))).toEqual([
+    { role: "user", parts: [{ type: "text", text: "Read  it\nplease" }] },
+    { role: "tool", parts: [{ type: "text", text: "read_document: Notes" }] },
+    { role: "assistant", parts: [{ type: "text", text: "Done" }] },
   ]);
+  expect(new Set(done.messages.map((m) => m.id)).size).toBe(3);
+  // The model history is carried over untouched.
+  expect(done.entries).toEqual(transcript.map((message) => ({ message })));
+  // A request admitted before the upgrade still maps to its run.
+  expect(done.retried).toMatchObject({
+    runId: "run-done",
+    input: "Read  it\nplease",
+  });
+  expect(await store.findRun("run-done")).toMatchObject({ sessionId: "done" });
+
+  const empty = await store.read("empty", (tx) => tx.session());
+  expect(empty).toMatchObject({ title: "", run: null, messageCount: 0 });
+  expect(empty.createdAt).toBeGreaterThanOrEqual(before);
+  // A run that was active stays active, so that a host can recover it.
+  const abandoned = await store.read("abandoned", (tx) => tx.session());
+  expect(abandoned.run).toMatchObject({ id: "run-live", status: "running" });
+  expect(abandoned.run?.endedAt).toBeUndefined();
+
+  // Newest first, and what the other stores held is untouched.
+  const { sessions } = await store.list();
+  expect(sessions.map((s) => s.id).at(-1)).toBe("done");
+  expect(sessions).toHaveLength(3);
+  expect(await store.providers.get("local")).toEqual(profile);
+  expect(await store.settings.get("model.default")).toEqual(model);
+
+  const upgraded = await openDB(database);
+  expect(upgraded.version).toBe(SCHEMA_VERSION);
+  expect([...upgraded.objectStoreNames].sort()).toEqual(STORES);
   upgraded.close();
 });
 
@@ -126,6 +286,166 @@ it.each([
     expect(await vault.list()).toEqual([]);
   },
 );
+
+describe.each([
+  ["IndexedDB", () => createIndexedDBStore(name())],
+  ["memory", () => createMemoryStore()],
+])("sessions in %s", (_, make) => {
+  const message = (text: string) => ({
+    id: crypto.randomUUID(),
+    role: "user" as const,
+    parts: [{ type: "text" as const, text }],
+    createdAt: 1,
+  });
+
+  it("stores a session's records apart and reads them in order", async () => {
+    const store = make();
+    const { id } = await store.create();
+    await store.write(id, async (tx) => {
+      const session = await tx.session();
+      tx.putMessage(0, message("one"));
+      tx.putMessage(1, message("two"));
+      tx.putEntry(0, { runId: "r", message: { role: "user", content: "one" } });
+      tx.putRequest({ requestId: "q", runId: "r", input: "one", createdAt: 5 });
+      tx.putRun({ id: "r", status: "running", startedAt: 5 });
+      // A transaction reads what it wrote.
+      expect((await tx.messages()).map((m) => m.parts[0])).toHaveLength(2);
+      tx.putSession({
+        ...session,
+        messageCount: 2,
+        entryCount: 1,
+        sequence: 3,
+      });
+    });
+    // One message changes without the others being written again.
+    await store.write(id, async (tx) =>
+      tx.putMessage(1, message("two, edited")),
+    );
+    const read = await store.read(id, async (tx) => ({
+      session: await tx.session(),
+      all: await tx.messages(),
+      tail: await tx.messages(1),
+      entries: await tx.entries(),
+      request: await tx.request("q"),
+      missing: await tx.request("other"),
+    }));
+    expect(read.session).toMatchObject({ messageCount: 2, sequence: 3 });
+    expect(read.all.map((m) => m.parts[0])).toEqual([
+      { type: "text", text: "one" },
+      { type: "text", text: "two, edited" },
+    ]);
+    expect(read.tail).toHaveLength(1);
+    expect(read.entries).toEqual([
+      { runId: "r", message: { role: "user", content: "one" } },
+    ]);
+    expect(read.request).toEqual({
+      requestId: "q",
+      runId: "r",
+      input: "one",
+      createdAt: 5,
+    });
+    expect(read.missing).toBeUndefined();
+    expect(await store.findRun("r")).toEqual({
+      sessionId: id,
+      run: { id: "r", status: "running", startedAt: 5 },
+    });
+    expect(await store.findRun("nobody")).toBeUndefined();
+  });
+
+  it("writes all of a transaction or none of it", async () => {
+    const store = make();
+    const { id } = await store.create();
+    await expect(
+      store.write(id, async (tx) => {
+        const session = await tx.session();
+        tx.putSession({ ...session, title: "half done" });
+        tx.putMessage(0, message("lost"));
+        tx.putRun({ id: "lost", status: "running", startedAt: 1 });
+        throw new Error("stop");
+      }),
+    ).rejects.toThrow("stop");
+    expect(await store.read(id, (tx) => tx.session())).toMatchObject({
+      title: "",
+    });
+    expect(await store.read(id, (tx) => tx.messages())).toEqual([]);
+    expect(await store.findRun("lost")).toBeUndefined();
+    await expect(store.read("nobody", (tx) => tx.session())).rejects.toEqual(
+      coded("SESSION_NOT_FOUND"),
+    );
+  });
+
+  it("lists sessions newest first, a page at a time", async () => {
+    const store = make();
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const { id } = await store.create();
+      ids.push(id);
+      await store.write(id, async (tx) =>
+        tx.putSession({ ...(await tx.session()), updatedAt: 1000 + i }),
+      );
+    }
+    const first = await store.list({ limit: 2 });
+    expect(first.sessions.map((s) => s.id)).toEqual([ids[4], ids[3]]);
+    const second = await store.list({ limit: 2, cursor: first.nextCursor });
+    expect(second.sessions.map((s) => s.id)).toEqual([ids[2], ids[1]]);
+    const third = await store.list({ limit: 2, cursor: second.nextCursor });
+    expect(third.sessions.map((s) => s.id)).toEqual([ids[0]]);
+    expect(third.nextCursor).toBeUndefined();
+    expect((await store.list()).sessions).toHaveLength(5);
+    await expect(store.list({ cursor: "nonsense" })).rejects.toEqual(
+      coded("INVALID_COMMAND"),
+    );
+  });
+
+  it("forgets old admission records and deletes a session with all it owns", async () => {
+    const store = make();
+    const { id } = await store.create();
+    const other = await store.create();
+    for (const session of [id, other.id])
+      await store.write(session, async (tx) => {
+        tx.putMessage(0, message("kept"));
+        tx.putEntry(0, { message: { role: "user", content: "kept" } });
+        tx.putRequest({
+          requestId: "old",
+          runId: "a",
+          input: "x",
+          createdAt: 10,
+        });
+        tx.putRequest({
+          requestId: "new",
+          runId: "b",
+          input: "y",
+          createdAt: 90,
+        });
+        tx.putRun({ id: `run-${session}`, status: "completed", startedAt: 1 });
+      });
+    await store.write(id, (tx) => tx.expireRequests(50));
+    expect(await store.read(id, (tx) => tx.request("old"))).toBeUndefined();
+    expect(await store.read(id, (tx) => tx.request("new"))).toBeDefined();
+    expect(await store.read(other.id, (tx) => tx.request("old"))).toBeDefined();
+
+    await store.write(id, async (tx) => tx.remove());
+    await expect(store.read(id, (tx) => tx.session())).rejects.toEqual(
+      coded("SESSION_NOT_FOUND"),
+    );
+    expect(await store.read(id, (tx) => tx.messages())).toEqual([]);
+    expect(await store.read(id, (tx) => tx.entries())).toEqual([]);
+    expect(await store.read(id, (tx) => tx.request("new"))).toBeUndefined();
+    expect(await store.findRun(`run-${id}`)).toBeUndefined();
+    // The other session is untouched.
+    expect(await store.read(other.id, (tx) => tx.messages())).toHaveLength(1);
+    expect(await store.findRun(`run-${other.id}`)).toBeDefined();
+    expect((await store.list()).sessions.map((s) => s.id)).toEqual([other.id]);
+  });
+});
+
+it("turns the browser's quota error into a typed one and leaves other errors alone", () => {
+  expect(
+    storageError(new DOMException("No space left", "QuotaExceededError")),
+  ).toEqual(coded("STORAGE_QUOTA"));
+  const other = new Error("Something else");
+  expect(storageError(other)).toBe(other);
+});
 
 it("serializes concurrent modifications of one credential", async () => {
   const vault = createCredentialVault<{ type: "counter"; n: number }>(

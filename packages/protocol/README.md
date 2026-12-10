@@ -11,17 +11,18 @@ import { isCommand, isSessionEvent, HarnessError } from "@pi-web/protocol";
 import type { ClientTransport, Command, Session } from "@pi-web/protocol";
 ```
 
-| Export                                                                                    | Purpose                                                             |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `Session`, `Run`, `Message`, `ToolCallRecord`, `MemoryEntry`                              | Client-visible state                                                |
-| `TaskResult`, `TaskInfo`, `TaskUsage`, `TaskRef`                                          | What a task returns, how it is listed, and a typed reference to one |
-| `ProviderProfile`, `ProviderInfo`, `ModelProfile`, `ModelInfo`, `ModelRef`                | A provider the user configured, its models, and a reference to one  |
-| `ProbeResult`, `ProbeFailure`                                                             | The outcome of a connection test                                    |
-| `Command`                                                                                 | Versioned request envelope, `{ v: 1, type, ... }`                   |
-| `SessionEvent`                                                                            | Snapshot event with a per-session `sequence`                        |
-| `ClientTransport`                                                                         | `request` and `subscribe`, the only interface a client needs        |
-| `isCommand`, `isSession`, `isSessionEvent`, `isMemoryEntry`, `isTaskResult`, `isTaskInfo` | Validation at the boundary                                          |
-| `isProviderProfile`, `isProviderInfo`, `isModelInfo`, `isModelRef`, `isProbeResult`       | Validation of provider and model values                             |
-| `HarnessError`                                                                            | Error with a stable `code`                                          |
+| Export                                                                                                                                                                    | Purpose                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `Session`, `SessionSummary`, `SessionPage`, `Run`, `RunError`, `Message`, `Part`, `Usage`, `ToolCallRecord`, `MemoryEntry`                                                | Client-visible state                                                            |
+| `TaskResult`, `TaskInfo`, `TaskUsage`, `TaskRef`                                                                                                                          | What a task returns, how it is listed, and a typed reference to one             |
+| `ProviderProfile`, `ProviderInfo`, `ModelProfile`, `ModelInfo`, `ModelRef`                                                                                                | A provider the user configured, its models, and a reference to one              |
+| `ProbeResult`, `ProbeFailure`                                                                                                                                             | The outcome of a connection test                                                |
+| `Command`, `PROTOCOL_VERSION`                                                                                                                                             | Versioned request envelope, `{ v: 2, type, ... }`                               |
+| `HostInfo`, `StorageUsage`                                                                                                                                                | What `hello` and `storage.usage` answer                                         |
+| `SessionEvent`, `TaskEvent`, `HarnessEvent`                                                                                                                               | A change to a session, with a per-session `sequence`, or the progress of a task |
+| `ClientTransport`                                                                                                                                                         | `request` and `subscribe`, the only interface a client needs                    |
+| `isCommand`, `isSession`, `isSessionPage`, `isSessionEvent`, `isHarnessEvent`, `isMessage`, `isMemoryEntry`, `isTaskResult`, `isTaskInfo`, `isHostInfo`, `isStorageUsage` | Validation at the boundary                                                      |
+| `isProviderProfile`, `isProviderInfo`, `isModelInfo`, `isModelRef`, `isProbeResult`                                                                                       | Validation of provider and model values                                         |
+| `HarnessError`, `ErrorCode`                                                                                                                                               | Error with a stable `code`, and the codes                                       |
 
 Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md) for how the packages fit together.

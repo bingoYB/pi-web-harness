@@ -42,7 +42,9 @@ extension asks for host access to one endpoint at a time.
 
 **Conversations at rest are not encrypted.** Sessions, memory and provider
 profiles are stored in IndexedDB under the page's or the extension's origin.
-Anyone with access to the browser profile can read them.
+A session includes the arguments and results of its tool calls, which may quote
+the pages a tool read. Anyone with access to the browser profile can read them.
+Deleting a session removes its records from that database.
 
 **Request headers in a profile are not secret.** Every client of the host can
 read a provider profile. Store a key as the provider's credential, never in a

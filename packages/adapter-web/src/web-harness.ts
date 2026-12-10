@@ -3,8 +3,9 @@ import { createIndexedDBStore } from "@pi-web/persistence";
 import {
   type ClientTransport,
   HarnessError,
+  type HarnessEvent,
   isSessionEvent,
-  type SessionEvent,
+  PROTOCOL_VERSION,
 } from "@pi-web/protocol";
 import { createRuntimeHost } from "@pi-web/runtime-host";
 
@@ -31,16 +32,20 @@ export async function createWebHarness(options: WebHarnessOptions) {
     ...hostOptions,
     store: options.store ?? createIndexedDBStore(databaseName),
   });
-  const channel = new BroadcastChannel(`pi-web/v1/${databaseName}`);
-  const listeners = new Set<(event: SessionEvent) => void>();
+  // Named for the protocol version, so that a tab running another release is not sent events it cannot read.
+  const channel = new BroadcastChannel(
+    `pi-web/v${PROTOCOL_VERSION}/${databaseName}`,
+  );
+  const listeners = new Set<(event: HarnessEvent) => void>();
   const cancellations = new Map<string, (ok: boolean) => void>();
   let disposed = false;
 
-  function emit(event: SessionEvent) {
+  function emit(event: HarnessEvent) {
     for (const listener of listeners) listener(event);
   }
   const off = host.subscribe((event) => {
-    channel.postMessage({ type: "event", event });
+    // Other tabs follow sessions. A task's progress concerns the tab that started it.
+    if ("sessionId" in event) channel.postMessage({ type: "event", event });
     emit(event);
   });
   channel.onmessage = async ({ data }: MessageEvent<unknown>) => {
@@ -62,7 +67,11 @@ export async function createWebHarness(options: WebHarnessOptions) {
       typeof data.runId === "string"
     ) {
       try {
-        await host.request({ v: 1, type: "run.cancel", runId: data.runId });
+        await host.request({
+          v: PROTOCOL_VERSION,
+          type: "run.cancel",
+          runId: data.runId,
+        });
         if (!disposed) channel.postMessage({ type: "cancelled", id: data.id });
       } catch {
         // Only the owner acknowledges a cancellation. Other tabs keep listening.

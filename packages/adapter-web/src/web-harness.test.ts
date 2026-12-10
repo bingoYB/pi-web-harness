@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { createDemoModel } from "@pi-web/model-pi-ai";
+import type { Session } from "@pi-web/protocol";
 import { defineTask } from "@pi-web/runtime-host";
 import { afterEach, expect, it, vi } from "vitest";
 import { createWebHarness } from "./web-harness.js";
@@ -36,8 +37,13 @@ it("admits a single run, deduplicates retries and routes cancellation to its own
   const second = await createWebHarness(opts);
   const session = await first.client.sessions.create();
   const statuses: string[] = [];
-  const off = second.client.sessions.subscribe(session.id, (event) => {
-    if (event.snapshot.run) statuses.push(event.snapshot.run.status);
+  const sequences: number[] = [];
+  let followed: Session | undefined;
+  // The second tab follows a run that the first tab owns, through events sent across tabs.
+  const off = second.client.sessions.subscribe(session.id, (update) => {
+    followed = update.session;
+    sequences.push(update.session.sequence);
+    if (update.session.run) statuses.push(update.session.run.status);
   });
   try {
     const input = {
@@ -52,9 +58,12 @@ it("admits a single run, deduplicates retries and routes cancellation to its own
     ).rejects.toMatchObject({ code: "SESSION_BUSY" });
     await second.client.runs.cancel(run.id);
     await expect.poll(() => statuses).toContain("cancelled");
-    expect((await second.client.sessions.get(session.id)).run?.status).toBe(
-      "cancelled",
-    );
+    const stored = await second.client.sessions.get(session.id);
+    expect(stored.run?.status).toBe("cancelled");
+    // What the second tab built from events is what the owner ended with.
+    expect(stored).toEqual(await first.client.sessions.get(session.id));
+    await expect.poll(() => followed).toEqual(stored);
+    expect(sequences).toEqual([...sequences].sort((a, b) => a - b));
   } finally {
     off();
     await Promise.all([first.dispose(), second.dispose()]);
@@ -75,7 +84,7 @@ it("runs a task registered through the harness options", async () => {
   try {
     const result = await harness.client.tasks.run(echo, "ping");
     expect(result.output).toBe("Local demo received: ping");
-    expect(await harness.client.sessions.list()).toEqual([]);
+    expect(await harness.client.sessions.list()).toEqual({ sessions: [] });
   } finally {
     await harness.dispose();
   }

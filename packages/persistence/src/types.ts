@@ -1,24 +1,101 @@
-import type { MemoryEntry, ProviderProfile, Session } from "@pi-web/protocol";
+import type {
+  MemoryEntry,
+  Message,
+  ModelRef,
+  ProviderProfile,
+  Run,
+} from "@pi-web/protocol";
 
-/** Everything a host persists for one session. */
+/**
+ * One session as the store keeps it. Its messages, model history, runs and
+ * admission records live in stores of their own, so a change to one of them
+ * never rewrites the rest.
+ */
 export interface SessionRecord {
-  /** The client-visible projection. */
-  snapshot: Session;
-  /** Admitted `run.start` requests, kept so that a retried request maps to its run. */
-  requests: { key: string; runId: string; input: string }[];
-  /** Model history as pi-agent-core messages. Committed at completed run boundaries. */
-  transcript: unknown[];
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  /** The sequence at which the persisted state was current. */
+  sequence: number;
+  /**
+   * High-water mark. The host that owns a run numbers events up to here
+   * without writing, so whoever writes next must start above it. Never below
+   * `sequence`.
+   */
+  reserved: number;
+  /** The current run, or the last one. */
+  run: Run | null;
+  /** The model of the last run. Absent when it ran on the host's own model. */
+  model?: ModelRef;
+  messageCount: number;
+  entryCount: number;
+  /** Where the records of `run` begin, so that closing it reads only its own. */
+  runStart?: { message: number; entry: number };
+}
+
+/** One message of the model-facing history. Append-only. */
+export interface HistoryEntry {
+  runId?: string;
+  /** A pi-agent-core message. The store does not look inside. */
+  message: unknown;
+}
+
+/** An admitted `run.start`, kept so that a retried request maps to its run. */
+export interface RequestRecord {
+  requestId: string;
+  runId: string;
+  input: string;
+  createdAt: number;
+}
+
+export interface SessionReader {
+  /** Rejects with `SESSION_NOT_FOUND` when the session does not exist. */
+  session(): Promise<SessionRecord>;
+  /** Display messages in order, from index `from` on. */
+  messages(from?: number): Promise<Message[]>;
+  /** Model history in order, from index `from` on. */
+  entries(from?: number): Promise<HistoryEntry[]>;
+  request(requestId: string): Promise<RequestRecord | undefined>;
+}
+
+export interface SessionWriter extends SessionReader {
+  putSession(record: SessionRecord): void;
+  putMessage(index: number, message: Message): void;
+  putEntry(index: number, entry: HistoryEntry): void;
+  putRequest(record: RequestRecord): void;
+  /** Forget the admission records created before `time`. */
+  expireRequests(time: number): Promise<void>;
+  /** Record a run so that it can be found by its id. */
+  putRun(run: Run): void;
+  /** Delete the session and everything it owns. */
+  remove(): void;
 }
 
 export interface SessionStore {
   create(): Promise<SessionRecord>;
-  get(id: string): Promise<SessionRecord>;
-  list(): Promise<SessionRecord[]>;
-  /** The callback is synchronous. Its read and write share one transaction. */
-  update(
-    id: string,
-    change: (record: SessionRecord) => void,
-  ): Promise<SessionRecord>;
+  /** Newest `updatedAt` first. `cursor` is the `nextCursor` of the page before. */
+  list(options?: {
+    limit?: number;
+    cursor?: string;
+  }): Promise<{ sessions: SessionRecord[]; nextCursor?: string }>;
+  /** Read one session's records as they are at one moment. */
+  read<T>(
+    sessionId: string,
+    work: (tx: SessionReader) => Promise<T>,
+  ): Promise<T>;
+  /**
+   * Change one session's records in one transaction: all of it is stored, or
+   * none. Inside `work`, await nothing but the calls of `tx`. An IndexedDB
+   * transaction commits as soon as it is left idle, and a write after that is
+   * lost.
+   */
+  write<T>(
+    sessionId: string,
+    work: (tx: SessionWriter) => Promise<T>,
+  ): Promise<T>;
+  /** Which session a run belongs to, without scanning sessions. */
+  findRun(runId: string): Promise<{ sessionId: string; run: Run } | undefined>;
 }
 
 export interface MemoryStore {

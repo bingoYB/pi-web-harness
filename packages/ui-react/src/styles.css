@@ -89,6 +89,69 @@
   overflow-wrap: anywhere;
   margin: 0.3rem 0 0;
 }
+.pi-transcript small,
+.pi-session-actions small {
+  display: block;
+  margin-top: 0.4rem;
+  color: #5b6661;
+}
+.pi-thinking {
+  margin-top: 0.4rem;
+  color: #5b6661;
+}
+.pi-thinking summary {
+  cursor: pointer;
+}
+.pi-tool {
+  margin-top: 0.4rem;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid #b9c4bd;
+  font-size: 0.9em;
+}
+.pi-tool[data-status="failed"],
+.pi-tool[data-status="unknown"],
+.pi-tool[data-error="true"] {
+  border-left-color: #972c1a;
+}
+.pi-tool pre {
+  overflow: auto;
+  max-height: 12rem;
+  margin: 0.3rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pi-session-actions,
+.pi-session-actions form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.pi-session-actions {
+  margin-top: 0.6rem;
+}
+.pi-session-actions small {
+  margin: 0 0 0 auto;
+}
+.pi-minor {
+  cursor: pointer;
+  padding: 0.3rem 0.7rem;
+  color: #13654b;
+  border: 1px solid currentColor;
+  border-radius: 0.45rem;
+  font: inherit;
+  background: none;
+}
+.pi-minor:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.pi-session-actions input {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #b9c4bd;
+  border-radius: 0.45rem;
+  font: inherit;
+}
 .pi-actions {
   flex-wrap: wrap;
 }

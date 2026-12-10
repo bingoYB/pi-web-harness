@@ -1,6 +1,6 @@
 import { createClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import { isCommand } from "@pi-web/protocol";
+import { type Command, isCommand, PROTOCOL_VERSION } from "@pi-web/protocol";
 import { createRuntimeHost } from "@pi-web/runtime-host";
 import { endpointPattern, PORT_NAME, record } from "./wire.js";
 
@@ -47,11 +47,13 @@ export function startExtensionHost(options: ExtensionHostOptions) {
         detach();
       }
     };
-    const unsubscribe = host.subscribe((event) =>
-      post({ type: "event", event }),
-    );
     // Task invocations this page is still waiting for.
     const tasks = new Set<string>();
+    const unsubscribe = host.subscribe((event) => {
+      // A task's progress goes to the page that started it.
+      if ("taskId" in event && !tasks.has(event.taskId)) return;
+      post({ type: "event", event });
+    });
 
     function detach() {
       ports.delete(port);
@@ -61,7 +63,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
       // A task result has nowhere to go once its page is gone, so stop paying for it.
       for (const id of tasks)
         void host
-          .request({ v: 1, type: "task.cancel", id })
+          .request({ v: PROTOCOL_VERSION, type: "task.cancel", id })
           .catch(() => undefined);
       tasks.clear();
     }
@@ -73,17 +75,14 @@ export function startExtensionHost(options: ExtensionHostOptions) {
         typeof message.id !== "string"
       )
         return;
-      const { id, command } = message;
-      if (!isCommand(command)) {
-        post({
-          type: "failure",
-          id,
-          code: "INVALID_COMMAND",
-          message: "Invalid SDK command",
-        });
-        return;
-      }
-      if (command.type === "task.run") tasks.add(command.id);
+      const { id } = message;
+      // The host checks the command, and tells a page from another release so.
+      const command = message.command as Command;
+      const task =
+        isCommand(command) && command.type === "task.run"
+          ? command.id
+          : undefined;
+      if (task) tasks.add(task);
       try {
         const value = await host.request(command);
         post({ type: "result", id, value });
@@ -99,7 +98,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
             error instanceof Error ? error.message : "Host request failed",
         });
       } finally {
-        if (command.type === "task.run") tasks.delete(command.id);
+        if (task) tasks.delete(task);
       }
     }
     port.onMessage.addListener(onMessage);

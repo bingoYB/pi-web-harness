@@ -5,7 +5,7 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient } from "@pi-web/client";
+import { createClient, type TaskProgress } from "@pi-web/client";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   createRuntimeHost,
@@ -145,7 +145,7 @@ describe("tasks", () => {
       },
     ]);
     // A task is not a conversation: it leaves no session behind.
-    expect(await client.sessions.list()).toEqual([]);
+    expect(await client.sessions.list()).toEqual({ sessions: [] });
     expect(await client.tasks.list()).toEqual([
       { name: "translate", description: "Translate text" },
     ]);
@@ -472,6 +472,58 @@ describe("tasks", () => {
       { type: "text", text: "Describe this image." },
       { type: "image", data: "AAAA", mimeType: "image/png" },
     ]);
+    await host.dispose();
+  });
+
+  it("reports progress to the caller that asks for it, and sends nothing otherwise", async () => {
+    const explain = defineTask<string>({
+      name: "explain",
+      prepare: (word) => ({
+        prompt: word,
+        loop: true,
+        tools: [lookupTool([])],
+      }),
+    });
+    const answer = `A harness is ${"a set of straps, ".repeat(12)}and more.`;
+    const steps = [
+      fauxAssistantMessage(fauxToolCall("lookup", { word: "harness" }), {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage(answer),
+    ];
+    const { host, client } = setup([explain], [...steps, ...steps], {
+      tokensPerSecond: 300,
+    });
+    const published: (string | undefined)[] = [];
+    host.subscribe((event) =>
+      published.push("taskId" in event ? event.taskId : undefined),
+    );
+
+    // Nobody asked, so the host sends nothing while the task runs.
+    const quiet = await client.tasks.run(explain, "harness");
+    expect(quiet.output).toBe(answer);
+    expect(published).toEqual([]);
+
+    const progress: TaskProgress[] = [];
+    const result = await client.tasks.run(explain, "harness", {
+      onProgress: (step) => progress.push(step),
+    });
+    // The reply arrives in pieces that add up to the result.
+    const pieces = progress.flatMap((p) => (p.type === "text" ? [p.text] : []));
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join("")).toBe(result.text);
+    expect(
+      progress.flatMap((p) =>
+        p.type === "tool" ? [[p.tool.name, p.tool.status]] : [],
+      ),
+    ).toEqual([
+      ["lookup", "running"],
+      ["lookup", "completed"],
+    ]);
+    // Every event names its invocation, which is how a caller tells its own from another's.
+    expect(new Set(published)).toEqual(new Set([result.id]));
+    // Progress is not kept: the result is the same with or without it.
+    expect(result.output).toBe(quiet.output);
     await host.dispose();
   });
 

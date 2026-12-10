@@ -17,15 +17,15 @@ function Assistant({ client }) {
 }
 ```
 
-| Export                          | Purpose                                                                                        |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `SessionPanel`                  | Session picker, model picker, transcript, composer, run status and a stop button               |
-| `ProviderSettings`              | Add a provider, store its key, test the connection, pick the default model                     |
-| `useSession(client, sessionId)` | Subscribe a component to one session. Returns `{ session, error }`.                            |
-| `useProviders(client)`          | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model. |
-| `useModels(client)`             | The models a run can name, and `defaultModel`                                                  |
-| `invalidateModels(client)`      | Make the two hooks above load again, after your own code changed a provider                    |
-| `styles.css`                    | Default styles, scoped under `.pi-panel` and `.pi-settings`                                    |
+| Export                          | Purpose                                                                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SessionPanel`                  | Session picker, model picker, transcript, composer, run status and a stop button. Shows thinking, tool calls with arguments, tool results and usage as plain text. Sessions can be renamed and deleted. |
+| `ProviderSettings`              | Add a provider, store its key, test the connection, pick the default model                                                                                                                              |
+| `useSession(client, sessionId)` | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity between renders.                                                                                      |
+| `useProviders(client)`          | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                                                                                                          |
+| `useModels(client)`             | The models a run can name, and `defaultModel`                                                                                                                                                           |
+| `invalidateModels(client)`      | Make the two hooks above load again, after your own code changed a provider                                                                                                                             |
+| `styles.css`                    | Default styles, scoped under `.pi-panel` and `.pi-settings`                                                                                                                                             |
 
 `ProviderSettings` takes two optional props. `kinds` lists the endpoint kinds
 the host supports. `requestAccess` is called with the base URL from the click
