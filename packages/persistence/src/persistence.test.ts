@@ -1,13 +1,14 @@
 import "fake-indexeddb/auto";
 import type { HarnessError } from "@pi-web/protocol";
 import { openDB } from "idb";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   createCredentialVault,
   createIndexedDBStore,
   createMemoryStore,
   SCHEMA_VERSION,
 } from "./index.js";
+import { withLock } from "./locks.js";
 
 type Credential = { type: "api_key"; key: string };
 const secret = "sk-fixture-4f1c9d7e2ab8";
@@ -168,6 +169,55 @@ it("serializes concurrent modifications of one credential", async () => {
   release();
   await holder;
   expect(await vault.read("p")).toEqual({ type: "counter", n: 20 });
+});
+
+it("queues and cancels in a context without Web Locks", async () => {
+  // Node 22 has no `navigator.locks`, and neither does a page outside a secure context.
+  vi.stubGlobal("navigator", {});
+  try {
+    const order: string[] = [];
+    let release = () => {};
+    const first = withLock("k", async () => {
+      order.push("first");
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      order.push("first done");
+    });
+    const controller = new AbortController();
+    const second = withLock(
+      "k",
+      async () => {
+        order.push("second");
+      },
+      controller.signal,
+    );
+    const third = withLock("k", async () => {
+      order.push("third");
+    });
+    controller.abort();
+    await expect(second).rejects.toThrow();
+    // The cancelled waiter does not let the one behind it in early.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(order).toEqual(["first"]);
+    release();
+    await Promise.all([first, third]);
+    expect(order).toEqual(["first", "first done", "third"]);
+    // A task that fails gives the lock back.
+    await expect(
+      withLock("k", async () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    await expect(withLock("k", async () => "ok")).resolves.toBe("ok");
+    // A signal that is already aborted never runs the task.
+    await expect(
+      withLock("k", async () => order.push("late"), AbortSignal.abort()),
+    ).rejects.toThrow();
+    expect(order).not.toContain("late");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("binds a sealed credential to its provider and to its key", async () => {
