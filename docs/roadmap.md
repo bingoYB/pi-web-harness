@@ -1,0 +1,866 @@
+# Roadmap
+
+**English** · [简体中文](./roadmap.zh-CN.md)
+
+This is the technical plan that takes Pi Web Harness from v0.1 to v1.0. It
+assumes you have read [architecture.md](./architecture.md).
+
+The plan is ordered by dependency, not by date. Each milestone lists what it
+delivers, the design it commits to, and how to tell it is done.
+
+## Contents
+
+1. [Where the project stands](#1-where-the-project-stands)
+2. [Target architecture](#2-target-architecture)
+3. [Milestones](#3-milestones)
+   - [v0.2 Direct model access](#v02-direct-model-access)
+   - [v0.3 Protocol and storage v2](#v03-protocol-and-storage-v2)
+   - [v0.4 Embeddable chat app](#v04-embeddable-chat-app)
+   - [v0.5 Generative UI with A2UI](#v05-generative-ui-with-a2ui)
+   - [v0.6 Tools and page integration](#v06-tools-and-page-integration)
+   - [v0.7 Host lifecycle and context](#v07-host-lifecycle-and-context)
+   - [v1.0 Hardening and release](#v10-hardening-and-release)
+4. [Cross-cutting work](#4-cross-cutting-work)
+5. [Risks](#5-risks)
+6. [Decisions needed](#6-decisions-needed)
+7. [Non-goals](#7-non-goals)
+
+## 1. Where the project stands
+
+The product promise is: _a user opens a web app or an extension, enters a model
+endpoint and a key, and has a working agent, with no backend involved._
+
+v0.1 built the hard foundation under that promise, which is a runtime that
+behaves correctly when tabs and service workers disappear. v0.2 built the
+promise itself in its first form: providers, keys and a connection test. The
+rest of the plan makes that agent better.
+
+| Area           | Has today                                                                                                                  | The promise needs                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                          | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys.                 |
+| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                    | A way around endpoints whose CORS policy refuses a client library's headers                                                  |
+| Protocol       | Text messages, full snapshots                                                                                              | Structured content, incremental events, usage, approvals                                                                     |
+| Storage        | One record per session, rewritten on every change. Ordered schema migrations.                                              | Append-friendly layout, quota handling, deletion                                                                             |
+| Run durability | A run tied to its tab or worker. History committed only on success.                                                        | Partial history kept. Runs that survive a closed tab. Resume.                                                                |
+| Tools          | Host-context tools and a veto hook                                                                                         | Tools that run in the page or a content script. A way to ask the user. MCP.                                                  |
+| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, on the default model or one the task names | Partial output while a task runs                                                                                             |
+| Context        | The whole transcript, every turn                                                                                           | Budgeting, pruning and compaction                                                                                            |
+| UI             | A session panel and a provider settings form, with fixed Chinese labels                                                    | A complete conversation window that an application embeds: sessions, rich rendering, settings, i18n. Optional generative UI. |
+| Distribution   | A workspace                                                                                                                | Published, versioned packages with a stable API                                                                              |
+
+## 2. Target architecture
+
+```mermaid
+flowchart TB
+  subgraph Clients["Client contexts"]
+    Page["Chat app or your own UI, in a web or extension page"]
+    CS["Content script, extension only"]
+  end
+  subgraph HostCtx["Host context"]
+    Router["Command router, protocol v2"]
+    Runs["Run manager"]
+    Ctx["Context manager"]
+    ToolReg["Tool registry and approvals"]
+    Registry["Provider registry"]
+    Vault["Credential vault"]
+  end
+  Page <-->|"full protocol"| Router
+  CS <-->|"tool provision only"| Router
+  Router --> Runs
+  Runs --> Agent["pi-agent-core"]
+  Runs --> Ctx
+  Agent --> ToolReg
+  ToolReg -.->|"tool bridge"| Page
+  ToolReg -.->|"tool bridge"| CS
+  Agent --> Registry
+  Registry --> PiAI["pi-ai Models"]
+  Vault --> PiAI
+  PiAI -->|"HTTPS with the user's key"| Endpoints["Hosted APIs, compatible gateways, local servers"]
+  Runs --> DB[("IndexedDB")]
+  Registry --> DB
+  Vault --> DB
+```
+
+The host context is a page, a SharedWorker or a service worker, depending on the
+target. What changes relative to v0.1:
+
+- **The model layer becomes a subsystem.** A provider registry and a credential
+  vault sit between the host and pi-ai. The model is chosen per run.
+- **The host can move.** On the web it may live in a SharedWorker. The page keeps
+  the UI and lends its tools to the host.
+- **Tools get a location.** A tool runs in the host, or in a client context
+  through a bridge.
+- **The protocol carries structure.** Messages have typed parts, and events are
+  incremental.
+- **The UI becomes an app you embed.** A complete conversation window mounts
+  into a web application or an extension page. It can draw generative UI
+  through A2UI when the integrator turns that on.
+
+What does not change: one protocol boundary, one owner per run enforced by a
+browser lock, local-first storage, and the rule that only two packages touch pi.
+
+## 3. Milestones
+
+```mermaid
+flowchart LR
+  M1["v0.2<br/>Direct model access"] --> M2["v0.3<br/>Protocol and storage v2"]
+  M2 --> M3["v0.4<br/>Embeddable chat app"]
+  M3 --> M4["v0.5<br/>Generative UI with A2UI"]
+  M3 --> M5["v0.6<br/>Tools and page integration"]
+  M5 --> M6["v0.7<br/>Host lifecycle and context"]
+  M4 --> M7["v1.0<br/>Hardening and release"]
+  M6 --> M7
+```
+
+Why this order:
+
+- v0.2 comes first because it is the product. Everything else improves an agent
+  that users can already connect.
+- v0.3 comes before feature work on tools and UI because both would otherwise be
+  built on text-only snapshots and rebuilt later.
+- v0.4 builds the conversation window on v0.3's structured parts. Everything
+  after it has a place to appear: a generated surface, an approval prompt, a
+  compaction marker.
+- v0.5 and v0.6 both build on v0.4 and do not depend on each other. A2UI comes
+  first because it is small and uses the part renderers v0.4 has just built.
+- v0.6 needs v0.3's structured parts to show a tool call worth approving, and
+  v0.4's window to ask in.
+- v0.7 needs v0.6's tool bridge, because a host in a worker cannot touch the DOM.
+
+### v0.2 Direct model access
+
+**Status.** Built. One item is open before the milestone is done: a
+compatibility run against hosted endpoints with real keys. So far the hosted
+APIs were only checked with a keyless CORS preflight. The results are in
+[compatibility.md](./compatibility.md).
+
+**Outcome.** A user adds a provider in a settings screen, tests it, picks a
+model and chats. The key never leaves the device except in requests to that
+provider, and cannot be read back through the SDK.
+
+**Scope**
+
+1. Provider registry and model selection per run
+2. Credential vault
+3. Connectivity probe with classified failures
+4. Endpoint reachability rules for both targets
+5. Settings UI and model picker
+6. Minimal schema migration support, since this adds object stores
+
+**Design.** The design is now a description of the code, in
+[section 8 of the architecture](./architecture.md#8-models). In short:
+
+- A **provider registry** in `model-pi-ai` keeps provider profiles and resolves
+  a model per run and per task. The host reaches it through a `ModelResolver`
+  seam and still does not import pi-ai.
+- A **credential vault** in `persistence` has the shape of pi-ai's
+  `CredentialStore`. Keys are encrypted at rest under a non-extractable key and
+  written under a Web Lock. The default mode does not protect a key against
+  script running in the same origin, nor against someone who can read the
+  browser profile. Passphrase mode addresses the second.
+- **Protocol commands** for providers, credentials and models are new types on
+  the v1 envelope: `provider.list`, `provider.put`, `provider.delete`,
+  `provider.test`, `credential.set`, `credential.clear`, `model.list`,
+  `model.default` and `model.setDefault`. `run.start` gains an optional `model`.
+  None of them returns a key.
+- A **connection test** says why an endpoint cannot be used: a missing
+  permission, CORS, the page's own Content Security Policy, nothing answering, a
+  rejected key, an unknown model, a rate limit, or an answer that is not the
+  API.
+- **Reachability** is explained on the web and requested in extensions, where
+  the page asks for host permission to the entered host at the moment the user
+  saves a provider.
+- `ui-react` has `useProviders`, `useModels`, a `ProviderSettings` component and
+  a model picker in `SessionPanel`. They are hooks with components on top, so
+  the v0.4 chat app can reuse the hooks as they are.
+- The store's schema is a list of **migration steps**, and gains three object
+  stores.
+
+**What changed from the plan**
+
+| Planned                                                          | Built                                                                                                            | Why                                                                        |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `models` holds a resolver or a fixed pair                        | `models` holds a resolver, next to the unchanged `model` and `streamFn`                                          | v0.1 code keeps working as written                                         |
+| A session remembers its last model                               | A session records it. A run that names no model uses the default, and the client continues with `session.model`. | No hidden state decides which provider a conversation is sent to           |
+| No default model                                                 | `model.default` and `model.setDefault`                                                                           | A task needs a model without a picker in front of it                       |
+| Seven failure reasons                                            | An eighth, `blocked_by_csp`                                                                                      | The plan asked to detect the violation, and a detected case needs a name   |
+| The registry knows both compatible kinds                         | The application passes the kinds it supports                                                                     | Each kind puts an API implementation into an extension worker's bundle     |
+| Passphrase mode                                                  | In the SDK only: the application supplies the passphrase                                                         | Unlocking through the protocol needs a UI, which arrives with the chat app |
+| Host permission for exactly the origin entered                   | For the scheme and host entered, on any port                                                                     | Chrome grants host access per host                                         |
+| A compatibility run decides which hosted APIs accept browser use | A keyless CORS preflight of fifteen hosted APIs                                                                  | The run had no provider keys                                               |
+
+**Done when**
+
+| Criterion                                                                                                                                  | State                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| In both examples, a user can add an OpenAI-compatible endpoint, pass the connection test, pick a model and complete a run that uses a tool | Done against a local fixture endpoint. The browser smoke test does it on both targets.           |
+| No protocol command returns a stored key, and a test asserts it                                                                            | Done                                                                                             |
+| The probe returns the right reason for each failure, against fixture servers with and without CORS headers                                 | Done, in unit tests and in a real browser                                                        |
+| The extension requests host permission for exactly the origin entered                                                                      | Done for the scheme and host. Chrome's prompt cannot be automated, so the test records the call. |
+| A compatibility table lists the endpoints checked, by target, with the date                                                                | Partly. The table has keyless preflight results. Completions with real keys are open.            |
+| An existing v0.1 database opens after the upgrade                                                                                          | Done                                                                                             |
+
+**Left for later milestones**
+
+- Sign-in for providers that use OAuth, and a prompt for the vault passphrase.
+  Both need UI that the v0.4 chat app brings.
+- An event for provider changes, with the incremental events of v0.3.
+- A switch that removes the headers a client library adds, for endpoints whose
+  CORS policy refuses them.
+
+### v0.3 Protocol and storage v2
+
+**Outcome.** The UI can render what actually happened in a run, long sessions
+stay cheap, and a failed run does not make the model forget.
+
+**Scope**
+
+1. Structured messages
+2. Incremental events with resynchronization
+3. Storage layout by entity, with migrations
+4. History committed per turn
+5. Session management: delete, rename, ordered and paged listing
+6. Usage accounting and typed error codes
+
+**Design**
+
+_Messages._
+
+```ts
+interface Message {
+  id: string;
+  role: "user" | "assistant" | "tool";
+  parts: Part[];
+  createdAt: number;
+  runId?: string;
+  model?: ModelRef;
+  usage?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    cacheWrite: number;
+  };
+}
+
+type Part =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      name: string;
+      args: unknown;
+      status: ToolStatus;
+    }
+  | { type: "tool-result"; toolCallId: string; text: string; isError: boolean }
+  | { type: "image"; mediaType: string; attachmentId: string };
+```
+
+The projection from pi-agent-core messages stays in one module of the host, as
+it is today, so that upstream changes have one place to land.
+
+_Task progress._ A task resolves once, with its result. A caller that wants to
+show partial output passes a flag on `task.run`, and the host then emits the
+same text and tool deltas, keyed by the invocation id instead of a session.
+They are never persisted, because a task has no record to resynchronize from.
+
+_Events._ Snapshots remain as the resynchronization mechanism. Day-to-day
+traffic becomes deltas:
+
+| Event             | Carries                                                     |
+| ----------------- | ----------------------------------------------------------- |
+| `snapshot`        | The whole session, sent on subscribe and on request         |
+| `message.added`   | A new message                                               |
+| `message.delta`   | Text appended to one part of one message                    |
+| `message.updated` | A message replaced, for example a tool call changing status |
+| `run.updated`     | Run status and tool records                                 |
+| `session.updated` | Title and other metadata                                    |
+
+Every event carries the session's `sequence`, which increases by exactly one. A
+client applies an event when it is the next one, ignores it when it is old, and
+asks for a snapshot when there is a gap. This is the v0.1 rule generalized, and
+the extension client's reconnect path already works this way.
+
+Deltas are broadcast and not persisted one by one. The store checkpoints a
+streaming message on a timer and at its end. A host that recovers a session must
+continue from a sequence above anything that was broadcast, so the store
+persists a high-water mark ahead of use.
+
+_Version negotiation._ A `hello` command returns the protocol versions and
+capabilities a host supports. Clients pick the highest common version. v1
+commands keep working for one minor release.
+
+_Storage._
+
+| Store         | Key                      | Holds                                                                |
+| ------------- | ------------------------ | -------------------------------------------------------------------- |
+| `sessions`    | `id`                     | Title, timestamps, last model, sequence high-water mark, current run |
+| `messages`    | `[sessionId, index]`     | Display messages                                                     |
+| `entries`     | `[sessionId, index]`     | Model-facing history, append-only                                    |
+| `runs`        | `id`, indexed by session | Status, tools, usage, error                                          |
+| `requests`    | `[sessionId, requestId]` | Idempotency records with a creation time, so they can expire         |
+| `attachments` | `id`                     | Blobs                                                                |
+
+This removes the two scaling problems in v0.1: a streaming update no longer
+rewrites the whole session, and finding a run no longer scans every session.
+
+Migrations run as ordered steps inside the IndexedDB upgrade transaction. Each
+step has a test that opens a database captured at the previous version.
+
+_History per turn._ Model-facing entries are committed at each turn boundary,
+not only when a run completes. When a run fails or is cancelled, completed turns
+stay. A tool call left without a result is closed with a synthetic error result,
+because providers reject a history with a dangling tool call. After this change
+the model remembers exactly what the UI shows.
+
+_Storage pressure._ The host requests persistent storage, reports quota errors
+as a typed error, and exposes usage so an application can offer cleanup.
+
+**Done when**
+
+- Streaming a long answer performs a bounded number of writes per message,
+  independent of its length.
+- A client that drops events mid-stream converges to the same state as one that
+  did not.
+- A v0.2 database migrates, with a test per step.
+- After a cancelled run, the next run's request contains the completed turns.
+- The existing panel shows thinking, tool calls with arguments and results, and
+  usage in plain form. The full conversation window is v0.4.
+
+### v0.4 Embeddable chat app
+
+**Outcome.** An application adds a complete conversation window with a few
+lines of code, in a web page or an extension page. The window behaves like part
+of that application, and the application did not have to build it.
+
+**Scope**
+
+1. Headless hooks for everything the client exposes
+2. The component set and the assembled `Chat`
+3. The embed shell: `mountChat()` and a custom element, with style isolation
+4. Sessions in the UI: list, search, rename, delete
+5. A rich transcript: Markdown, code, thinking, tool calls, usage, errors
+6. Text in two languages, theming and accessibility
+7. A registry of part renderers, for application-specific cards
+
+**Design**
+
+The target design is in
+[section 12.2 of the architecture](./architecture.md#122-target-a-conversation-window-you-embed).
+This section covers what the milestone commits to.
+
+_Reference._ The bar for "complete" is the conversation experience of
+[Pi Web](https://github.com/agegr/pi-web), the browser UI for the pi coding
+agent: a session sidebar, a transcript with structured Markdown and tool calls,
+model selection, settings in the UI, and several languages. What does not carry
+over is everything that needs Pi Web's server: files, Git, terminals and plugin
+management. Pi Web is an application you run. This is a part you mount.
+
+_Layers._ `ui-react` is split into hooks, which hold state and render nothing,
+and components built on them. `SessionPanel` is rebuilt on the hooks as `Chat`.
+A new package, `chat`, wraps `Chat` for applications that are not written in
+React.
+
+```ts
+// Any application. No framework is required.
+import { mountChat } from "@pi-web/chat";
+
+const chat = mountChat(document.querySelector("#assistant"), {
+  client, // harness.client, or connectExtensionClient() in an extension page
+  layout: "floating", // or "inline"
+  locale: "zh-CN",
+  theme: "auto",
+  features: { sessions: true, settings: true, modelPicker: true },
+});
+
+chat.open();
+chat.send("Summarize this page");
+chat.unmount();
+```
+
+```tsx
+// A React application uses the component and shares its own React.
+import { Chat } from "@pi-web/ui-react";
+
+<Chat client={client} layout="inline" />;
+```
+
+The names above show the shape. They are not a frozen API.
+
+_Isolation._ Both builds render into a shadow root, which keeps styles from
+crossing in either direction. Three things cross on purpose: CSS custom
+properties for colour, type and radius, a small set of named parts for the
+launcher and the window frame, and the light or dark scheme. Layout uses
+container queries, so the window adapts to the element it is in and not to the
+viewport. Menus, dialogs and tooltips are portaled inside the shadow root.
+
+_Content Security Policy._ Pages that hold keys are advised to run a strict
+policy. The chat app must not make that harder: no inline script, no `eval`,
+and no style that needs an exception.
+
+_Sessions._ The sidebar uses the commands v0.3 adds: paged listing, rename and
+delete. A session's title defaults to its first user message. Search covers
+titles in this milestone.
+
+_Transcript._ Markdown is rendered as it streams and is sanitized. Raw HTML is
+not rendered, and links open in a new tab. A remote image loads only if its
+origin is on an allow-list the application sets, and is shown as a link
+otherwise, because loading an image URL can send data out. Long transcripts are
+virtualized. The view follows new output until the user scrolls away.
+
+_Text and theme._ Every label comes from a message catalog, shipped in English
+and Simplified Chinese. The application picks the locale and can replace any
+message. Themes are light, dark and automatic.
+
+_Part renderers._ A registry maps a part type to a renderer, and for tool calls
+a tool name to a renderer. In the React build a renderer is a component. In the
+element build it is a function that fills a DOM node. This is how an application
+draws its own card for one of its tools, and it is the seam v0.5 uses for A2UI.
+
+_What fills in later._ The window has a place for every area in the target
+design, but some arrive with later milestones: approval prompts in v0.6, and
+attachments, input during a run and compaction markers in v0.7.
+
+_Examples._ Both examples move to the chat app. The web example mounts it as a
+floating window over a page with content of its own. The extension example
+fills the side panel with it. `SessionPanel` stays, deprecated, until v1.0.
+
+_Size._ Markdown, highlighting and settings are separate chunks. This milestone
+sets a size budget for the initial chunk of each build, and CI enforces it from
+then on.
+
+**Done when**
+
+- A page with no framework mounts the chat app with one call and completes a
+  run that uses a tool.
+- A React application renders `Chat` without a second copy of React.
+- The extension example's side panel is the same chat app, with no changes.
+- A host page with aggressive global styles does not change how the chat app
+  looks, and the chat app changes nothing outside its root. A visual test
+  asserts both.
+- The chat app runs under a strict Content Security Policy with no exception
+  added for it.
+- Every label comes from the message catalog, in English and Simplified
+  Chinese, and an application can replace any of them.
+- The window can be used with the keyboard alone and passes an automated
+  accessibility check.
+- The initial chunk of each build is within the budget this milestone sets.
+
+### v0.5 Generative UI with A2UI
+
+**Outcome.** An integrator who opts in gets answers that contain real
+interface: forms, choices, cards and lists, drawn from a catalog the integrator
+controls. An integrator who does not opt in gets exactly the v0.4 chat app,
+with no added code and no change to what the model is sent.
+
+**Scope**
+
+1. A feasibility check of the A2UI libraries on both targets, done first
+2. A response-format seam in the host
+3. The `a2ui` package, with a host entry and a UI entry
+4. Protocol additions: a part, a structured run input, capability exchange
+5. Catalogs: A2UI's basic catalog and the integrator's own
+6. Safety rules for generated UI
+
+**Design**
+
+The target design is in
+[section 12.3 of the architecture](./architecture.md#123-optional-generative-ui-with-a2ui).
+This section covers what the milestone commits to.
+
+_What A2UI is._ [A2UI](https://a2ui.org) describes UI as data. An agent sends
+`createSurface`, `updateComponents`, `updateDataModel` and `deleteSurface`
+messages, and the renderer sends back `action` messages when the user
+interacts. The current specification is v1.0. This plan uses three of its
+libraries: `@a2ui/web_core` for message processing and the basic catalog,
+`@a2ui/react` for rendering, and `@a2ui/agent` for the prompt, parsing and
+validation on the agent side. At the time of writing the specification is at
+1.0 while these packages are still 0.x, so they are pinned exactly, like pi.
+
+_Check first._ `@a2ui/agent` describes itself as an SDK for TypeScript and
+Node.js. The harness needs it in a page and in an MV3 service worker. The first
+task is to confirm that it runs in both and to measure what it adds, because a
+service worker bundle carries everything it registers. If it does not fit, the
+fallback to evaluate is a smaller host entry built on `@a2ui/web_core` alone.
+
+_Opt-in at two ends._ A2UI is off unless the integrator turns it on where the
+host is created and where the UI is mounted:
+
+```ts
+// Where the host is created: the page, or the extension service worker.
+import { createA2uiFormat } from "@pi-web/a2ui/host";
+
+const harness = await createWebHarness({
+  // ...
+  responseFormats: [createA2uiFormat({ catalogs: [catalogDefinition] })],
+});
+```
+
+```tsx
+// Where the UI is mounted.
+import { createA2uiRenderer } from "@pi-web/a2ui/react";
+
+const a2ui = createA2uiRenderer({
+  catalogs: [catalog],
+  media: { allowedOrigins: ["https://images.example.com"] },
+});
+
+<Chat client={harness.client} a2ui={a2ui} />;
+```
+
+The element build takes the same option through `mountChat`, with a renderer
+entry built against the React it carries. With neither end turned on, no A2UI
+module is imported.
+
+_Host seam._ `runtime-host` learns about response formats, not about A2UI:
+
+```ts
+interface ResponseFormat {
+  id: string; // "a2ui"
+  // Called for each run with what the client said it can draw.
+  // Returning undefined keeps the format out of that run.
+  begin(clientCapabilities: unknown): ResponseFormatRun | undefined;
+  // Turns a structured run input into what the model reads.
+  describeInput?(input: unknown): string | undefined;
+}
+
+interface ResponseFormatRun {
+  systemPrompt: string; // added for this run only
+  feed(textDelta: string): Part[]; // assistant text in, parts out
+  close(): Part[];
+}
+```
+
+The A2UI host entry implements it with the agent SDK. The SDK's prompt snippet
+becomes `systemPrompt`, and its response stream splits the assistant text into
+text and validated A2UI messages. A block that fails validation becomes an
+error part. The host reports the error to the model and lets it try again a
+bounded number of times. The model-facing history keeps the text the model
+wrote, unchanged.
+
+_Protocol additions._ These go on protocol v2:
+
+| Addition          | Shape                                                   | Notes                                                                     |
+| ----------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Part              | `{ type: "a2ui"; messages: unknown[] }`                 | Validated agent-to-renderer messages, in the order the model wrote them   |
+| `run.start`       | `a2ui?: { supportedCatalogIds: string[] }`              | What this client can draw, for this run. Absent means no A2UI in the run. |
+| `run.start` input | `string` or `{ kind: "a2ui.action"; message: unknown }` | An A2UI `action` message as the user's turn                               |
+| `hello`           | `a2ui?: { version: string; catalogIds: string[] }`      | What the host can generate                                                |
+
+`protocol` treats the A2UI payloads as opaque JSON. Validating them belongs to
+the `a2ui` package, which is the only one that imports the A2UI libraries.
+
+_Rendering._ The UI entry keeps one A2UI message processor for the session on
+screen, feeds it the session's `a2ui` parts in order, and draws each surface
+where the message that created it sits in the transcript. A later turn can
+update an earlier surface, and the surface updates in place. What the user
+typed into a surface and did not submit lives only in that client.
+
+_Actions._ When the user presses a button that has an agent action, the
+renderer builds the A2UI `action` message and the client sends it as the input
+of `run.start`, with a `requestId`. The transcript shows the action's
+`userMessage` as the user's turn. While a run is active, surfaces do not accept
+actions. Steering in v0.7 lifts that.
+
+_Catalogs._ A2UI's basic catalog covers text, media, layout, cards, tabs,
+buttons and form inputs. An integrator can add or substitute a catalog of the
+application's own components. That is the strongest reason to use A2UI in an
+embedded assistant: the agent composes the application's own design system.
+Every component and function in a catalog is a capability granted to the model,
+and the documentation says so.
+
+_Safety rules._ These are enforced in code and do not rely on the model:
+
+- **Media.** The harness supplies its own implementations of the image, video
+  and audio components. They load a remote URL only if its origin is on the
+  allow-list, and otherwise show a placeholder that names the host.
+- **Links.** `openUrl` runs only from a user gesture, as the specification
+  requires. The harness also limits it to `http` and `https` and shows the
+  destination before leaving.
+- **Placement.** Surfaces render inside the transcript, in a frame marked as
+  generated. A modal component stays inside the chat window.
+- **Limits.** The host caps components per surface, data model size and A2UI
+  messages per turn.
+- **Actions.** An action is input to a run and nothing else. It cannot call a
+  host tool directly.
+
+_Not in the first cut._ The function-call messages that v1.0 of the
+specification added between agent and renderer, and A2UI carried in MCP tool
+results.
+
+_Which models._ How reliably a model produces valid A2UI varies. The
+compatibility table from v0.2 gains a column for it, measured with each
+inference format the SDK supports.
+
+**Done when**
+
+- The feasibility result for `@a2ui/agent` in a page and in a service worker is
+  recorded, with bundle sizes.
+- With A2UI not turned on, no `@a2ui/*` module is in either example's bundle
+  and the request sent to the model is unchanged. A test asserts both.
+- With it on at both ends, the web example answers a request with a form, the
+  user submits it, and the model receives the action.
+- With it on in the host only, a client without the renderer gets plain text.
+- A reloaded page and a reconnected extension panel show the same surfaces as
+  before.
+- An invalid block never reaches a client, and the model receives the
+  validation error.
+- A surface cannot load media from an origin that is not allowed, and a test
+  asserts it.
+- An action submitted twice produces one run.
+
+### v0.6 Tools and page integration
+
+**Outcome.** An agent can act on the page the user is looking at, and asks
+before it does anything that matters.
+
+**Scope**
+
+1. Tool policy and an approval round trip
+2. Tool bridge: tools that execute in a client context
+3. Content scripts as tool providers
+4. A tool pack for extensions
+5. MCP over HTTP
+6. Size limits for tool results
+
+**Design**
+
+_Policy and approvals._ A tool declares a policy of `auto`, `ask` or `deny`, and
+the application can override it per call. For `ask`, the host pauses inside
+`beforeToolCall`:
+
+```ts
+// Event, also reflected in the run so that a reconnecting client sees it
+interface ApprovalRequested {
+  kind: "approval.requested";
+  approval: { id: string; runId: string; tool: string; args: unknown };
+}
+
+// Command
+interface ApprovalResolve {
+  type: "approval.resolve";
+  approvalId: string;
+  decision: "allow" | "deny";
+  remember?: "session";
+}
+```
+
+The chat app shows the request as a prompt in the transcript. Cancelling the
+run resolves a pending approval as denied. If the owner disappears while
+waiting, the run is interrupted like any other.
+
+_Tool bridge._ A client can provide tools for as long as it is connected:
+
+```ts
+const stop = client.tools.provide([readSelection, fillField]);
+```
+
+The host wraps each provided tool as an `AgentTool` whose `execute` sends an
+invocation to that connection and awaits the result. Abort is forwarded. A
+dropped connection fails the call with a clear error. This needs one addition
+to the transport: events addressed to a single connection.
+
+_Content scripts._ A content script is the only context that can touch a page's
+DOM, and also the least trusted context an extension has. It may provide tools.
+It may not use the rest of the protocol, so it cannot list sessions or reach
+provider settings. An extension that wants in-page UI embeds an extension page
+in a frame, which is a full client with the extension's origin.
+
+_Extension tool pack._ A separate package with ready-made tools, each stating
+the permission it needs: read page text, read selection, capture the visible
+tab, list and activate tabs.
+
+_MCP._ MCP servers reachable over HTTP are exposed as tools through pi's MCP
+package. They follow the same reachability rules as model endpoints.
+
+_Result limits._ Tool output is capped before it enters history, with a marker
+that says it was cut. Without a cap, one large page read can consume the context
+window and the storage quota.
+
+**Done when**
+
+- The extension example summarizes a page through a content-script tool, after
+  an approval prompt.
+- Denying an approval produces a tool error the model can react to, and the run
+  continues.
+- A content-script connection is refused for every command except tool
+  provision, and a test asserts it.
+- A provided tool whose client disconnects fails within a bounded time.
+
+### v0.7 Host lifecycle and context
+
+**Outcome.** Long work survives ordinary browser behaviour, and long sessions do
+not hit the context limit.
+
+**Scope**
+
+1. SharedWorker host for the web
+2. Service worker lifetime management during runs
+3. Resuming interrupted runs
+4. Context budgeting and compaction
+5. Steering and follow-up input
+6. Image attachments
+
+**Design**
+
+_SharedWorker host._ `createWebHarness({ host: "shared-worker" })` places one
+host in a SharedWorker for all tabs of the origin. The cross-tab relay and
+cancel routing disappear, because there is one host. A run continues as long as
+any tab is open. DOM tools reach the page through the tool bridge. The in-page
+host remains the default and the fallback where SharedWorker is unavailable.
+
+_Service worker lifetime._ Chrome stops an idle extension service worker after a
+short period, and its rules for what counts as activity have changed across
+versions. The plan is to measure first: long generations, slow first tokens, and
+runs with no panel open. Then keep the worker alive only while a run is active,
+and release it immediately after. If measurement shows that is not enough, an
+offscreen document is the alternative host to evaluate.
+
+_Resume._ `run.resume` starts a new run from the committed history of an
+interrupted one. A tool call in the `unknown` state blocks resume until the user
+says whether to retry it or record it as failed. This keeps the v0.1 guarantee
+that the harness never repeats a side effect on its own.
+
+_Context._ The host tracks token use from provider-reported usage. Before a
+request it prunes through pi-agent-core's `transformContext`. Past a threshold
+of the model's context window it compacts: older turns are summarized by the
+model and replaced, in the model-facing history only, by a compaction entry. The
+display history is never rewritten.
+
+_Steering._ Input sent during a run is queued through pi-agent-core's steering
+and follow-up queues instead of being rejected with `SESSION_BUSY`. This
+covers A2UI actions too.
+
+_Attachments._ Image parts are stored as Blobs and sent to models that accept
+image input.
+
+**Done when**
+
+- With the SharedWorker host, closing the tab that started a run does not stop
+  it while another tab is open.
+- A documented test shows how long an extension run survives with the panel
+  closed, before and after lifetime management.
+- An interrupted run resumes, and an `unknown` tool call is never retried
+  without a decision.
+- A session longer than the context window keeps working, and compaction is
+  visible in the UI.
+
+### v1.0 Hardening and release
+
+**Outcome.** Others can depend on it.
+
+- **API freeze.** A written compatibility policy for the SDK and for the
+  protocol. Deprecated v1 paths are removed.
+- **Release pipeline.** Versioning with changesets, publishing from CI with
+  provenance, a changelog per package.
+- **Documentation.** An API reference generated from source. Guides for React,
+  for plain TypeScript, and for wiring an extension. A compatibility table for
+  browsers and endpoints.
+- **UI.** A stable theming, part-renderer and embedding API for the chat app.
+  A manual accessibility audit on top of the automated checks. A visual
+  regression suite. `SessionPanel` is removed.
+- **Browsers.** Firefox and Safari are assessed. Each has its own background
+  model and extension APIs, so the result is either support or a documented gap.
+- **Performance.** Bundle size budgets per package enforced in CI. A benchmark
+  for long sessions.
+- **Security.** A written threat model. Guidance on CSP and Trusted Types for
+  pages that hold keys. Secrets redacted from errors and logs. A dependency
+  audit.
+- **Observability.** A tracing hook the application can subscribe to. No
+  telemetry by default.
+
+## 4. Cross-cutting work
+
+**Testing.** Each milestone extends the same two layers.
+
+| Milestone | Adds                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| v0.2      | Fixture servers for OpenAI-style and Anthropic-style streaming, with switchable CORS. Probe classification. Extension permission flow.     |
+| v0.3      | Migration tests from captured databases. Event loss and reordering. Write-count assertions.                                                |
+| v0.4      | Mounting in a plain page, a React app and an extension panel. Style isolation in both directions. A strict CSP page. Accessibility checks. |
+| v0.5      | A2UI off leaves bundles and requests unchanged. Validation of model output. Replay after reload. Media and link rules. Idempotent actions. |
+| v0.6      | Tool bridge disconnects and timeouts. Protocol restriction for content scripts.                                                            |
+| v0.7      | Killing the worker and closing tabs mid-run. Compaction correctness.                                                                       |
+
+The extension case of the browser smoke test should run in CI. It needs a
+browser build that can load an unpacked extension, which the CI job does not
+have yet.
+
+**Upstream.** pi is pinned to an exact version and moves quickly. Only
+`runtime-host` and `model-pi-ai` import it. Upgrades are a dedicated change with
+the contract tests as the gate. The A2UI libraries get the same treatment from
+v0.5: an exact pin, and imports from the `a2ui` package only.
+
+**Bundle size.** From the example builds, for reference:
+
+| Artifact                                                         | v0.1              | With direct model access |
+| ---------------------------------------------------------------- | ----------------- | ------------------------ |
+| Web example, main chunk                                          | 342 kB, 107 kB gz | 401 kB, 126 kB gz        |
+| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz         |
+| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz         |
+| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz        |
+
+The extension's service worker grew because it now carries the
+OpenAI-compatible API. v0.1 shipped the demo model only.
+
+An extension service worker cannot load chunks the way a page does, so its
+bundle includes every API implementation it registers. Provider choice is
+therefore a size decision in extensions. The same holds for A2UI: turning it on
+in an extension adds its agent-side library to the worker.
+
+## 5. Risks
+
+| Risk                                                                         | Effect                                                             | Response                                                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| An endpoint refuses browser origins                                          | The web target cannot reach that provider directly                 | Probe and say why. Document the `fetch` override. Recommend the extension target for unrestricted reach.       |
+| A key is exposed by script injection on the web target                       | The user's key leaks                                               | State the limit of at-rest encryption. Publish CSP guidance. Offer passphrase mode.                            |
+| Chrome stops the service worker mid-run                                      | Long extension runs are interrupted                                | Measure, manage lifetime, resume. All in v0.7.                                                                 |
+| The browser evicts IndexedDB under pressure                                  | Sessions and keys are lost                                         | Request persistent storage. Offer export.                                                                      |
+| pi changes its API                                                           | The host or the model binding breaks                               | Exact pin, two integration seams, contract tests                                                               |
+| Provider SDKs grow the bundle                                                | Slow extension start                                               | Per-provider imports, size budgets in CI                                                                       |
+| Page content steers the agent into a harmful tool call                       | Unwanted side effects                                              | Approvals by default for tools with side effects. Policy does not depend on model behaviour.                   |
+| Rendered model output is used to send data out or to imitate the application | Data leaves through an image URL, or the user trusts a fake prompt | Remote media and links follow an allow-list. Generated surfaces stay in a marked frame inside the chat window. |
+| The chat app clashes with the application it is embedded in                  | Broken styles on either side, or a loosened CSP                    | Shadow root, container queries, no globals. Isolation and strict-CSP tests in CI.                              |
+| The A2UI libraries are 0.x, and the agent-side one targets Node.js           | It may not run in a service worker, may be large, and may change   | Feasibility check first. Exact pin. One package imports them. Off by default.                                  |
+
+## 6. Decisions needed
+
+These are choices for the project owner. The plan works with any answer, but
+each one shapes a milestone.
+
+1. **Package scope.** Ownership of the `@pi-web` npm scope has not been
+   confirmed. This blocks publishing.
+2. **Key storage default.** Transparent encryption with a key kept in the
+   browser profile, or a passphrase the user enters each session. The first is
+   easier, the second is stronger. The plan assumes the first, with the second
+   as an option, and v0.2 was built that way.
+3. **Chat app scope.** Whether Pi Web's session branching, session export and
+   references to other sessions belong in the window before v1.0. The plan
+   assumes they do not.
+4. **Gateway mode.** Keep it as a supported, documented path next to direct
+   access. The plan assumes yes, since it costs almost nothing in this design.
+5. **Browser floor.** Chrome and Edge only until v1.0, or Firefox earlier.
+6. **Other frameworks.** The custom element covers embedding in any framework.
+   Whether native Vue or Svelte bindings over the hooks belong in this
+   repository or stay with the community.
+
+Decided so far:
+
+- **UI ambition.** The project ships a complete conversation window that
+  applications embed, with headless hooks and components underneath it. This
+  replaces the earlier question of one panel or a split.
+- **A2UI.** Supported as an option the integrator turns on. It is off by
+  default.
+- **Order of v0.5 and v0.6.** A2UI comes before page tools.
+
+## 7. Non-goals
+
+- **A server-side runtime.** pi already runs agents on servers and in terminals.
+- **Hosting or relaying model traffic.** The project will not operate a proxy.
+- **A standalone chat application.** The chat app is a part that applications
+  embed. The project will not ship a hosted or installable app of its own, and
+  the server-backed features of Pi Web stay out.
+- **Syncing sessions across devices.** Export and import may come. A sync
+  service will not.
+- **Embeddings or vector search for memory.** Memory stays explicit and
+  keyword-based until there is a clear local-first way to do more.

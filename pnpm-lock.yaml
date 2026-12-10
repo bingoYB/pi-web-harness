@@ -6,25 +6,52 @@ settings:
 
 catalogs:
   default:
+    '@earendil-works/pi-agent-core':
+      specifier: 1.8.0
+      version: 1.8.0
     '@earendil-works/pi-ai':
       specifier: 1.8.0
       version: 1.8.0
+    '@earendil-works/pi-schema':
+      specifier: 1.8.0
+      version: 1.8.0
+    '@types/chrome':
+      specifier: ^0.1.30
+      version: 0.1.43
+    '@types/react':
+      specifier: ^19.0.0
+      version: 19.3.3
+    '@types/react-dom':
+      specifier: ^19.0.0
+      version: 19.3.0
+    react:
+      specifier: ^19.0.0
+      version: 19.3.1
+    react-dom:
+      specifier: ^19.0.0
+      version: 19.3.1
+    vite:
+      specifier: ^7.3.1
+      version: 7.3.8
 
 importers:
 
   .:
     devDependencies:
+      '@biomejs/biome':
+        specifier: 2.6.10
+        version: 2.6.10
       '@types/chrome':
-        specifier: ^0.1.30
+        specifier: 'catalog:'
         version: 0.1.43
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.4
       '@types/react':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       fake-indexeddb:
         specifier: ^6.2.4
@@ -36,13 +63,13 @@ importers:
         specifier: ~5.9.3
         version: 5.9.3
       vite:
-        specifier: ^7.3.1
+        specifier: 'catalog:'
         version: 7.3.8(@types/node@24.19.4)
       vitest:
         specifier: ^3.2.6
         version: 3.2.7(@types/node@24.19.4)
 
-  apps/extension-demo:
+  examples/extension:
     dependencies:
       '@pi-web/adapter-webextension':
         specifier: workspace:*
@@ -50,6 +77,9 @@ importers:
       '@pi-web/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
+      '@pi-web/persistence':
+        specifier: workspace:*
+        version: link:../../packages/persistence
       '@pi-web/runtime-host':
         specifier: workspace:*
         version: link:../../packages/runtime-host
@@ -57,26 +87,26 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-react
       react:
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/chrome':
-        specifier: ^0.1.0
+        specifier: 'catalog:'
         version: 0.1.43
       '@types/react':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       vite:
-        specifier: ^7.0.0
+        specifier: 'catalog:'
         version: 7.3.8(@types/node@24.19.4)
 
-  apps/web-demo:
+  examples/web:
     dependencies:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
@@ -87,6 +117,9 @@ importers:
       '@pi-web/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
+      '@pi-web/persistence':
+        specifier: workspace:*
+        version: link:../../packages/persistence
       '@pi-web/runtime-host':
         specifier: workspace:*
         version: link:../../packages/runtime-host
@@ -94,20 +127,20 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui-react
       react:
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/react':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       vite:
-        specifier: ^7.0.0
+        specifier: 'catalog:'
         version: 7.3.8(@types/node@24.19.4)
 
   packages/adapter-web:
@@ -124,6 +157,10 @@ importers:
       '@pi-web/runtime-host':
         specifier: workspace:*
         version: link:../runtime-host
+    devDependencies:
+      '@pi-web/model-pi-ai':
+        specifier: workspace:*
+        version: link:../model-pi-ai
 
   packages/adapter-webextension:
     dependencies:
@@ -141,8 +178,8 @@ importers:
         version: link:../runtime-host
     devDependencies:
       '@types/chrome':
-        specifier: ^0.0.287
-        version: 0.0.287
+        specifier: 'catalog:'
+        version: 0.1.43
 
   packages/client:
     dependencies:
@@ -153,8 +190,14 @@ importers:
   packages/model-pi-ai:
     dependencies:
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
+        specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)
+      '@pi-web/persistence':
+        specifier: workspace:*
+        version: link:../persistence
+      '@pi-web/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/persistence:
     dependencies:
@@ -170,7 +213,10 @@ importers:
   packages/runtime-host:
     dependencies:
       '@earendil-works/pi-agent-core':
-        specifier: 1.8.0
+        specifier: 'catalog:'
+        version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)
+      '@earendil-works/pi-schema':
+        specifier: 'catalog:'
         version: 1.8.0
       '@pi-web/persistence':
         specifier: workspace:*
@@ -178,6 +224,16 @@ importers:
       '@pi-web/protocol':
         specifier: workspace:*
         version: link:../protocol
+    devDependencies:
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)
+      '@pi-web/client':
+        specifier: workspace:*
+        version: link:../client
+      '@pi-web/model-pi-ai':
+        specifier: workspace:*
+        version: link:../model-pi-ai
 
   packages/ui-react:
     dependencies:
@@ -189,10 +245,10 @@ importers:
         version: link:../protocol
     devDependencies:
       '@types/react':
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.3
       react:
-        specifier: ^19.0.0
+        specifier: 'catalog:'
         version: 19.3.1
 
 packages:
@@ -289,6 +345,75 @@ packages:
   '@babel/runtime@7.29.17':
     resolution: {integrity: sha512-CvlZdpED5dsu21yK0DfpXksJWt1zeW09lY49hp7P9cA5Qedx/QkwEs1PfluSJjijH9i94oT9LmtgGWlPY8ISzw==}
     engines: {node: '>=6.9.0'}
+
+  '@biomejs/biome@2.6.10':
+    resolution: {integrity: sha512-cpdkEmVimYKUOu9GtaDQs7HEPLknqyfBzlBONfkI05VGR7WkL0kTdQ9Fy/dl7S7Do8KDE3dxO7BJx4teWQRwoQ==}
+    engines: {node: '>=14.21.3'}
+    hasBin: true
+
+  '@biomejs/cli-android-arm64@2.6.10':
+    resolution: {integrity: sha512-VSeOiWI6nIKfqUnwTE9PIA5pzzVt/HGeYR+XR/sKZS2IK6Ow8XrHnYr21/G8gv49qKyJMIVGBg7LSQ+haYTLEQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [android]
+
+  '@biomejs/cli-android-x64@2.6.10':
+    resolution: {integrity: sha512-2fDzSCkXkD3QdLP3KXVrZd9ZYzCf3RF4c1fJ8enTdBqo8osd4pxEgBOVdema45OXUqd2ETI9xMCAj4/jdv05Pw==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [android]
+
+  '@biomejs/cli-darwin-arm64@2.6.10':
+    resolution: {integrity: sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@biomejs/cli-darwin-x64@2.6.10':
+    resolution: {integrity: sha512-CbTvsWg1vO4d1Kqtik17RuRdkOkgcqfKvPfdfZa0LzSjexNNr4Jxlqu0T82htFhWwfApNKCmM3BzhJBThY+j5Q==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@biomejs/cli-linux-arm64-musl@2.6.10':
+    resolution: {integrity: sha512-7FQYizRztwR3EKHB5KvT5EsFaql3QRjebOzI7yM896Kt5dVa+bYNqK8wEXWD/sSaQr0p9Acj60w10Dw47OSb/g==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@biomejs/cli-linux-arm64@2.6.10':
+    resolution: {integrity: sha512-mgdDObU9esnB4LHDTeHW5rNY97L0cnSBhgz3aVn3xN452kOUJ8aDfEDVdYxzrEL43ifkPFG8IYXvrJS93z9VlQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@biomejs/cli-linux-x64-musl@2.6.10':
+    resolution: {integrity: sha512-stw0eamOkE2DJc3WwuC1KEBo9PGPmE6TJf/1ZHNXfR7JWYgspfRA9WimmFG1Nua2QWQP9+t2znkJfRFKamDLGw==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@biomejs/cli-linux-x64@2.6.10':
+    resolution: {integrity: sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@biomejs/cli-win32-arm64@2.6.10':
+    resolution: {integrity: sha512-Fmv2JxQbQRmx7qSMFZslzzcQVbQq4wo6wfXmql0w8AP6oa5EFPDDuh131kiGMjdmeXyxpc5l1JGhWT+tEOqgsQ==}
+    engines: {node: '>=14.21.3'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@biomejs/cli-win32-x64@2.6.10':
+    resolution: {integrity: sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==}
+    engines: {node: '>=14.21.3'}
+    cpu: [x64]
+    os: [win32]
 
   '@earendil-works/pi-agent-core@1.8.0':
     resolution: {integrity: sha512-IPhSF+FRO3aM8A2ClvPeCI69Ysdws9LjZGPSlE6ynn4wFpuovaxT2ANZtELUffpAUn6eOrBT9YOioLiW73I0OQ==}
@@ -675,9 +800,6 @@ packages:
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
-
-  '@types/chrome@0.0.287':
-    resolution: {integrity: sha512-wWhBNPNXZHwycHKNYnexUcpSbrihVZu++0rdp6GEk5ZgAglenLx+RwdEouh6FrHS0XQiOxSd62yaujM1OoQlZQ==}
 
   '@types/chrome@0.1.43':
     resolution: {integrity: sha512-ukH/HhmR6ht+UTX3PLUWJxgJ/RQcK2Foj4lBzsF24SIWsXgqhGuXqjd8FFuwioPP7d/JUKLM4g8GZxw3F4HTcA==}
@@ -1350,7 +1472,50 @@ snapshots:
 
   '@babel/runtime@7.29.17': {}
 
-  '@earendil-works/pi-agent-core@1.8.0':
+  '@biomejs/biome@2.6.10':
+    optionalDependencies:
+      '@biomejs/cli-android-arm64': 2.6.10
+      '@biomejs/cli-android-x64': 2.6.10
+      '@biomejs/cli-darwin-arm64': 2.6.10
+      '@biomejs/cli-darwin-x64': 2.6.10
+      '@biomejs/cli-linux-arm64': 2.6.10
+      '@biomejs/cli-linux-arm64-musl': 2.6.10
+      '@biomejs/cli-linux-x64': 2.6.10
+      '@biomejs/cli-linux-x64-musl': 2.6.10
+      '@biomejs/cli-win32-arm64': 2.6.10
+      '@biomejs/cli-win32-x64': 2.6.10
+
+  '@biomejs/cli-android-arm64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-android-x64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-darwin-arm64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-darwin-x64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-linux-arm64-musl@2.6.10':
+    optional: true
+
+  '@biomejs/cli-linux-arm64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-linux-x64-musl@2.6.10':
+    optional: true
+
+  '@biomejs/cli-linux-x64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-win32-arm64@2.6.10':
+    optional: true
+
+  '@biomejs/cli-win32-x64@2.6.10':
+    optional: true
+
+  '@earendil-works/pi-agent-core@1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)':
     dependencies:
       '@earendil-works/pi-ai': 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)
       '@earendil-works/pi-schema': 1.8.0
@@ -1629,11 +1794,6 @@ snapshots:
     dependencies:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
-
-  '@types/chrome@0.0.287':
-    dependencies:
-      '@types/filesystem': 0.0.36
-      '@types/har-format': 1.2.16
 
   '@types/chrome@0.1.43':
     dependencies:

@@ -1,0 +1,28 @@
+{
+  "name": "@pi-web/example-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Example web application: a document assistant running entirely in the page.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/adapter-web": "workspace:*",
+    "@pi-web/model-pi-ai": "workspace:*",
+    "@pi-web/persistence": "workspace:*",
+    "@pi-web/runtime-host": "workspace:*",
+    "@pi-web/ui-react": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vite": "catalog:"
+  }
+}

@@ -1,0 +1,74 @@
+# @pi-web/model-pi-ai
+
+Model access for a runtime host: a registry of providers the user configures,
+bindings for a model you configure yourself, and an offline demo model.
+
+## Providers the user adds
+
+```ts
+import { createProviderRegistry } from "@pi-web/model-pi-ai";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createIndexedDBStore } from "@pi-web/persistence";
+
+const store = createIndexedDBStore("my-app-agent");
+const models = createProviderRegistry({ store, kinds: [openAICompatible] });
+
+createRuntimeHost({ store, models, tools });
+```
+
+The registry resolves a model for each run and each task, and backs the
+`client.providers` and `client.models` API. Profiles live in the store. Keys are
+sealed in the store's credential vault and reach pi-ai through its own auth
+path, so no method returns one.
+
+| Option           | Purpose                                                                      |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `store`          | Holds profiles, sealed keys and the default model. Share it with the host.   |
+| `kinds`          | The endpoint kinds users may add by URL                                      |
+| `builtins`       | pi-ai provider factories users may enable by id, such as `openaiProvider`    |
+| `fallback`       | A binding that runs while the user has chosen no default model               |
+| `fetch`          | Replaces `fetch` for every provider request, for an application with a relay |
+| `canReach`       | Whether a URL may be called. Extensions pass `hasEndpointPermission`.        |
+| `passphrase`     | Derives the vault's key from a passphrase instead of storing one             |
+| `probeTimeoutMs` | How long a connection test may take. Default 20 seconds.                     |
+
+| Entry point                                | Brings                                             |
+| ------------------------------------------ | -------------------------------------------------- |
+| `@pi-web/model-pi-ai`                      | The registry, `createPiModel`, `createDemoModel`   |
+| `@pi-web/model-pi-ai/openai-compatible`    | Endpoints that speak OpenAI's Chat Completions API |
+| `@pi-web/model-pi-ai/anthropic-compatible` | Endpoints that speak Anthropic's Messages API      |
+
+A kind is imported only where it is used, so a bundle carries the API
+implementations of the kinds it lists and no others. In a page each one loads on
+first use. An extension service worker cannot do that and includes them.
+
+A model whose limits nobody stated gets a context window of 128,000 tokens and
+an output limit of 4,096. Set `contextWindow` and `maxTokens` on a model in the
+profile to change them.
+
+## A model you configure
+
+```ts
+import { createDemoModel, createPiModel } from "@pi-web/model-pi-ai";
+
+// From a pi-ai Models collection that you configured:
+const binding = createPiModel(models, "provider-id", "model-id");
+
+// Or an offline, deterministic model for demos and tests:
+const demo = createDemoModel();
+
+createRuntimeHost({ ...binding, tools });
+```
+
+`createPiModel` returns the `model` and `streamFn` a host needs. The endpoint,
+the wire API and the credentials are all configured on the pi-ai `Models`
+collection. Use it for a gateway that hands out short-lived tokens.
+
+`createDemoModel` needs no network. It calls the first registered tool, then
+quotes the result.
+
+This is the only package that imports `pi-ai`. The root
+[README](../../README.md#connecting-a-model) shows both setups in an
+application.
+
+Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md#8-models) for how model access works.

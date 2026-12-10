@@ -1,0 +1,57 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report security issues privately through GitHub: open the repository's
+**Security** tab and choose **Report a vulnerability**. Do not open a public
+issue for a suspected vulnerability.
+
+Include what you found, how to reproduce it and which target it affects: web
+application, browser extension or both.
+
+## What you should know before deploying
+
+Pi Web Harness runs an agent in the browser and calls a model endpoint from
+there. That has consequences worth stating plainly.
+
+**A key the browser can use is a key the page can use.** When a web page calls a
+model endpoint directly, the credential is within reach of every script running
+in that page's origin. Direct access is appropriate when the key belongs to the
+person using the application. Never ship a key that belongs to you or your
+organization to other people's browsers. Use a gateway that issues short-lived
+tokens instead.
+
+**Stored keys are encrypted, and that has limits.** The provider registry seals
+each key in IndexedDB under a non-extractable wrapping key, and no SDK call
+returns a stored key. This keeps keys out of storage inspectors and out of
+anything that exports the database. It does not protect a key from script
+running in the same origin, which can ask the harness to use it. It does not
+protect a key from someone who can read the browser profile, because the
+wrapping key is stored there too. Passphrase mode addresses the second and not
+the first.
+
+**Protect the page that holds the key.** Use a strict Content Security Policy,
+keep third-party scripts out of that page, and treat a cross-site scripting bug
+there as a credential leak. A strict `connect-src` must still allow the
+endpoints your users enter.
+
+**Extensions isolate better than pages.** In an extension the host runs in the
+service worker, and only the extension's own pages can connect to it. Content
+scripts and web pages cannot. Keys live in the extension's origin, and the
+extension asks for host access to one endpoint at a time.
+
+**Conversations at rest are not encrypted.** Sessions, memory and provider
+profiles are stored in IndexedDB under the page's or the extension's origin.
+Anyone with access to the browser profile can read them.
+
+**Request headers in a profile are not secret.** Every client of the host can
+read a provider profile. Store a key as the provider's credential, never in a
+header or in the base URL. The registry refuses the common cases.
+
+**Tool input comes from the model, and model input can come from a page.** Text
+that a tool reads from a web page may try to instruct the agent. Give tools with
+side effects a policy in `beforeToolCall` that does not depend on the model
+behaving well.
+
+The trust boundaries are described in
+[docs/architecture.md](./docs/architecture.md#13-security-model).

@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Pi 文档助手",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "action": { "default_title": "打开文档助手" },
+  "side_panel": { "default_path": "index.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel", "activeTab", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}

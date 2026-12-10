@@ -1,8 +1,34 @@
 {
   "name": "@pi-web/client",
   "version": "0.1.0",
+  "description": "Framework-free client SDK for Pi Web Harness sessions, runs and memory over any transport.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "sdk",
+    "client"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/client#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/client"
+  },
   "type": "module",
-  "exports": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
   "dependencies": {
     "@pi-web/protocol": "workspace:*"
   },
@@ -13,11 +39,5 @@
         "import": "./dist/index.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

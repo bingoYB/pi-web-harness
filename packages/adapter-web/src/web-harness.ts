@@ -1,0 +1,129 @@
+import { createClient } from "@pi-web/client";
+import { createIndexedDBStore } from "@pi-web/persistence";
+import {
+  type ClientTransport,
+  HarnessError,
+  isSessionEvent,
+  type SessionEvent,
+} from "@pi-web/protocol";
+import { createRuntimeHost } from "@pi-web/runtime-host";
+
+export type WebHarnessOptions = Parameters<typeof createRuntimeHost>[0] & {
+  /**
+   * Tabs using this database also share run notifications and cancellation.
+   * Defaults to the name of `store` when one is passed.
+   */
+  databaseName?: string;
+};
+
+export async function createWebHarness(options: WebHarnessOptions) {
+  const {
+    databaseName = options.store?.name ?? "pi-web-harness",
+    ...hostOptions
+  } = options;
+  if (!navigator.locks) {
+    throw new HarnessError(
+      "WEB_LOCKS_REQUIRED",
+      "The web harness needs Web Locks. Use HTTPS or localhost.",
+    );
+  }
+  const host = createRuntimeHost({
+    ...hostOptions,
+    store: options.store ?? createIndexedDBStore(databaseName),
+  });
+  const channel = new BroadcastChannel(`pi-web/v1/${databaseName}`);
+  const listeners = new Set<(event: SessionEvent) => void>();
+  const cancellations = new Map<string, (ok: boolean) => void>();
+  let disposed = false;
+
+  function emit(event: SessionEvent) {
+    for (const listener of listeners) listener(event);
+  }
+  const off = host.subscribe((event) => {
+    channel.postMessage({ type: "event", event });
+    emit(event);
+  });
+  channel.onmessage = async ({ data }: MessageEvent<unknown>) => {
+    if (typeof data !== "object" || data === null || !("type" in data)) return;
+    if (
+      data.type === "event" &&
+      "event" in data &&
+      isSessionEvent(data.event)
+    ) {
+      emit(data.event);
+      return;
+    }
+    if (!("id" in data) || typeof data.id !== "string") return;
+    if (data.type === "cancelled") {
+      cancellations.get(data.id)?.(true);
+    } else if (
+      data.type === "cancel" &&
+      "runId" in data &&
+      typeof data.runId === "string"
+    ) {
+      try {
+        await host.request({ v: 1, type: "run.cancel", runId: data.runId });
+        if (!disposed) channel.postMessage({ type: "cancelled", id: data.id });
+      } catch {
+        // Only the owner acknowledges a cancellation. Other tabs keep listening.
+      }
+    }
+  };
+
+  const transport: ClientTransport = {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async request(command) {
+      if (disposed)
+        throw new HarnessError("DISPOSED", "The web harness is closed");
+      try {
+        return await host.request(command);
+      } catch (error) {
+        if (
+          command.type !== "run.cancel" ||
+          !(error instanceof HarnessError) ||
+          error.code !== "NOT_OWNER"
+        )
+          throw error;
+        const id = crypto.randomUUID();
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => finish(false), 5000);
+          function finish(ok: boolean) {
+            clearTimeout(timeout);
+            cancellations.delete(id);
+            if (ok) resolve();
+            else
+              reject(
+                new HarnessError(
+                  "OWNER_UNAVAILABLE",
+                  "The tab running this agent did not acknowledge cancellation",
+                ),
+              );
+          }
+          cancellations.set(id, finish);
+          channel.postMessage({ type: "cancel", id, runId: command.runId });
+        });
+      }
+    },
+  };
+
+  return {
+    client: createClient(transport),
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      try {
+        await host.dispose();
+      } finally {
+        off();
+        channel.close();
+        listeners.clear();
+        for (const finish of cancellations.values()) finish(false);
+      }
+    },
+  };
+}

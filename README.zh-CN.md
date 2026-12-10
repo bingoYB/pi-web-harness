@@ -1,0 +1,425 @@
+# Pi Web Harness
+
+[![CI](https://github.com/bingoYB/pi-web-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/bingoYB/pi-web-harness/actions/workflows/ci.yml)
+
+[English](./README.md) · **简体中文**
+
+完全运行在浏览器里的 Agent Harness。它把
+[pi-agent-core](https://github.com/earendil-works/pi) 嵌入网页应用或 Manifest V3
+扩展，Agent 循环、工具、会话和存储都留在用户设备上，模型请求也从这里直接发出。
+
+不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
+
+> **状态：v0.1，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
+
+## 为什么做这个
+
+多数 Agent 方案默认有一台服务器：它保管供应商密钥、运行循环，再把结果流式推给一个很薄的客户端。
+对于想留在本地的产品，这个形态并不合适。例如直接处理用户眼前页面的扩展，
+或者不应该看到用户对话内容的网页工具。
+
+Pi Web Harness 走另一条路：
+
+- **Agent 运行在用户所在的地方。** 循环、工具执行和会话历史都留在标签页或扩展的 Service Worker 中。
+- **模型连接归用户所有。** 端点、模型和密钥都由用户选择。请求从浏览器发往该端点，不经过其他地方。
+- **一套 SDK，两种目标。** 网页应用和扩展共用同一套客户端 API、同一份协议和同一组 React 组件，只有适配器不同。
+
+## 工作方式
+
+```mermaid
+flowchart LR
+  UI["你的 UI<br/>(@pi-web/ui-react 或自行实现)"] --> Client["@pi-web/client"]
+  Client -->|transport| Host["@pi-web/runtime-host"]
+  Host --> Agent["pi-agent-core"]
+  Host --> Store[("IndexedDB")]
+  Agent --> Tools["你的工具"]
+  Agent -->|"pi-ai，用户的密钥"| Model["模型端点"]
+```
+
+**Runtime Host** 持有 Agent 循环。**Client** 通过一份带版本号的小协议与它通信。
+**Adapter** 决定 Host 运行在哪里、协议由什么承载：
+
+| 目标     | Host 所在位置               | 传输方式                                    | 生命周期                                                             |
+| -------- | --------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| 网页应用 | 页面内，每个标签页一个 Host | 进程内调用，标签页之间用 `BroadcastChannel` | 会话在刷新后保留。运行随所在标签页结束。其他标签页可以观察并取消它。 |
+| 扩展     | MV3 Service Worker          | `chrome.runtime` Port，自动重连             | 面板关闭后运行仍继续，前提是浏览器没有回收 Worker。                  |
+
+每次运行通过 Web Lock 由唯一一个 Host 持有。如果该标签页或 Worker 消失，
+下一个读取该会话的 Host 会把运行标记为 `interrupted`，不会让它永远停在运行中，
+也不会自行重放工具调用。
+
+完整设计见 [docs/architecture.zh-CN.md](./docs/architecture.zh-CN.md)。
+
+## 当前可用的能力
+
+| 领域                                          | 现状                                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 支持流式输出和工具调用的 Agent 循环           | 可用                                                                                              |
+| 网页适配器，含多标签页协调                    | 可用                                                                                              |
+| MV3 扩展适配器，含自动重连的客户端            | 可用                                                                                              |
+| 会话持久化到 IndexedDB                        | 可用                                                                                              |
+| 幂等的 `run.start`、取消、中断运行恢复        | 可用                                                                                              |
+| 显式长期记忆（`put`、`search`、`delete`）     | 可用                                                                                              |
+| 任务：输入有类型、输出经过校验的单项模型调用  | 可用                                                                                              |
+| 模型直连：用户自行添加 Provider，密钥加密存储 | 可用，支持 OpenAI 兼容和 Anthropic 兼容端点。已针对本地夹具端点验证，尚未用真实密钥验证托管 API。 |
+| 能说明端点为什么不能用的连接测试              | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                       |
+| React Hook、会话面板与 Provider 设置          | 可用，界面文案目前只有中文                                                                        |
+| 结构化消息（思考过程、工具参数、图片、用量）  | 尚未支持，消息目前是纯文本                                                                        |
+| 工具审批、内容脚本工具、MCP                   | 尚未支持                                                                                          |
+| 可嵌入任意网页应用的完整对话窗口              | 尚未支持，`SessionPanel` 只是一个简易 React 面板                                                  |
+| 基于 A2UI 的生成式 UI（可选开启）             | 尚未支持                                                                                          |
+| npm 包                                        | 尚未发布                                                                                          |
+
+后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
+
+## 运行示例
+
+需要 Node.js 22.19 或更高版本，以及 pnpm 11。
+
+```sh
+pnpm install
+pnpm dev:web
+```
+
+打开 Vite 输出的地址，编辑文档并发送消息。在你添加 Provider 之前，示例使用离线演示模型，不需要密钥：
+它会调用 `read_document` 工具并引用读到的内容。要使用真实模型，在文档下方的设置中添加一个 Provider，
+测试它，然后在消息记录上方选择它的模型。页面必须处于安全上下文，`localhost` 满足这一条件。
+
+扩展示例：
+
+```sh
+pnpm build:extension
+```
+
+在 Chrome 或 Edge 116 及以上版本中，以“加载已解压的扩展程序”方式加载 `examples/extension/dist`。
+打开一个普通网页，点击扩展图标授权访问该标签页，然后在侧边栏发送消息。
+Provider 在扩展的选项页中添加，选项页会请求访问你所填写的主机。
+
+两个示例各有说明：[examples/web](./examples/web) 和 [examples/extension](./examples/extension)。
+
+## 使用方法
+
+### 在网页应用中
+
+```ts
+import { createWebHarness } from "@pi-web/adapter-web";
+import { createDemoModel } from "@pi-web/model-pi-ai";
+
+const harness = await createWebHarness({
+  ...createDemoModel(), // 换成真实模型，见“接入模型”。
+  tools: [readDocument],
+  databaseName: "my-app-agent",
+});
+const { client } = harness;
+
+const { id: sessionId } = await client.sessions.create();
+const unsubscribe = client.sessions.subscribe(sessionId, ({ snapshot }) => {
+  render(snapshot.messages, snapshot.run);
+});
+
+const { id: runId } = await client.runs.start({ sessionId, input: "你好" });
+
+// client.runs.cancel(runId) 停止生成。
+// 视图卸载时调用 unsubscribe()。
+// 应用退出时调用 await harness.dispose()。
+```
+
+### 在扩展中
+
+在 Service Worker 顶层启动 Host，这样 Chrome 才能唤醒它：
+
+```ts
+// background.ts
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+
+startExtensionHost({ ...model, tools: [readActiveTab] });
+```
+
+在任意扩展页面中连接。客户端的 `sessions`、`runs`、`tasks`、`providers`、`models`、`memory` 接口与网页端完全一致：
+
+```ts
+// side-panel.ts
+import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
+
+const client = connectExtensionClient();
+```
+
+Host 只接受来自扩展自身页面的连接，内容脚本会被拒绝。Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
+
+### 配合 React
+
+```tsx
+import { ProviderSettings, SessionPanel, useSession } from "@pi-web/ui-react";
+import "@pi-web/ui-react/styles.css";
+
+// 完整的会话界面，有模型可选时带模型选择器：
+<SessionPanel client={client} />;
+
+// 用户添加 Provider、保存密钥、测试连接的地方：
+<ProviderSettings client={client} />;
+
+// 或基于 Hook 自行实现：
+const { session, error } = useSession(client, sessionId);
+const { models, defaultModel } = useModels(client);
+```
+
+### 工具
+
+工具是由 Host 注册的 pi-agent-core `AgentTool`。它运行在 Host 所在的上下文中，
+因此网页工具可以读取应用状态，扩展工具可以调用 `chrome.*` API。
+
+```ts
+import type { HostTool } from "@pi-web/runtime-host";
+
+const readDocument: HostTool = {
+  name: "read_document",
+  label: "读取文档",
+  description: "Read the current editor document.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  async execute(_callId, _args, signal) {
+    signal?.throwIfAborted();
+    return {
+      content: [{ type: "text", text: editor.getText() }],
+      details: null,
+    };
+  },
+};
+```
+
+向 Host 传入 `beforeToolCall`，可以在工具执行前检查或拦截调用。
+
+### 任务
+
+不是每次模型调用都是对话。任务（Task）是提示词由你写好的单项调用：分析一个书签、生成一套分类、翻译一段选中的文字。
+在 Host 上定义它，就可以在任何地方按名字调用。它不会碰任何会话。
+
+```ts
+import { defineTask } from "@pi-web/runtime-host";
+
+interface Bookmark {
+  title: string;
+  summary: string;
+  tags: string[];
+}
+
+export const analyzeBookmark = defineTask<
+  { url: string; text: string },
+  Bookmark
+>({
+  name: "analyzeBookmark",
+  // JSON Schema。结果在交给你之前会先按它校验。
+  outputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      summary: { type: "string" },
+      tags: { type: "array", items: { type: "string" } },
+    },
+    required: ["title", "summary", "tags"],
+    additionalProperties: false,
+  },
+  // 每次调用都在 Host 中执行，所以这里的一切都可以依赖输入。
+  prepare: ({ url, text }) => ({
+    systemPrompt: "You describe web pages for a bookmark manager.",
+    prompt: `url: ${url}\n\n${text}`,
+    temperature: 0.2,
+    // 只发一次模型请求。设为 true 时，模型可以调用 `tools`，直到给出答案。
+    loop: false,
+  }),
+});
+```
+
+在创建 Host 的地方注册，然后通过客户端调用：
+
+```ts
+const harness = await createWebHarness({ ...model, tasks: [analyzeBookmark] });
+// 在扩展中：startExtensionHost({ ...model, tasks: [analyzeBookmark] });
+
+const { output, usage } = await client.tasks.run(analyzeBookmark, {
+  url,
+  text,
+});
+output.tags; // string[]
+
+// 按名字调用，适合不想把任务定义打包进页面的情况：
+await client.tasks.run<{ url: string; text: string }, Bookmark>(
+  "analyzeBookmark",
+  { url, text },
+);
+
+// 当作普通函数使用。中止 signal 会取消这次调用。
+const analyze = client.tasks.bind(analyzeBookmark);
+await analyze({ url, text }, { signal });
+```
+
+没有 `outputSchema` 时，输出就是回复文本。模型不支持工具调用时，设置 `outputMode: "text"`。
+失败时以 `HarnessError` 拒绝，它的 `code` 说明出了什么问题，例如 `INVALID_TASK_OUTPUT` 或 `TASK_CANCELLED`。
+细节见[架构文档](./docs/architecture.zh-CN.md#11-任务)。
+
+### 接入模型
+
+Host 获得模型的方式有两种。
+
+**直连，使用用户自己添加的 Provider。** 这是本项目的核心场景。给 Host 一个 Provider 注册表，而不是一个模型：
+
+```ts
+import { createWebHarness } from "@pi-web/adapter-web";
+import { createProviderRegistry } from "@pi-web/model-pi-ai";
+import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createIndexedDBStore } from "@pi-web/persistence";
+
+const store = createIndexedDBStore("my-app-agent");
+const { client } = await createWebHarness({
+  store,
+  models: createProviderRegistry({
+    store,
+    // 用户可以添加的端点类型。只有这些会进入你的打包产物。
+    kinds: [openAICompatible, anthropicCompatible],
+  }),
+});
+```
+
+其余都是客户端代码，所以在页面中和在扩展的选项页中写法相同。
+`<ProviderSettings client={client} />` 是现成的表单。也可以自己调用客户端：
+
+```ts
+await client.providers.put({
+  id: "ollama",
+  name: "Ollama",
+  kind: "openai-compatible",
+  baseUrl: "http://localhost:11434/v1",
+  models: [{ id: "qwen3:8b", contextWindow: 32_768 }],
+});
+// 只写：密钥可以替换或清除，但无法读回。
+await client.providers.setCredential("ollama", apiKey);
+
+const test = await client.providers.test("ollama");
+if (!test.ok) showWhy(test.reason, test.detail); // "blocked_by_cors"、"unauthorized" 等
+
+const models = await client.models.list(); // 手动填写的，加上端点列出的
+await client.models.setDefault({ providerId: "ollama", modelId: "qwen3:8b" });
+
+// 运行使用默认模型，或者它自己指定的模型：
+await client.runs.start({
+  sessionId,
+  input: "你好",
+  model: { providerId: "ollama", modelId: "qwen3:8b" },
+});
+```
+
+任何 OpenAI 兼容端点的接法都一样：OpenAI、某个网关，或者 Ollama、LM Studio 这样的本地服务。
+任务运行在默认模型上，或者运行在它的 `prepare` 返回的 `model` 上。
+
+直连能否成功取决于两点，连接测试能把它们与密钥错误区分开：
+
+- **在网页应用中，端点必须允许浏览器来源（CORS）。** 有些托管 API 允许，有些不允许，
+  本地服务通常需要配置来源白名单。[docs/compatibility.zh-CN.md](./docs/compatibility.zh-CN.md)
+  记录了已验证的情况。
+- **在扩展中，Service Worker 需要该端点的主机权限。** 有了权限，请求不受 CORS 限制。
+  在 manifest 中声明 `optional_host_permissions`，并在用户保存 Provider 时发起请求：
+
+```tsx
+// 选项页
+import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
+
+<ProviderSettings client={client} requestAccess={requestEndpointPermission} />;
+```
+
+```ts
+// background.ts
+import {
+  hasEndpointPermission,
+  startExtensionHost,
+} from "@pi-web/adapter-webextension/background";
+
+startExtensionHost({
+  store,
+  models: createProviderRegistry({
+    store,
+    kinds: [openAICompatible],
+    canReach: hasEndpointPermission,
+  }),
+});
+```
+
+**使用一个固定的模型。** 传入 `model` 和 `streamFn`，而不是 `models`。
+`createPiModel` 从一个由你自己配置的 [pi-ai](https://github.com/earendil-works/pi) `Models` 集合生成这两个参数。
+如果希望把供应商密钥留在服务端，就用这种方式：给 provider 一个 `resolve` 函数，从你的后端获取短期凭证。
+[examples/web/src/gateway-model.ts](./examples/web/src/gateway-model.ts)
+演示了这种方式，网页示例加上 `?model=<id>` 即可切换到它。
+
+> **关于浏览器中的密钥。** 存储的密钥在静态时是加密的，这让它不会出现在存储检查工具和导出结果里。
+> 但它防不住运行在同一页面中的脚本（脚本可以让 Harness 去使用密钥），也防不住能读取浏览器配置文件的人。
+> 当密钥属于正在使用应用的那个人时，直连是合适的。不要把你自己的供应商密钥下发到别人的浏览器里。
+> 详见 [SECURITY.md](./SECURITY.md)。
+
+### 记忆
+
+长期记忆是显式的。存什么、把什么交给模型，都由应用决定：
+
+```ts
+await client.memory.put({
+  scope: "user",
+  id: "tone",
+  text: "偏好简短回答",
+  tags: ["style"],
+});
+const entries = await client.memory.search("user", "简短", ["style"]);
+```
+
+## 包
+
+| 包                                                                | 职责                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                     |
+| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                   |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务             |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库             |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型 |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                               |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host 与页面客户端                       |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | Hook、`SessionPanel` 和 `ProviderSettings`                 |
+
+## 仓库结构
+
+```text
+packages/    SDK 本体，每个发布包一个目录。
+examples/    可运行的参考应用：网页和扩展。
+e2e/         驱动已构建示例的浏览器冒烟测试。
+test/        单元测试共用的夹具。
+docs/        架构、路线图与端点兼容性。
+```
+
+## 开发
+
+```sh
+pnpm check                    # lint、类型检查、单元测试、构建
+pnpm test:browser             # 在真实浏览器中运行冒烟测试，需先执行 pnpm build
+pnpm test:browser --web-only  # 跳过扩展用例
+pnpm format                   # 应用格式化和安全的 lint 修复
+```
+
+浏览器测试会自动查找已安装的 Chromium、Chrome 或 Edge，也可以用 `CHROMIUM_PATH` 指定。
+约定见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+
+## 运行要求
+
+- 网页适配器需要安全上下文（HTTPS 或 `localhost`），并支持 Web Locks、IndexedDB 和 `BroadcastChannel`。
+- 扩展示例使用侧边栏 API，需要 Chrome 或 Edge 116 及以上版本。
+
+## 文档
+
+- [架构](./docs/architecture.zh-CN.md)：各部分如何组合，以及这样设计的原因
+- [路线图](./docs/roadmap.zh-CN.md)：从 v0.1 到 v1.0 的技术方案
+- [端点兼容性](./docs/compatibility.zh-CN.md)：哪些模型端点从浏览器验证过，以及验证的时间
+- [贡献指南](./CONTRIBUTING.md) · [安全](./SECURITY.md) · [更新日志](./CHANGELOG.md)（英文）
+
+## 致谢
+
+基于 [pi](https://github.com/earendil-works/pi) 构建：`pi-agent-core` 提供 Agent 循环，`pi-ai` 提供模型访问。
+
+## 许可证
+
+[MIT](./LICENSE)

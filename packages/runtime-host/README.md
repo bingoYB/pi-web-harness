@@ -1,0 +1,86 @@
+# @pi-web/runtime-host
+
+The agent runtime. It drives pi-agent-core runs and owns everything around them:
+command dispatch, idempotent admission, one owner per run through a Web Lock,
+snapshot persistence, cancellation, and recovery of runs whose owner vanished.
+
+```ts
+import { createRuntimeHost, type HostTool } from "@pi-web/runtime-host";
+
+const host = createRuntimeHost({
+  model,
+  streamFn,
+  systemPrompt: "You are a careful assistant.",
+  tools: [readDocument],
+  tasks: [translate],
+  beforeToolCall: async ({ toolCall }) => {
+    if (toolCall.name === "delete_file")
+      return { block: true, reason: "Not allowed" };
+  },
+  store,
+});
+```
+
+A host implements `ClientTransport`, so `createClient(host)` works in-process.
+Most applications use an adapter, which builds the host and its transport.
+
+| Option              | Purpose                                                                                      |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| `model`, `streamFn` | One fixed model binding. See `@pi-web/model-pi-ai`.                                          |
+| `models`            | Instead of the two above: a resolver that picks a model per run, such as a provider registry |
+| `tools`             | pi-agent-core tools that run in this host's context                                          |
+| `beforeToolCall`    | Inspect or block a tool call before it executes                                              |
+| `systemPrompt`      | Leading instructions for every run                                                           |
+| `tasks`             | Single-purpose model calls that clients invoke by name                                       |
+| `store`             | Defaults to an in-memory store                                                               |
+
+## Tasks
+
+A task is a model call with a fixed prompt, outside any session. `prepare` turns
+an input into the request, and the client calls the task by name.
+
+```ts
+import { defineTask } from "@pi-web/runtime-host";
+
+const translate = defineTask<{ text: string; to: string }>({
+  name: "translate",
+  prepare: ({ text, to }) => ({
+    systemPrompt: `Translate into ${to}. Return only the translation.`,
+    prompt: text,
+    temperature: 0.1,
+  }),
+});
+
+// Elsewhere, through any client of this host:
+const { output } = await client.tasks.run(translate, { text, to: "English" });
+```
+
+| Definition field             | Purpose                                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `name`, `description`        | How clients find the task                                                                          |
+| `inputSchema`                | JSON Schema checked before `prepare` runs                                                          |
+| `outputSchema`               | JSON Schema of the result. Without it the result is the reply text.                                |
+| `outputMode`                 | `"tool"` (default) or `"text"`, for models that cannot call tools                                  |
+| `prepare(input, { signal })` | Returns `prompt`, `systemPrompt`, `loop`, `tools`, `maxTurns`, `temperature`, `maxTokens`, `model` |
+
+`loop: false`, the default, makes exactly one model request. `loop: true` lets
+the model call the task's `tools` until it answers or `maxTurns` is reached.
+
+## Models
+
+A host takes `models` or the fixed pair, never both. With `models`, the host
+calls `resolve(ref, signal)` once per run and once per task invocation. `ref` is
+the `model` of `run.start`, or undefined for the default.
+
+| Interface          | What it is                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `ModelResolver`    | `resolve` only. Enough to choose between models in your own code.                                                   |
+| `ProviderRegistry` | A resolver plus provider management. The host maps the `provider.*`, `credential.*` and `model.*` commands onto it. |
+| `ModelBinding`     | What `resolve` returns: `model`, `streamFn`, an optional `ref`, and an optional `redact` for error messages         |
+
+`createProviderRegistry` in `@pi-web/model-pi-ai` is the implementation for
+providers that users add themselves.
+
+This is the only package that imports `pi-agent-core`.
+
+Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md) for how the packages fit together.

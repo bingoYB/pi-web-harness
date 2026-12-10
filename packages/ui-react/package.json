@@ -1,10 +1,37 @@
 {
   "name": "@pi-web/ui-react",
   "version": "0.1.0",
+  "description": "React bindings for Pi Web Harness: a session hook and a ready-made conversation panel.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "react",
+    "ui"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/ui-react#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/ui-react"
+  },
   "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./styles.css": "./src/styles.css"
+  },
+  "files": [
+    "dist",
+    "src/styles.css"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@pi-web/client": "workspace:*",
@@ -14,8 +41,8 @@
     "react": ">=18 <20"
   },
   "devDependencies": {
-    "@types/react": "^19.0.0",
-    "react": "^19.0.0"
+    "@types/react": "catalog:",
+    "react": "catalog:"
   },
   "publishConfig": {
     "exports": {
@@ -25,12 +52,5 @@
       },
       "./styles.css": "./src/styles.css"
     }
-  },
-  "files": [
-    "dist",
-    "./src/styles.css"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

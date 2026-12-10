@@ -2,24 +2,51 @@
   "name": "pi-web-harness",
   "version": "0.1.0",
   "private": true,
+  "description": "Backend-free agent harness for web apps and browser extensions, built on pi-agent-core and pi-ai.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "webextension",
+    "byok"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git"
+  },
   "type": "module",
   "packageManager": "pnpm@11.25.0",
-  "engines": { "node": ">=22.19.0" },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "build": "pnpm -r --if-present run build",
+    "build:packages": "pnpm --filter \"./packages/*\" run build",
+    "clean": "node -e \"const fs=require('node:fs');for(const g of ['packages','examples'])for(const d of fs.readdirSync(g))fs.rmSync(g+'/'+d+'/dist',{recursive:true,force:true})\"",
+    "dev:web": "pnpm --filter @pi-web/example-web dev",
+    "build:extension": "pnpm --filter @pi-web/example-extension build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:browser": "node scripts/browser-smoke.mjs"
+    "test:watch": "vitest",
+    "test:browser": "node e2e/browser-smoke.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
-    "typescript": "~5.9.3",
-    "vitest": "^3.2.6",
+    "@biomejs/biome": "2.6.10",
+    "@types/chrome": "catalog:",
     "@types/node": "^24.0.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "@types/chrome": "^0.1.30",
-    "vite": "^7.3.1",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "fake-indexeddb": "^6.2.4",
     "playwright-core": "^1.58.0",
-    "fake-indexeddb": "^6.2.4"
+    "typescript": "~5.9.3",
+    "vite": "catalog:",
+    "vitest": "^3.2.6"
   }
 }

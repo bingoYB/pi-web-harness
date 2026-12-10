@@ -1,8 +1,34 @@
 {
   "name": "@pi-web/persistence",
   "version": "0.1.0",
+  "description": "Session and memory stores for Pi Web Harness, backed by IndexedDB or process memory.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "indexeddb",
+    "storage"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/persistence#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/persistence"
+  },
   "type": "module",
-  "exports": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
   "dependencies": {
     "@pi-web/protocol": "workspace:*",
     "idb": "8.0.3"
@@ -14,11 +40,5 @@
         "import": "./dist/index.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

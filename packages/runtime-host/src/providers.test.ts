@@ -1,0 +1,362 @@
+import { createClient } from "@pi-web/client";
+import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createMemoryStore } from "@pi-web/persistence";
+import type { Command, ProviderProfile, Session } from "@pi-web/protocol";
+import { describe, expect, it } from "vitest";
+import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
+import {
+  createRuntimeHost,
+  defineTask,
+  type HostTool,
+  type ProviderRegistry,
+} from "./index.js";
+
+const key = "sk-fixture-51b7e02c94aa";
+const profile: ProviderProfile = {
+  id: "lab",
+  name: "Lab gateway",
+  kind: "openai-compatible",
+  baseUrl: "https://llm.test/v1",
+  models: [{ id: "small" }],
+};
+const small = { providerId: "lab", modelId: "small" };
+const readDocument: HostTool = {
+  name: "read_document",
+  label: "Read",
+  description: "Read the document",
+  parameters: { type: "object", properties: {} },
+  async execute() {
+    return { content: [{ type: "text", text: "Lab notes" }], details: null };
+  },
+};
+const echo = defineTask<{ model?: typeof small }>({
+  name: "echo",
+  prepare: ({ model }) => ({ prompt: "Say hello", model }),
+});
+
+function setup(fallback = true) {
+  const endpoint = createOpenAIEndpoint({ key });
+  const store = createMemoryStore();
+  // The registry is checked against the host's interface here, where both are in reach.
+  const models: ProviderRegistry = createProviderRegistry({
+    store,
+    kinds: [openAICompatible],
+    fetch: endpoint.fetch,
+    ...(fallback ? { fallback: createDemoModel() } : {}),
+  });
+  const host = createRuntimeHost({
+    store,
+    models,
+    tools: [readDocument],
+    tasks: [echo],
+  });
+  return { endpoint, store, host, client: createClient(host) };
+}
+
+async function finished(client: ReturnType<typeof createClient>, id: string) {
+  return new Promise<Session>((resolve, reject) => {
+    const off = client.sessions.subscribe(
+      id,
+      ({ snapshot }) => {
+        if (snapshot.run && snapshot.run.status !== "running") {
+          off();
+          resolve(snapshot);
+        }
+      },
+      reject,
+    );
+  });
+}
+
+describe("providers through the protocol", () => {
+  it("adds a provider, tests it, and completes a run that uses a tool on the chosen model", async () => {
+    const { client, endpoint } = setup();
+    expect(await client.providers.list()).toEqual([]);
+    expect(await client.models.list()).toEqual([]);
+    expect(await client.models.getDefault()).toBeNull();
+
+    expect(await client.providers.put(profile)).toMatchObject({
+      id: "lab",
+      credential: { configured: false },
+    });
+    expect(await client.providers.test("lab")).toMatchObject({
+      ok: false,
+      reason: "unauthorized",
+    });
+    await client.providers.setCredential("lab", key);
+    expect(await client.providers.test("lab")).toMatchObject({ ok: true });
+    expect(await client.providers.test("lab", "small")).toMatchObject({
+      ok: true,
+    });
+    expect((await client.models.list()).map((m) => m.id)).toEqual([
+      "small",
+      "large",
+    ]);
+    expect(
+      (await client.models.list({ providerId: "lab", refresh: true })).length,
+    ).toBe(2);
+
+    const session = await client.sessions.create();
+    endpoint.requests.length = 0;
+    await client.runs.start({
+      sessionId: session.id,
+      input: "Read it",
+      model: small,
+    });
+    const done = await finished(client, session.id);
+    expect(done.run).toMatchObject({
+      status: "completed",
+      tools: [{ name: "read_document", status: "completed" }],
+    });
+    expect(done.model).toEqual(small);
+    expect(done.messages.at(-1)?.text).toContain("Lab notes");
+    // Two requests to the user's endpoint, with the user's key: the tool call, then the answer.
+    expect(endpoint.requests).toHaveLength(2);
+    for (const request of endpoint.requests)
+      expect(request).toMatchObject({
+        url: "https://llm.test/v1/chat/completions",
+        headers: { authorization: `Bearer ${key}` },
+        body: { model: "small" },
+      });
+
+    // Without a model the run uses the host's default: the fallback until the user chooses one.
+    endpoint.requests.length = 0;
+    await client.runs.start({ sessionId: session.id, input: "Again" });
+    const local = await finished(client, session.id);
+    expect(local.run?.status).toBe("completed");
+    expect(local.model).toBeUndefined();
+    expect(endpoint.requests).toHaveLength(0);
+
+    await client.models.setDefault({ providerId: "lab", modelId: "large" });
+    expect(await client.models.getDefault()).toEqual({
+      providerId: "lab",
+      modelId: "large",
+    });
+    await client.runs.start({ sessionId: session.id, input: "Once more" });
+    expect((await finished(client, session.id)).model).toEqual({
+      providerId: "lab",
+      modelId: "large",
+    });
+    expect(endpoint.requests.at(-1)?.body.model).toBe("large");
+  });
+
+  it("returns the stored key through no command and no event", async () => {
+    const { client, host, store } = setup();
+    const events: unknown[] = [];
+    host.subscribe((event) => events.push(event));
+    await client.providers.put(profile);
+    await client.providers.setCredential("lab", key);
+    const session = await client.sessions.create();
+    await client.runs.start({
+      sessionId: session.id,
+      input: "Hi",
+      model: small,
+    });
+    await finished(client, session.id);
+
+    // Every command that reads, plus the answers of the ones that write.
+    const commands: Command[] = [
+      { v: 1, type: "provider.list" },
+      { v: 1, type: "provider.put", provider: profile },
+      { v: 1, type: "provider.test", providerId: "lab" },
+      { v: 1, type: "provider.test", providerId: "lab", modelId: "small" },
+      { v: 1, type: "credential.set", providerId: "lab", apiKey: key },
+      { v: 1, type: "model.list" },
+      { v: 1, type: "model.list", providerId: "lab", refresh: true },
+      { v: 1, type: "model.setDefault", model: small },
+      { v: 1, type: "model.default" },
+      { v: 1, type: "session.list" },
+      { v: 1, type: "session.get", sessionId: session.id },
+      { v: 1, type: "task.list" },
+      { v: 1, type: "task.run", id: "t1", name: "echo", input: {} },
+      { v: 1, type: "memory.search", scope: "s", query: "", tags: [] },
+    ];
+    const answers = [];
+    for (const command of commands) answers.push(await host.request(command));
+    expect(JSON.stringify(answers)).toContain("Lab gateway");
+    expect(JSON.stringify(answers)).not.toContain(key);
+    expect(JSON.stringify(events)).not.toContain(key);
+    // The only place the key exists is the sealed record.
+    expect(JSON.stringify(await store.providers.entries())).not.toContain(key);
+    expect(JSON.stringify(await store.list())).not.toContain(key);
+  });
+
+  it("rejects a run on an unknown model before recording anything", async () => {
+    const { client } = setup(false);
+    const session = await client.sessions.create();
+    // No provider, no default and no fallback: there is nothing to run on.
+    await expect(
+      client.runs.start({ sessionId: session.id, input: "Hi" }),
+    ).rejects.toMatchObject({ code: "MODEL_REQUIRED" });
+    await client.providers.put(profile);
+    await expect(
+      client.runs.start({
+        sessionId: session.id,
+        input: "Hi",
+        model: { providerId: "lab", modelId: "ghost" },
+      }),
+    ).rejects.toMatchObject({ code: "MODEL_NOT_FOUND" });
+    await expect(
+      client.runs.start({
+        sessionId: session.id,
+        input: "Hi",
+        model: { providerId: "ghost", modelId: "small" },
+      }),
+    ).rejects.toMatchObject({ code: "PROVIDER_NOT_FOUND" });
+    expect(await client.sessions.get(session.id)).toMatchObject({
+      sequence: 0,
+      messages: [],
+      run: null,
+    });
+
+    // A retried request keeps its run even when its model has since been removed.
+    await client.providers.setCredential("lab", key);
+    const request = {
+      sessionId: session.id,
+      input: "Hi",
+      requestId: "r1",
+      model: small,
+    };
+    const { id } = await client.runs.start(request);
+    await finished(client, session.id);
+    await client.providers.delete("lab");
+    expect(await client.runs.start(request)).toEqual({ id });
+    expect(await client.providers.list()).toEqual([]);
+  });
+
+  it("reports a failed provider as a failed run, with the provider's reason", async () => {
+    const { client } = setup();
+    await client.providers.put(profile);
+    await client.providers.setCredential("lab", "sk-wrong-key-00000");
+    const session = await client.sessions.create();
+    await client.runs.start({
+      sessionId: session.id,
+      input: "Hi",
+      model: small,
+    });
+    const failed = await finished(client, session.id);
+    expect(failed.run).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("401"),
+    });
+    // The fixture echoes the key it was sent, as a careless gateway might. It stops at the host.
+    expect(failed.run?.error).toContain("Incorrect API key provided: [key]");
+    await expect(
+      client.tasks.run(echo, { model: small }),
+    ).rejects.toMatchObject({
+      code: "TASK_FAILED",
+      message: expect.stringContaining("Incorrect API key provided: [key]"),
+    });
+    expect(JSON.stringify(await client.sessions.get(session.id))).not.toContain(
+      "sk-wrong-key-00000",
+    );
+  });
+
+  it("runs a task on the default model or on the model it names", async () => {
+    const { client, endpoint } = setup(false);
+    await expect(client.tasks.run(echo, {})).rejects.toMatchObject({
+      code: "MODEL_REQUIRED",
+    });
+    await client.providers.put(profile);
+    await client.providers.setCredential("lab", key);
+    expect((await client.tasks.run(echo, { model: small })).output).toBe(
+      "Hello",
+    );
+    expect(endpoint.requests.at(-1)?.body.model).toBe("small");
+    await expect(
+      client.tasks.run(echo, {
+        model: { providerId: "lab", modelId: "ghost" },
+      }),
+    ).rejects.toMatchObject({ code: "MODEL_NOT_FOUND" });
+    await client.providers.test("lab");
+    await client.models.setDefault({ providerId: "lab", modelId: "large" });
+    expect((await client.tasks.run(echo, {})).output).toBe("Hello");
+    expect(endpoint.requests.at(-1)?.body.model).toBe("large");
+  });
+});
+
+describe("hosts without a provider registry", () => {
+  it("answers the model questions and refuses provider management", async () => {
+    const client = createClient(createRuntimeHost(createDemoModel()));
+    expect(await client.models.list()).toEqual([]);
+    expect(await client.models.getDefault()).toBeNull();
+    const unavailable = { code: "PROVIDERS_UNAVAILABLE" };
+    await expect(client.providers.list()).rejects.toMatchObject(unavailable);
+    await expect(client.providers.put(profile)).rejects.toMatchObject(
+      unavailable,
+    );
+    await expect(
+      client.providers.setCredential("lab", key),
+    ).rejects.toMatchObject(unavailable);
+    await expect(client.models.setDefault(small)).rejects.toMatchObject(
+      unavailable,
+    );
+    const session = await client.sessions.create();
+    await expect(
+      client.runs.start({ sessionId: session.id, input: "Hi", model: small }),
+    ).rejects.toMatchObject({ code: "MODEL_NOT_FOUND" });
+  });
+
+  it("needs exactly one source of models", () => {
+    const store = createMemoryStore();
+    expect(() => createRuntimeHost({})).toThrow(/needs `models`/);
+    expect(() => createRuntimeHost({ model: createDemoModel().model })).toThrow(
+      /needs `models`/,
+    );
+    expect(() =>
+      createRuntimeHost({
+        ...createDemoModel(),
+        models: createProviderRegistry({ store }),
+      }),
+    ).toThrow(/not both/);
+  });
+
+  it("refuses malformed provider commands", async () => {
+    const { host } = setup();
+    const invalid = (command: object) =>
+      expect(host.request(command as Command)).rejects.toMatchObject({
+        code: "INVALID_COMMAND",
+      });
+    await invalid({
+      v: 1,
+      type: "provider.put",
+      provider: { ...profile, id: "Bad Id" },
+    });
+    await invalid({
+      v: 1,
+      type: "provider.put",
+      provider: { ...profile, kind: "other" },
+    });
+    await invalid({
+      v: 1,
+      type: "provider.put",
+      provider: { ...profile, headers: { "x-n": 1 } },
+    });
+    await invalid({
+      v: 1,
+      type: "provider.put",
+      provider: { ...profile, models: [{ id: "m", maxTokens: 0 }] },
+    });
+    await invalid({
+      v: 1,
+      type: "credential.set",
+      providerId: "lab",
+      apiKey: "",
+    });
+    await invalid({
+      v: 1,
+      type: "model.setDefault",
+      model: { providerId: "lab" },
+    });
+    await invalid({ v: 1, type: "model.setDefault" });
+    await invalid({
+      v: 1,
+      type: "run.start",
+      sessionId: "s",
+      requestId: "r",
+      input: "Hi",
+      model: "small",
+    });
+  });
+});

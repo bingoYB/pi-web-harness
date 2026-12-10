@@ -1,15 +1,43 @@
 {
   "name": "@pi-web/adapter-web",
   "version": "0.1.0",
+  "description": "Web application adapter for Pi Web Harness: an in-page runtime host coordinated across tabs.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "web",
+    "broadcastchannel",
+    "web-locks"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/adapter-web#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/adapter-web"
+  },
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@pi-web/client": "workspace:*",
     "@pi-web/persistence": "workspace:*",
     "@pi-web/protocol": "workspace:*",
     "@pi-web/runtime-host": "workspace:*"
+  },
+  "devDependencies": {
+    "@pi-web/model-pi-ai": "workspace:*"
   },
   "publishConfig": {
     "exports": {
@@ -18,11 +46,5 @@
         "import": "./dist/index.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

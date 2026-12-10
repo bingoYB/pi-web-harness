@@ -1,9 +1,33 @@
 {
   "name": "@pi-web/protocol",
   "version": "0.1.0",
+  "description": "Wire protocol for Pi Web Harness: session and run types, commands, events and runtime validation.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "protocol"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/protocol#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/protocol"
+  },
   "type": "module",
-  "exports": "./src/index.ts",
-  "dependencies": {},
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
   "publishConfig": {
     "exports": {
       ".": {
@@ -11,11 +35,5 @@
         "import": "./dist/index.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

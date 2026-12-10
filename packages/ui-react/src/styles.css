@@ -1,24 +1,165 @@
-.pi-panel, .pi-panel * { box-sizing: border-box; }
-.pi-panel {
-  padding: 1rem; border: 1px solid #c6d3cc; border-radius: .8rem; background: white;
+.pi-panel,
+.pi-panel *,
+.pi-settings,
+.pi-settings * {
+  box-sizing: border-box;
 }
-.pi-panel label { display: grid; gap: .4rem; font-weight: 600; }
-.pi-toolbar, .pi-actions { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
-.pi-toolbar { flex-wrap: wrap; }
-.pi-toolbar label { display: flex; align-items: center; }
-.pi-panel textarea, .pi-toolbar select {
-  padding: .65rem; border: 1px solid #87988e; border-radius: .4rem; background: white;
-  color: inherit; font: inherit; font-weight: normal;
+.pi-panel,
+.pi-settings {
+  padding: 1rem;
+  border: 1px solid #c6d3cc;
+  border-radius: 0.8rem;
+  background: white;
 }
-.pi-panel textarea { width: 100%; resize: vertical; line-height: 1.6; }
-.pi-actions { justify-content: flex-end; margin-top: .6rem; }
-.pi-actions button {
-  cursor: pointer; padding: .55rem 1.1rem; color: white; border: 0;
-  border-radius: .45rem; font: inherit; background: #13654b;
+.pi-panel label,
+.pi-settings label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
 }
-.pi-actions button:disabled { cursor: default; opacity: .5; }
-.pi-transcript { max-height: 55vh; overflow: auto; margin: .8rem 0; }
-.pi-transcript article { margin-bottom: .8rem; padding: .75rem; border-radius: .4rem; background: #f1f5f2; }
-.pi-transcript article[data-role="tool"] { background: #f6f1e8; }
-.pi-transcript p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .3rem 0 0; }
-.pi-panel [role="alert"] { color: #972c1a; overflow-wrap: anywhere; }
+.pi-toolbar,
+.pi-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+.pi-toolbar {
+  flex-wrap: wrap;
+}
+.pi-toolbar label {
+  display: flex;
+  align-items: center;
+}
+.pi-panel textarea,
+.pi-toolbar select,
+.pi-settings input,
+.pi-settings select,
+.pi-settings textarea {
+  padding: 0.65rem;
+  border: 1px solid #87988e;
+  border-radius: 0.4rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+  font-weight: normal;
+}
+.pi-panel textarea,
+.pi-settings input,
+.pi-settings select,
+.pi-settings textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
+.pi-actions {
+  justify-content: flex-end;
+  margin-top: 0.6rem;
+}
+.pi-actions button,
+.pi-toolbar button {
+  cursor: pointer;
+  padding: 0.55rem 1.1rem;
+  color: white;
+  border: 0;
+  border-radius: 0.45rem;
+  font: inherit;
+  background: #13654b;
+}
+.pi-actions button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.pi-transcript {
+  max-height: 55vh;
+  overflow: auto;
+  margin: 0.8rem 0;
+}
+.pi-transcript article {
+  margin-bottom: 0.8rem;
+  padding: 0.75rem;
+  border-radius: 0.4rem;
+  background: #f1f5f2;
+}
+.pi-transcript article[data-role="tool"] {
+  background: #f6f1e8;
+}
+.pi-transcript p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.3rem 0 0;
+}
+.pi-actions {
+  flex-wrap: wrap;
+}
+.pi-actions button.pi-quiet {
+  margin-right: auto;
+  color: #972c1a;
+  border: 1px solid currentColor;
+  background: none;
+}
+.pi-actions button.pi-quiet + button.pi-quiet {
+  margin-left: -0.3rem;
+  color: inherit;
+}
+.pi-providers {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.8rem 0;
+  padding: 0;
+  list-style: none;
+}
+.pi-providers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.pi-provider {
+  cursor: pointer;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid #87988e;
+  border-radius: 0.4rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.pi-provider[aria-pressed="true"] {
+  border-color: #13654b;
+  background: #e3f0ea;
+  font-weight: 600;
+}
+.pi-provider-form {
+  display: grid;
+  gap: 0.7rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #c6d3cc;
+}
+.pi-provider-form p,
+.pi-settings > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pi-settings small {
+  display: block;
+  color: #45564f;
+  font-weight: normal;
+}
+.pi-settings [data-testid="probe-result"] {
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.4rem;
+  background: #f6f1e8;
+}
+.pi-settings [data-testid="probe-result"][data-ok="true"] {
+  background: #e3f0ea;
+}
+.pi-default-model {
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #c6d3cc;
+}
+.pi-panel [role="alert"],
+.pi-settings [role="alert"] {
+  color: #972c1a;
+  overflow-wrap: anywhere;
+}

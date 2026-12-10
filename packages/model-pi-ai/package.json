@@ -1,23 +1,57 @@
 {
   "name": "@pi-web/model-pi-ai",
   "version": "0.1.0",
-  "type": "module",
-  "exports": "./src/index.ts",
-  "dependencies": {
-    "@earendil-works/pi-ai": "1.8.0"
+  "description": "Model access for Pi Web Harness: a registry of providers the user configures, bindings for pi-ai models, and an offline demo model.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "pi-ai",
+    "model",
+    "byok",
+    "openai-compatible"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/model-pi-ai#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/model-pi-ai"
   },
-  "publishConfig": {
-    "exports": {
-      ".": {
-        "types": "./dist/index.d.ts",
-        "import": "./dist/index.js"
-      }
-    }
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./openai-compatible": "./src/openai-compatible.ts",
+    "./anthropic-compatible": "./src/anthropic-compatible.ts"
   },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/persistence": "workspace:*",
+    "@pi-web/protocol": "workspace:*"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./openai-compatible": {
+        "types": "./dist/openai-compatible.d.ts",
+        "import": "./dist/openai-compatible.js"
+      },
+      "./anthropic-compatible": {
+        "types": "./dist/anthropic-compatible.d.ts",
+        "import": "./dist/anthropic-compatible.js"
+      }
+    }
   }
 }

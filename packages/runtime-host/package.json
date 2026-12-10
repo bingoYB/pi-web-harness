@@ -1,12 +1,44 @@
 {
   "name": "@pi-web/runtime-host",
   "version": "0.1.0",
+  "description": "Agent runtime for Pi Web Harness: drives pi-agent-core runs with ownership locks, idempotent admission and recovery.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "runtime",
+    "pi-agent-core"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/runtime-host#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/runtime-host"
+  },
   "type": "module",
-  "exports": "./src/index.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
   "dependencies": {
-    "@pi-web/protocol": "workspace:*",
+    "@earendil-works/pi-agent-core": "catalog:",
+    "@earendil-works/pi-schema": "catalog:",
     "@pi-web/persistence": "workspace:*",
-    "@earendil-works/pi-agent-core": "1.8.0"
+    "@pi-web/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/client": "workspace:*",
+    "@pi-web/model-pi-ai": "workspace:*"
   },
   "publishConfig": {
     "exports": {
@@ -15,11 +47,5 @@
         "import": "./dist/index.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }

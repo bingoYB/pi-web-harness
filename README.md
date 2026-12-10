@@ -1,75 +1,461 @@
 # Pi Web Harness
 
-基于 `pi-agent-core` 和 `pi-ai` 的浏览器 Agent SDK。网页和 Chrome / Edge MV3 扩展共用 TypeScript Client 和 React 会话组件。两个示例默认使用本地演示模型，调用宿主提供的文档工具。
+[![CI](https://github.com/bingoYB/pi-web-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/bingoYB/pi-web-harness/actions/workflows/ci.yml)
 
-## 本地运行
+**English** · [简体中文](./README.zh-CN.md)
 
-需要 Node.js 22.19+ 和 pnpm 11.25.0。在仓库根目录执行：
+An agent harness that runs entirely in the browser. It embeds
+[pi-agent-core](https://github.com/earendil-works/pi) in a web application or a
+Manifest V3 extension, so the agent loop, tools, sessions and storage all live
+on the user's device and the model is called straight from there.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm --filter @pi-web/web-demo dev
+There is no agent backend to build. Users point the agent at their own model
+endpoint with their own key.
+
+> **Status: v0.1, experimental.** The runtime, both adapters and the examples
+> work and are covered by tests. Packages are not published to npm yet and the
+> API will change. See [what works today](#what-works-today).
+
+## Why
+
+Most agent stacks assume a server: it holds the provider key, runs the loop and
+streams results to a thin client. That is the wrong shape for a product that
+wants to stay local, such as an extension that works on the page in front of the
+user, or a web tool that should not see its users' conversations.
+
+Pi Web Harness takes the other route:
+
+- **The agent runs where the user is.** The loop, tool execution and session
+  history stay in the tab or in the extension's service worker.
+- **The user owns the model connection.** They choose the endpoint, the model
+  and the key. Requests go from the browser to that endpoint and nowhere else.
+- **One SDK for two targets.** A web app and an extension share the same client
+  API, the same protocol and the same React components. Only the adapter differs.
+
+## How it works
+
+```mermaid
+flowchart LR
+  UI["Your UI<br/>(@pi-web/ui-react or your own)"] --> Client["@pi-web/client"]
+  Client -->|transport| Host["@pi-web/runtime-host"]
+  Host --> Agent["pi-agent-core"]
+  Host --> Store[("IndexedDB")]
+  Agent --> Tools["Your tools"]
+  Agent -->|"pi-ai, user's key"| Model["Model endpoint"]
 ```
 
-打开 Vite 输出的地址，编辑当前文档并发送消息。网页运行需要支持 Web Locks 的安全上下文，可使用 HTTPS 或 localhost。
+A **runtime host** owns the agent loop. A **client** talks to it through a small
+versioned protocol. The **adapter** decides where the host lives and what
+carries the protocol:
 
-扩展通过 `pnpm --filter @pi-web/extension-demo build` 构建。使用 Chrome 或 Edge 的扩展管理页加载 `apps/extension-demo/dist`。在普通网页点击扩展图标授权访问当前标签页，再从侧栏发送消息。文档工具优先读取用户选中的文字。
+| Target    | Host lives in              | Transport                                        | Lifetime                                                                                      |
+| --------- | -------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Web app   | The page, one host per tab | In-process, plus `BroadcastChannel` between tabs | Sessions survive reloads. A run ends with its tab. Other tabs can watch and cancel it.        |
+| Extension | The MV3 service worker     | `chrome.runtime` port, with automatic reconnect  | A run continues while the panel is closed, for as long as the browser keeps the worker alive. |
 
-## SDK 接入
+Every run is owned by exactly one host through a Web Lock. If that tab or worker
+disappears, the next host to look at the session marks the run `interrupted`
+instead of leaving it running forever, and never replays a tool call on its own.
+
+The full design is in [docs/architecture.md](./docs/architecture.md).
+
+## What works today
+
+| Area                                                                   | Today                                                                                                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Agent loop with streaming and tool calls                               | Yes                                                                                                                                         |
+| Web adapter with multi-tab coordination                                | Yes                                                                                                                                         |
+| MV3 extension adapter with reconnecting client                         | Yes                                                                                                                                         |
+| Sessions persisted in IndexedDB                                        | Yes                                                                                                                                         |
+| Idempotent `run.start`, cancellation, interrupted-run recovery         | Yes                                                                                                                                         |
+| Explicit long-term memory (`put`, `search`, `delete`)                  | Yes                                                                                                                                         |
+| Tasks: single-purpose model calls with typed input and checked output  | Yes                                                                                                                                         |
+| Direct model access: providers the user adds, with keys sealed at rest | Yes, for OpenAI-compatible and Anthropic-compatible endpoints. Checked against a local fixture, not yet against hosted APIs with real keys. |
+| Connection test that says why an endpoint cannot be used               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                |
+| React hooks, conversation panel and provider settings                  | Yes, with Chinese labels only                                                                                                               |
+| Structured messages (thinking, tool arguments, images, usage)          | Not yet. Messages are text.                                                                                                                 |
+| Tool approval prompts, content-script tools, MCP                       | Not yet                                                                                                                                     |
+| Embeddable chat window for any web app                                 | Not yet. `SessionPanel` is a minimal React panel.                                                                                           |
+| Generative UI through A2UI, opt-in                                     | Not yet                                                                                                                                     |
+| npm packages                                                           | Not yet                                                                                                                                     |
+
+What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
+
+## Try the examples
+
+You need Node.js 22.19 or newer and pnpm 11.
+
+```sh
+pnpm install
+pnpm dev:web
+```
+
+Open the URL that Vite prints, edit the document and send a message. Until you
+add a provider the example uses an offline demo model, so no key is needed: it
+calls the `read_document` tool and quotes what it read. To use a real model, add
+a provider in the settings under the document, test it and pick its model above
+the transcript. The page must be a secure context, which `localhost` is.
+
+For the extension:
+
+```sh
+pnpm build:extension
+```
+
+Load `examples/extension/dist` as an unpacked extension in Chrome or Edge 116 or
+newer. Open an ordinary web page, click the extension icon to grant access to
+that tab, and send a message from the side panel. Providers are added on the
+extension's options page, which asks for access to the host you enter.
+
+Each example has its own notes: [examples/web](./examples/web) and
+[examples/extension](./examples/extension).
+
+## Usage
+
+### In a web app
 
 ```ts
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
 const harness = await createWebHarness({
-  ...createDemoModel(),
+  ...createDemoModel(), // Swap for a real model, see "Connecting a model".
+  tools: [readDocument],
   databaseName: "my-app-agent",
 });
 const { client } = harness;
+
 const { id: sessionId } = await client.sessions.create();
 const unsubscribe = client.sessions.subscribe(sessionId, ({ snapshot }) => {
-  console.log(snapshot.messages, snapshot.run);
-});
-const { id: runId } = await client.runs.start({
-  sessionId,
-  input: "你好",
+  render(snapshot.messages, snapshot.run);
 });
 
-// 停止生成时调用 client.runs.cancel(runId)。
-// 组件卸载时调用 unsubscribe()。
-// 销毁整个网页宿主时调用 await harness.dispose()。
+const { id: runId } = await client.runs.start({ sessionId, input: "Hello" });
+
+// client.runs.cancel(runId) stops generation.
+// unsubscribe() when the view goes away.
+// await harness.dispose() when the app shuts down.
 ```
 
-扩展在 Service Worker 顶层调用 `startExtensionHost(options)`，从 `@pi-web/adapter-webextension/background` 导入。扩展页面从 `@pi-web/adapter-webextension/client` 导入 `connectExtensionClient()`，使用相同的 `sessions`、`runs` 和 `memory` 接口。工具通过 Host 的 `tools` 注册。宿主可通过 `beforeToolCall` 检查权限，并在工具实现中响应取消信号。
+### In an extension
 
-网页和扩展各自使用 IndexedDB。客户端订阅接收带序号的会话快照，扩展断线重连时重新加载快照。后台被回收后，失去所有者的运行会标记为 `interrupted`。仍在执行的工具会标记为 `unknown`，由使用者确认其结果后决定是否重新发起。调用方可为同一次提交保留 `requestId`，以便在请求结果不确定时安全重试。
+Start the host at the top level of the service worker, so Chrome can wake it:
 
-长期记忆通过 `client.memory.put / search / delete` 显式管理。调用方传入 `scope`，检索支持关键词和标签。应用可在发送请求前检索并选择要使用的记忆。
+```ts
+// background.ts
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 
-## 模型接入
+startExtensionHost({ ...model, tools: [readActiveTab] });
+```
 
-Runtime Host 接收 `model` 和 `streamFn`。使用 `pi-ai` 注册 provider 后，可以通过 `createPiModel(models, providerId, modelId)` 生成这两个参数。网页示例的 `?model=<id>` 演示同源业务网关接入，宿主需要提供以下接口：
+Connect from any extension page. The client has the same `sessions`, `runs`,
+`tasks`, `providers`, `models` and `memory` API as on the web:
 
-- `POST /api/agent/token` 返回当前用户的短期访问凭证 `{ "token": "..." }`。
-- `POST /api/agent/v1/chat/completions` 接受 OpenAI-compatible 请求并返回 SSE。
+```ts
+// side-panel.ts
+import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
 
-网关模式下，对话和模型读取的工具结果会发送到网关。供应商长期密钥由网关保管。新增 provider 时需单独验证其入口能在目标浏览器及扩展 CSP 下运行。
+const client = connectExtensionClient();
+```
 
-## Workspace
+The host only accepts connections from the extension's own pages. Content
+scripts are refused. Code in the worker itself uses the `client` that
+`startExtensionHost` returns.
 
-| 包 | 职责 |
-| --- | --- |
-| `protocol`、`client` | 消息协议、运行时校验和无框架 SDK |
-| `runtime-host`、`model-pi-ai` | Agent 循环、工具和模型绑定 |
-| `persistence` | IndexedDB、内存存储和 Memory |
-| `adapter-web`、`adapter-webextension` | 网页和扩展宿主装配 |
-| `ui-react` | React hooks 和可复用的会话面板 |
+### With React
+
+```tsx
+import { ProviderSettings, SessionPanel, useSession } from "@pi-web/ui-react";
+import "@pi-web/ui-react/styles.css";
+
+// A complete conversation surface, with a model picker when there is a choice:
+<SessionPanel client={client} />;
+
+// Where the user adds a provider, stores its key and tests the connection:
+<ProviderSettings client={client} />;
+
+// Or build your own on the hooks:
+const { session, error } = useSession(client, sessionId);
+const { models, defaultModel } = useModels(client);
+```
+
+### Tools
+
+A tool is a pi-agent-core `AgentTool` that the host registers. It runs in the
+host's context, so a web tool can reach your app state and an extension tool can
+call `chrome.*` APIs.
+
+```ts
+import type { HostTool } from "@pi-web/runtime-host";
+
+const readDocument: HostTool = {
+  name: "read_document",
+  label: "Read document",
+  description: "Read the current editor document.",
+  parameters: { type: "object", properties: {}, additionalProperties: false },
+  async execute(_callId, _args, signal) {
+    signal?.throwIfAborted();
+    return {
+      content: [{ type: "text", text: editor.getText() }],
+      details: null,
+    };
+  },
+};
+```
+
+Pass `beforeToolCall` to the host to inspect or block a call before it runs.
+
+### Tasks
+
+Not every model call is a conversation. A task is a single-purpose call with a
+prompt you wrote: describe a bookmark, propose categories, translate a
+selection. You define it at the host and call it by name from anywhere. It never
+touches a session.
+
+```ts
+import { defineTask } from "@pi-web/runtime-host";
+
+interface Bookmark {
+  title: string;
+  summary: string;
+  tags: string[];
+}
+
+export const analyzeBookmark = defineTask<
+  { url: string; text: string },
+  Bookmark
+>({
+  name: "analyzeBookmark",
+  // JSON Schema. The result is checked against it before you get it.
+  outputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      summary: { type: "string" },
+      tags: { type: "array", items: { type: "string" } },
+    },
+    required: ["title", "summary", "tags"],
+    additionalProperties: false,
+  },
+  // Runs in the host on every call, so all of it can depend on the input.
+  prepare: ({ url, text }) => ({
+    systemPrompt: "You describe web pages for a bookmark manager.",
+    prompt: `url: ${url}\n\n${text}`,
+    temperature: 0.2,
+    // One model request. `true` lets the model call `tools` until it answers.
+    loop: false,
+  }),
+});
+```
+
+Register it where the host is created, then call it through the client:
+
+```ts
+const harness = await createWebHarness({ ...model, tasks: [analyzeBookmark] });
+// In an extension: startExtensionHost({ ...model, tasks: [analyzeBookmark] });
+
+const { output, usage } = await client.tasks.run(analyzeBookmark, {
+  url,
+  text,
+});
+output.tags; // string[]
+
+// By name, when the page should not bundle the definition:
+await client.tasks.run<{ url: string; text: string }, Bookmark>(
+  "analyzeBookmark",
+  { url, text },
+);
+
+// As a plain function. Aborting the signal cancels the call.
+const analyze = client.tasks.bind(analyzeBookmark);
+await analyze({ url, text }, { signal });
+```
+
+Without `outputSchema` the output is the reply text. Set `outputMode: "text"`
+for a model that cannot call tools. A failure rejects with a `HarnessError`
+whose `code` says what went wrong, such as `INVALID_TASK_OUTPUT` or
+`TASK_CANCELLED`. The details are in the
+[architecture](./docs/architecture.md#11-tasks).
+
+### Connecting a model
+
+A host gets its model in one of two ways.
+
+**Directly, with providers the user adds.** This is the setup the project is
+built for. Give the host a provider registry instead of a model:
+
+```ts
+import { createWebHarness } from "@pi-web/adapter-web";
+import { createProviderRegistry } from "@pi-web/model-pi-ai";
+import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createIndexedDBStore } from "@pi-web/persistence";
+
+const store = createIndexedDBStore("my-app-agent");
+const { client } = await createWebHarness({
+  store,
+  models: createProviderRegistry({
+    store,
+    // The kinds of endpoint a user may add. Only these reach your bundle.
+    kinds: [openAICompatible, anthropicCompatible],
+  }),
+});
+```
+
+Everything else is client code, so it works the same from a page and from an
+extension's options page. `<ProviderSettings client={client} />` is a ready
+form for it. Or call the client yourself:
+
+```ts
+await client.providers.put({
+  id: "ollama",
+  name: "Ollama",
+  kind: "openai-compatible",
+  baseUrl: "http://localhost:11434/v1",
+  models: [{ id: "qwen3:8b", contextWindow: 32_768 }],
+});
+// Write-only: a key can be replaced or cleared, never read back.
+await client.providers.setCredential("ollama", apiKey);
+
+const test = await client.providers.test("ollama");
+if (!test.ok) showWhy(test.reason, test.detail); // "blocked_by_cors", "unauthorized", ...
+
+const models = await client.models.list(); // entered by hand, plus what the endpoint lists
+await client.models.setDefault({ providerId: "ollama", modelId: "qwen3:8b" });
+
+// A run uses the default model, or the one it names:
+await client.runs.start({
+  sessionId,
+  input: "Hello",
+  model: { providerId: "ollama", modelId: "qwen3:8b" },
+});
+```
+
+Any OpenAI-compatible endpoint works the same way: OpenAI, a gateway, or a local
+server such as Ollama or LM Studio. A task runs on the default model, or on the
+`model` its `prepare` returns.
+
+Two things decide whether a direct call succeeds, and the connection test tells
+them apart from a wrong key:
+
+- **In a web app, the endpoint must allow browser origins (CORS).** Some hosted
+  APIs do, some do not, and local servers usually need an allow-list setting.
+  [docs/compatibility.md](./docs/compatibility.md) records what was checked.
+- **In an extension, the service worker needs host permission for the
+  endpoint.** With it, requests are not subject to CORS. Declare
+  `optional_host_permissions` in the manifest and ask when the user saves a
+  provider:
+
+```tsx
+// options page
+import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
+
+<ProviderSettings client={client} requestAccess={requestEndpointPermission} />;
+```
+
+```ts
+// background.ts
+import {
+  hasEndpointPermission,
+  startExtensionHost,
+} from "@pi-web/adapter-webextension/background";
+
+startExtensionHost({
+  store,
+  models: createProviderRegistry({
+    store,
+    kinds: [openAICompatible],
+    canReach: hasEndpointPermission,
+  }),
+});
+```
+
+**With one fixed model.** Pass `model` and `streamFn` instead of `models`.
+`createPiModel` produces both from a [pi-ai](https://github.com/earendil-works/pi)
+`Models` collection that you configure yourself. Use this when you would rather
+keep provider keys on a server: give the provider a `resolve` function that
+fetches a short-lived token from your backend.
+[examples/web/src/gateway-model.ts](./examples/web/src/gateway-model.ts) shows
+it, and `?model=<id>` switches the web example to it.
+
+> **Keys in the browser.** Stored keys are encrypted at rest, which keeps them
+> out of storage inspectors and exports. It does not protect them from script
+> running in the same page, which can ask the harness to use them, nor from
+> someone who can read the browser profile. Direct access is appropriate when
+> the key belongs to the person using the app. Do not ship your own provider key
+> to other people's browsers. See [SECURITY.md](./SECURITY.md).
+
+### Memory
+
+Long-term memory is explicit. The application decides what to store and what to
+give the model:
+
+```ts
+await client.memory.put({
+  scope: "user",
+  id: "tone",
+  text: "Prefers short answers",
+  tags: ["style"],
+});
+const entries = await client.memory.search("user", "short", ["style"]);
+```
+
+## Packages
+
+| Package                                                           | Role                                                                                    |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                     |
+| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                   |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                     |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                 |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                            |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host and page client                                                 |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | Hooks, `SessionPanel` and `ProviderSettings`                                            |
+
+## Repository layout
+
+```text
+packages/    The SDK. One directory per published package.
+examples/    Runnable reference apps: web and extension.
+e2e/         Browser smoke tests that drive the built examples.
+test/        Fixtures shared by the unit tests.
+docs/        Architecture, roadmap and endpoint compatibility.
+```
+
+## Development
 
 ```sh
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm test:browser --web-only
+pnpm check                    # lint, typecheck, unit tests, build
+pnpm test:browser             # smoke test in a real browser, after pnpm build
+pnpm test:browser --web-only  # skip the extension case
+pnpm format                   # apply formatting and safe lint fixes
 ```
 
-`pnpm test:browser` 还会运行 MV3 集成用例，要求浏览器允许通过 CDP 加载未打包扩展。通过 `CHROMIUM_PATH` 选择 Chromium 可执行文件，默认使用 `/usr/bin/chromium`。模型网关测试使用 SSE fixture，覆盖实际 `pi-ai` 流式解析和工具结果回传。
+The browser test looks for an installed Chromium, Chrome or Edge. Set
+`CHROMIUM_PATH` to choose one. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the
+conventions.
+
+## Requirements
+
+- A secure context (HTTPS or `localhost`) with Web Locks, IndexedDB and
+  `BroadcastChannel` for the web adapter.
+- Chrome or Edge 116 or newer for the extension example, which uses the side
+  panel API.
+
+## Documentation
+
+- [Architecture](./docs/architecture.md): how the pieces fit and why
+- [Roadmap](./docs/roadmap.md): the technical plan from v0.1 to v1.0
+- [Endpoint compatibility](./docs/compatibility.md): which model endpoints were
+  checked from a browser, and when
+- [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Changelog](./CHANGELOG.md)
+
+## Acknowledgements
+
+Built on [pi](https://github.com/earendil-works/pi): `pi-agent-core` for the
+agent loop and `pi-ai` for model access.
+
+## License
+
+[MIT](./LICENSE)

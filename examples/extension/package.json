@@ -1,0 +1,26 @@
+{
+  "name": "@pi-web/example-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Example Manifest V3 extension: a side-panel assistant that reads the active tab.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build --config vite.background.config.ts"
+  },
+  "dependencies": {
+    "@pi-web/adapter-webextension": "workspace:*",
+    "@pi-web/model-pi-ai": "workspace:*",
+    "@pi-web/persistence": "workspace:*",
+    "@pi-web/runtime-host": "workspace:*",
+    "@pi-web/ui-react": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@types/chrome": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "vite": "catalog:"
+  }
+}

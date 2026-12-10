@@ -1,10 +1,27 @@
 import { createClient } from "@pi-web/client";
 import {
-  HarnessError, isSessionEvent, type ClientTransport, type Command, type SessionEvent,
+  type ClientTransport,
+  type Command,
+  HarnessError,
+  isSessionEvent,
+  type SessionEvent,
 } from "@pi-web/protocol";
-import { PORT_NAME, record } from "./wire.js";
+import { endpointPattern, PORT_NAME, record } from "./wire.js";
 
-type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+};
+
+/**
+ * Ask the user to let the extension call one model endpoint. Chrome only
+ * allows this from a user gesture in an extension page, so call it from the
+ * click that saves the provider. The manifest must list the endpoint's scheme
+ * under `optional_host_permissions`. Resolves to whether access was granted.
+ */
+export function requestEndpointPermission(baseUrl: string): Promise<boolean> {
+  return chrome.permissions.request({ origins: [endpointPattern(baseUrl)] });
+}
 
 export function connectExtensionClient() {
   const pending = new Map<string, Pending>();
@@ -24,7 +41,11 @@ export function connectExtensionClient() {
     if (closed || reconnectTimer !== undefined) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
-      try { open(); } catch { scheduleReconnect(); }
+      try {
+        open();
+      } catch {
+        scheduleReconnect();
+      }
     }, backoff);
     backoff = Math.min(backoff * 2, 5000);
   }
@@ -49,7 +70,9 @@ export function connectExtensionClient() {
         call.resolve(message.value);
       } else if (message.type === "failure") {
         pending.delete(message.id);
-        call.reject(new HarnessError(String(message.code), String(message.message)));
+        call.reject(
+          new HarnessError(String(message.code), String(message.message)),
+        );
       }
     });
     next.onDisconnect.addListener(() => {
@@ -62,11 +85,20 @@ export function connectExtensionClient() {
     if (connectedBefore) {
       // Requests in flight may have committed before disconnect. Never replay a command.
       for (const sessionId of sessions.keys()) {
-        void request({ v: 1, type: "session.get", sessionId }).then(snapshot => {
-          if (port !== next || !record(snapshot)) return;
-          const event = { kind: "snapshot", sessionId, sequence: snapshot.sequence, snapshot };
-          if (isSessionEvent(event)) emit(event);
-        }).catch(() => { /* A session can be absent or the worker can restart again. */ });
+        void request({ v: 1, type: "session.get", sessionId })
+          .then((snapshot) => {
+            if (port !== next || !record(snapshot)) return;
+            const event = {
+              kind: "snapshot",
+              sessionId,
+              sequence: snapshot.sequence,
+              snapshot,
+            };
+            if (isSessionEvent(event)) emit(event);
+          })
+          .catch(() => {
+            /* A session can be absent or the worker can restart again. */
+          });
       }
     }
     connectedBefore = true;
@@ -97,7 +129,9 @@ export function connectExtensionClient() {
     request,
     subscribe(listener) {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
   const client = createClient(transport);

@@ -1,11 +1,36 @@
 {
   "name": "@pi-web/adapter-webextension",
   "version": "0.1.0",
+  "description": "Browser extension adapter for Pi Web Harness: a Manifest V3 service worker host and a reconnecting page client.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "webextension",
+    "manifest-v3",
+    "chrome-extension"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/adapter-webextension#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/adapter-webextension"
+  },
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./background": "./src/background.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@pi-web/client": "workspace:*",
@@ -14,7 +39,7 @@
     "@pi-web/runtime-host": "workspace:*"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.287"
+    "@types/chrome": "catalog:"
   },
   "publishConfig": {
     "exports": {
@@ -31,11 +56,5 @@
         "import": "./dist/background.js"
       }
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json"
   }
 }
