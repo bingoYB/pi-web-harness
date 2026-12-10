@@ -1,6 +1,7 @@
 /** The codes this project raises. A transport may carry others, so `code` stays a string. */
 export type ErrorCode =
   | "INVALID_COMMAND"
+  | "INVALID_INPUT"
   | "UNSUPPORTED_VERSION"
   | "SESSION_NOT_FOUND"
   | "SESSION_BUSY"

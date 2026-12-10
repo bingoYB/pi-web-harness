@@ -35,21 +35,21 @@ behaves correctly when tabs and service workers disappear. v0.2 built the
 promise itself in its first form: providers, keys and a connection test. v0.3
 rebuilt what travels and what is stored, so that a client can show what a run
 did and a long session stays cheap. v0.4 built the window all of that appears
-in, as a part an application mounts. The rest of the plan makes that agent
-better.
+in, as a part an application mounts. v0.5 lets an answer contain interface, for
+applications that ask for it. The rest of the plan makes that agent better.
 
-| Area           | Has today                                                                                                                               | The promise needs                                                                                            |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                                       | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys. |
-| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                                 | A way around endpoints whose CORS policy refuses a client library's headers                                  |
-| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors.              | Images and files. Approvals.                                                                                 |
-| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.                    | Attachments. Compaction of long sessions.                                                                    |
-| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.                    | Runs that survive a closed tab. Resume.                                                                      |
-| Tools          | Host-context tools and a veto hook                                                                                                      | Tools that run in the page or a content script. A way to ask the user. MCP.                                  |
-| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                    | Partial values of a structured result                                                                        |
-| Context        | The whole transcript, every turn                                                                                                        | Budgeting, pruning and compaction                                                                            |
-| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages | Generative UI. Approval prompts. Attachments.                                                                |
-| Distribution   | A workspace                                                                                                                             | Published, versioned packages with a stable API                                                              |
+| Area           | Has today                                                                                                                                                                          | The promise needs                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Model access   | Providers the user adds, tests and switches at run time. Keys sealed in a vault. A default model.                                                                                  | Sign-in for providers that use OAuth. A prompt for the vault passphrase. A compatibility run with real keys. |
+| Network reach  | A connection test that says why an endpoint cannot be used. Host permission per endpoint in extensions.                                                                            | A way around endpoints whose CORS policy refuses a client library's headers                                  |
+| Protocol       | Messages in parts: text, thinking, tool calls and results. Incremental events with resynchronization. Usage. Typed errors.                                                         | Images and files. Approvals.                                                                                 |
+| Storage        | One record per message, run and history entry. Ordered schema migrations. Deletion. Quota errors and usage reported.                                                               | Attachments. Compaction of long sessions.                                                                    |
+| Run durability | A run tied to its tab or worker. Every finished message is kept in the model's history, whatever happens to the run.                                                               | Runs that survive a closed tab. Resume.                                                                      |
+| Tools          | Host-context tools and a veto hook                                                                                                                                                 | Tools that run in the page or a content script. A way to ask the user. MCP.                                  |
+| Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                                                               | Partial values of a structured result                                                                        |
+| Context        | The whole transcript, every turn                                                                                                                                                   | Budgeting, pruning and compaction                                                                            |
+| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages. Generated interface through A2UI, opt-in. | Approval prompts. Attachments.                                                                               |
+| Distribution   | A workspace                                                                                                                                                                        | Published, versioned packages with a stable API                                                              |
 
 ## 2. Target architecture
 
@@ -452,6 +452,9 @@ then on.
 
 ### v0.5 Generative UI with A2UI
 
+**Status.** Built. The design below is the plan as it was written. Where the
+code differs, the table after it says how and why.
+
 **Outcome.** An integrator who opts in gets answers that contain real
 interface: forms, choices, cards and lists, drawn from a catalog the integrator
 controls. An integrator who does not opt in gets exactly the v0.4 chat app,
@@ -596,22 +599,73 @@ _Which models._ How reliably a model produces valid A2UI varies. The
 compatibility table from v0.2 gains a column for it, measured with each
 inference format the SDK supports.
 
+**Feasibility result**
+
+Measured with `@a2ui/agent` 0.3.0, `@a2ui/web_core` 0.17.0 and `@a2ui/react`
+0.17.0, in Chrome 155. Sizes are minified, then gzipped.
+
+| Question                                    | Result                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the agent SDK run without a DOM?       | Yes: in Node, in a worker, in a service worker, and in the service worker of the extension example under the extension's own content security policy. It uses neither `eval` nor `new Function`.                                                                                                      |
+| What does it need for that?                 | The catalog as its JSON definition. The JavaScript catalog of `@a2ui/web_core` defines custom elements when it loads and fails in a worker with `HTMLElement is not defined`. The package does not export the definition, so `@pi-web/a2ui` carries a copy, and a test holds it to the installed one. |
+| What else?                                  | The SDK imports `fs` and `path` for features the harness does not use. A bundler has to replace them with nothing, as Vite does.                                                                                                                                                                      |
+| What does it add to a host?                 | 758 kB, 204 kB gzipped: the SDK with both notations, its parser runtime, the part of `@a2ui/web_core` it uses, and zod. Leaving one notation out saves nothing, because both share the parser runtime.                                                                                                |
+| What does the renderer add to a page?       | 517 kB, 139 kB gzipped, without React                                                                                                                                                                                                                                                                 |
+| Was the fallback on `@a2ui/web_core` taken? | No. Validation alone is 248 kB, 64 kB gzipped, but the prompt and the reading of the model's notation would have to be written here, and they are the parts that change with the specification. For a feature that is off by default, 140 kB less did not justify that.                               |
+
+In the examples: the extension's service worker goes from 620 kB (156 kB
+gzipped) to 1,383 kB (361 kB), and its side panel from 285 kB (90 kB) to 816 kB
+(234 kB). The web example's page with generated interface loads 1,419 kB
+(409 kB), against 461 kB (147 kB) for the page without. `@pi-web/chat/a2ui`
+adds 144 kB gzipped to a page that imports it.
+
+**What changed from the plan**
+
+| Planned                                                                                 | Built                                                                                                                                                                                              | Why                                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One message processor for the session. A later turn updates an earlier surface in place | One processor for each block. A block is checked and drawn on its own, and a later answer draws a new surface.                                                                                     | The SDK's compact notation writes a surface whole, and models reuse surface ids. Read against one state for the session, the second block with the same id is refused. This is what the SDK calls a chat, as opposed to a canvas. |
+| The SDK's response stream splits the text, and a surface is drawn as it arrives         | The host finds the block's tags itself and compiles each complete block in one call. A surface appears when its block is complete.                                                                 | A stream cannot take back the messages it emitted before it found the block invalid. Compiling a block whole is what makes "an invalid block never reaches a client" true.                                                        |
+| A block that fails validation becomes an error part                                     | It becomes nothing in the transcript and a message to the model. `ResponseFormatRun` has `rejected()` for it, and a run corrects at most twice.                                                    | The reader has no use for the error. The model does.                                                                                                                                                                              |
+| `describeInput` returns what the model reads                                            | It returns that and what the transcript shows                                                                                                                                                      | The two differ: the model gets the action as data, the reader gets the surface's `userMessage`                                                                                                                                    |
+| `close()` ends the run                                                                  | `close()` ends a text block. An answer has one before a tool call and one after.                                                                                                                   | A block cannot span a tool call                                                                                                                                                                                                   |
+| The integrator passes catalogs at both ends                                             | Both ends default to the basic catalog. The host takes catalog definitions and teaches the model every component but media and `Icon` unless asked. The renderer takes extra catalogs as they are. | Media loads when it is drawn, and an icon needs a font the page may not have. What the model is not taught, it rarely writes, and the prompt is shorter.                                                                          |
+| `openUrl` runs on a user gesture and shows the destination before leaving               | `openUrl` opens nothing. It shows the address beside a link, and the user presses the link or cancels.                                                                                             | The press on the link is the gesture, and the destination cannot be missed                                                                                                                                                        |
+| A client without a renderer ignores `a2ui` parts                                        | It shows a line saying that an interface was left out                                                                                                                                              | A session made in one client and opened in another would otherwise show an answer with a hole in it                                                                                                                               |
+| A renderer entry for the element build                                                  | `@pi-web/chat/a2ui`, a chunk of its own built against the React the package carries                                                                                                                | As planned. The examples load it on demand.                                                                                                                                                                                       |
+| The compatibility table gains a column for A2UI                                         | Not done                                                                                                                                                                                           | It needs runs with real keys, like the rest of that table                                                                                                                                                                         |
+
 **Done when**
 
-- The feasibility result for `@a2ui/agent` in a page and in a service worker is
-  recorded, with bundle sizes.
-- With A2UI not turned on, no `@a2ui/*` module is in either example's bundle
-  and the request sent to the model is unchanged. A test asserts both.
-- With it on at both ends, the web example answers a request with a form, the
-  user submits it, and the model receives the action.
-- With it on in the host only, a client without the renderer gets plain text.
-- A reloaded page and a reconnected extension panel show the same surfaces as
-  before.
-- An invalid block never reaches a client, and the model receives the
-  validation error.
-- A surface cannot load media from an origin that is not allowed, and a test
-  asserts it.
-- An action submitted twice produces one run.
+| Criterion                                                                                                    | State                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The feasibility result for `@a2ui/agent` in a page and in a service worker is recorded, with sizes           | Done, above                                                                                                                                                                                                |
+| With A2UI off, no `@a2ui/*` module is in either example's bundle and the request to the model is as before   | Done. `scripts/check-bundle.mjs` looks for A2UI in every default page and in the service worker, and finds it in the builds that turn it on. A host test compares the request with and without the option. |
+| With it on at both ends, the web example answers with a form, the user submits it, the model gets the action | Done. The browser test drives `examples/web/a2ui.html` against a scripted model and reads the next request.                                                                                                |
+| With it on in the host only, a client without the renderer gets plain text                                   | Done, in the same test: the request carries no A2UI instructions                                                                                                                                           |
+| A reloaded page and a reconnected extension panel show the same surfaces                                     | Done. The extension is built a second time with A2UI on, and the test reloads the panel and opens a second one.                                                                                            |
+| An invalid block never reaches a client, and the model receives the validation error                         | Done, in host tests with a small format, in tests of the A2UI format, and in the browser                                                                                                                   |
+| A surface cannot load media from an origin that is not allowed, and a test asserts it                        | Done. The browser test watches the network: the allowed image loads, and nothing is requested from the other host.                                                                                         |
+| An action submitted twice produces one run                                                                   | Done. A host test sends one request three times, and the browser test double-clicks the button.                                                                                                            |
+
+**Not verified**
+
+- A real model. Every test uses a scripted one, so how often a model writes a
+  valid block, and how well it reads the instructions, is not measured.
+- The JSON notation in a browser. Unit tests cover it. The examples use the
+  compact notation.
+- Catalogs of an application's own. The option is passed through to the A2UI
+  libraries, and nothing here tests one.
+- Video and audio. They share the rule that images are tested with.
+- A browser other than Chrome.
+
+**Left for later milestones**
+
+- Surfaces that a later turn updates, which needs a state for the session on
+  both sides and a model that is told which surfaces exist.
+- Drawing a surface while its block arrives.
+- The function-call messages of A2UI 1.0, and A2UI in MCP tool results.
+- Actions during a run, with steering in v0.7.
+- The A2UI column of the compatibility table.
 
 ### v0.6 Tools and page integration
 
@@ -798,19 +852,26 @@ v0.5: an exact pin, and imports from the `a2ui` package only.
 
 **Bundle size.** From the example builds, for reference:
 
-| Artifact                                                         | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 |
-| ---------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ |
-| Web example, loaded with the page                                | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks |
-| Web example, OpenAI-compatible API chunk, loaded on first use    | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     |
-| Web example, Anthropic-compatible API chunk, loaded on first use | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     |
-| Extension example, side panel page                               | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     |
-| Extension example, service worker                                | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    |
-| `@pi-web/chat`, first load, with React inside                    |                   |                           |                   | 271 kB, 85 kB gz                     |
-| Chat app, on demand: reply formatting, highlighting, settings    |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                |
+| Artifact                                                                     | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 | v0.5                                      |
+| ---------------------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ | ----------------------------------------- |
+| Web example, loaded with the page                                            | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks | 461 kB, 147 kB gz                         |
+| Web example, OpenAI-compatible API chunk, loaded on first use                | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     | 421 kB, 94 kB gz                          |
+| Web example, Anthropic-compatible API chunk, loaded on first use             | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     | 218 kB, 59 kB gz                          |
+| Web example, the page with generated interface                               |                   |                           |                   |                                      | 1,419 kB, 409 kB gz                       |
+| Extension example, side panel page                                           | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     | 285 kB, 90 kB gz                          |
+| Extension example, service worker                                            | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    | 620 kB, 156 kB gz                         |
+| Extension example built with generated interface: side panel, service worker |                   |                           |                   |                                      | 816 kB, 234 kB gz and 1,383 kB, 361 kB gz |
+| `@pi-web/chat`, first load, with React inside                                |                   |                           |                   | 271 kB, 85 kB gz                     | 275 kB, 86 kB gz                          |
+| Chat app, on demand: reply formatting, highlighting, settings                |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                | 8 kB, 1.5 kB and 6 kB                     |
+| `@pi-web/chat/a2ui`, only when imported                                      |                   |                           |                   |                                      | 144 kB gz                                 |
 
 The web example's page grew in v0.4 by the chat app: the message catalog in two
 languages, the session list and the transcript. Its Markdown renderer, code
 highlighting and settings are not in that number. They load on first use.
+
+Generated interface is the largest thing an application can switch on. None of
+it is in a build that did not ask for it, and `scripts/check-bundle.mjs` holds
+the examples to that.
 
 The extension's service worker grew because it now carries the
 OpenAI-compatible API. v0.1 shipped the demo model only.

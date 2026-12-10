@@ -1,7 +1,9 @@
 import type { Message, Session, Usage } from "@pi-web/protocol";
 import {
+  Component,
   lazy,
   memo,
+  type ReactNode,
   Suspense,
   useLayoutEffect,
   useMemo,
@@ -10,7 +12,13 @@ import {
 } from "react";
 import { type Translate, useText } from "./i18n.js";
 import { DownIcon } from "./icons.js";
-import type { PartRenderers, ToolProps, ToolResultPart } from "./renderers.js";
+import type {
+  A2uiLabels,
+  A2uiRenderer,
+  PartRenderers,
+  ToolProps,
+  ToolResultPart,
+} from "./renderers.js";
 import { useStickToBottom } from "./use-stick-to-bottom.js";
 
 // Formatting is needed only once an answer arrives, so it loads on its own.
@@ -69,6 +77,34 @@ function ToolCard({ call, result }: ToolProps) {
   );
 }
 
+/** Generated interface is someone else's code drawing model output. A fault in it stays in its frame. */
+class Guard extends Component<
+  { fallback: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="pi-note" data-testid="a2ui-failed">
+        {this.props.fallback}
+      </p>
+    ) : (
+      this.props.children
+    );
+  }
+}
+
+/** What the transcript needs to draw generated interface and pass on what the user does in it. */
+interface Generated {
+  renderer: A2uiRenderer;
+  labels: A2uiLabels;
+  interactive: boolean;
+  onAction(message: unknown): void;
+}
+
 interface MessageProps {
   message: Message;
   /** The result of each tool call in the message, by position among its tool calls. */
@@ -77,6 +113,7 @@ interface MessageProps {
   paired: ReadonlySet<string>;
   renderers: PartRenderers;
   allowedOrigins: readonly string[];
+  generated?: Generated;
 }
 
 // A message that did not change keeps its identity, so only the one being written is drawn again.
@@ -87,6 +124,7 @@ const MessageView = memo(
     paired,
     renderers,
     allowedOrigins,
+    generated,
   }: MessageProps) {
     const t = useText();
     let call = 0;
@@ -149,6 +187,34 @@ const MessageView = memo(
               <ResultView result={part} />
             </div>
           );
+        case "a2ui": {
+          // Without a renderer the part cannot be drawn. The reader is told that something is missing.
+          if (!generated)
+            return (
+              <p key={key} className="pi-note" data-part="a2ui-unavailable">
+                {t("a2ui.unavailable")}
+              </p>
+            );
+          const { renderer, labels, interactive, onAction } = generated;
+          return (
+            <section
+              key={key}
+              className="pi-generated"
+              data-part="a2ui"
+              aria-label={t("a2ui.generated")}
+            >
+              <span className="pi-generated-label">{t("a2ui.generated")}</span>
+              <Guard fallback={labels.failed}>
+                <renderer.Part
+                  messages={part.messages}
+                  interactive={interactive}
+                  onAction={onAction}
+                  labels={labels}
+                />
+              </Guard>
+            </section>
+          );
+        }
         default:
           return null;
       }
@@ -175,6 +241,7 @@ const MessageView = memo(
     before.paired === after.paired &&
     before.renderers === after.renderers &&
     before.allowedOrigins === after.allowedOrigins &&
+    before.generated === after.generated &&
     before.results.length === after.results.length &&
     before.results.every((result, i) => result === after.results[i]),
 );
@@ -188,6 +255,12 @@ export interface TranscriptProps {
   renderers?: PartRenderers;
   /** Origins that images in a reply may be loaded from. */
   allowedOrigins?: readonly string[];
+  /** Draws generated interface. Without it such parts are left out. */
+  a2ui?: A2uiRenderer;
+  /** Whether generated interface may start a run now. */
+  interactive?: boolean;
+  /** The user pressed something in generated interface. */
+  onAction?: (message: unknown) => void;
 }
 
 /**
@@ -200,8 +273,29 @@ export function Transcript({
   error,
   renderers = NO_RENDERERS,
   allowedOrigins = NO_ORIGINS,
+  a2ui,
+  interactive = false,
+  onAction,
 }: TranscriptProps) {
   const t = useText();
+  const act = useRef(onAction);
+  act.current = onAction;
+  const generated = useMemo<Generated | undefined>(
+    () =>
+      a2ui && {
+        renderer: a2ui,
+        interactive,
+        onAction: (message) => act.current?.(message),
+        labels: {
+          failed: t("a2ui.failed"),
+          blocked: (host) => t("a2ui.blocked", { host }),
+          openLink: (url) => t("a2ui.link", { url }),
+          open: t("a2ui.open"),
+          cancel: t("action.cancel"),
+        },
+      },
+    [a2ui, interactive, t],
+  );
   const scroller = useRef<HTMLElement>(null);
   const [shown, setShown] = useState(WINDOW);
   // Distance from the end before earlier messages were added, to keep the reader's place.
@@ -291,6 +385,7 @@ export function Transcript({
             paired={paired}
             renderers={renderers}
             allowedOrigins={allowedOrigins}
+            generated={generated}
           />
         ))}
         {run?.status === "interrupted" && (

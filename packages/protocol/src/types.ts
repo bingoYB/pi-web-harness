@@ -76,7 +76,33 @@ export type Part =
       name: string;
       text: string;
       isError: boolean;
+    }
+  | {
+      /**
+       * Interface the model generated: A2UI messages from agent to renderer,
+       * checked by the host, in the order the model wrote them. The protocol
+       * does not look inside them. A client draws them only with a renderer
+       * for A2UI. Without one it shows that something was left out.
+       */
+      type: "a2ui";
+      messages: unknown[];
     };
+
+/** What a client can draw of A2UI, sent with a run. */
+export interface A2uiCapabilities {
+  /** The catalogs the client's renderer holds. */
+  supportedCatalogIds: string[];
+}
+
+/**
+ * A run's input that is not text the user typed. `a2ui.action` carries the
+ * A2UI `action` message a renderer built when the user pressed a button of a
+ * generated surface.
+ */
+export type StructuredInput = { kind: "a2ui.action"; message: unknown };
+
+/** What a run starts from. */
+export type RunInput = string | StructuredInput;
 
 /** A message as clients show it. The model-facing history is kept apart from it. */
 export interface Message {
@@ -308,6 +334,8 @@ export interface HostInfo {
   protocol: number[];
   /** Optional features, such as `"providers"` for a host with a provider registry. */
   capabilities: string[];
+  /** Present when the host can answer with A2UI: the specification version and its catalogs. */
+  a2ui?: { version: string; catalogIds: string[] };
 }
 
 /** What the browser reports about the origin's storage. */
@@ -336,9 +364,11 @@ export type Command = {
       type: "run.start";
       sessionId: string;
       requestId: string;
-      input: string;
+      input: RunInput;
       /** Omit to use the host's default model. */
       model?: ModelRef;
+      /** What this client can draw of A2UI. Omit, and the run contains none. */
+      a2ui?: A2uiCapabilities;
     }
   | { type: "run.cancel"; runId: string }
   | { type: "memory.put"; entry: MemoryEntry }

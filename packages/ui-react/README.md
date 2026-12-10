@@ -31,6 +31,7 @@ application's React. For an application without React, see
 | `features`      | all on     | `{ sessions, settings, modelPicker }`. Set one to `false` to hide it.                                                    |
 | `renderers`     |            | Your own drawing of a kind of part, or of one tool's calls                                                               |
 | `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                         |
+| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.     |
 | `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                              |
 | `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                  |
 | `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                   |
@@ -114,6 +115,9 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 - A remote image loads only from an origin in `media.allowedOrigins`, because
   loading an image address tells its server whatever the address contains.
 - Tool arguments and results are shown as preformatted text.
+- Generated interface is drawn only with the `a2ui` option, by a renderer that
+  has rules of its own for media and links. Without the option a part that
+  holds interface is replaced by a line saying so.
 
 ## Parts and hooks
 

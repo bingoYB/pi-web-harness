@@ -5,6 +5,8 @@
 // 1. The chat package's first load stays within its budget, and the parts
 //    that are needed later are chunks of their own.
 // 2. The React example has one copy of React, so `Chat` uses the page's.
+// 3. Generated interface is off by default: no A2UI code is in a page or a
+//    worker that did not ask for it.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -90,3 +92,51 @@ const copies = readdirSync(assets)
   );
 console.log(`examples/web: ${copies} copy of React`);
 assert.equal(copies, 1, "the React example bundles exactly one React");
+
+// Every A2UI catalog and message names the specification, on the host's side
+// and on the renderer's. A bundle without that address has no A2UI in it.
+const A2UI = "a2ui.org/specification";
+const has = (file) => readFileSync(file, "utf8").includes(A2UI);
+/** The scripts a built page loads at once. */
+function pageGraph(dist, page) {
+  const files = new Set();
+  const html = readFileSync(join(dist, page), "utf8");
+  for (const [, script] of html.matchAll(/src="\/?(assets\/[^"]+\.js)"/g))
+    staticGraph(join(dist, script), files);
+  assert.ok(files.size > 0, `${page} loads scripts`);
+  return [...files];
+}
+// The chat package offers the renderer as an entry of its own. The chat itself does not load it.
+assert.deepEqual([...initial, ...element].filter(has), []);
+const chatA2ui = staticGraph(join(chat, "a2ui.js"));
+assert.ok([...chatA2ui].some(has));
+console.log(
+  `@pi-web/chat/a2ui adds ${kB([...chatA2ui].filter((file) => !initial.has(file)).reduce((sum, file) => sum + gzip(file), 0))} gzip, only when imported`,
+);
+const web = join(root, "examples/web/dist");
+for (const page of ["index.html", "embed.html", "element.html"])
+  assert.deepEqual(
+    pageGraph(web, page).filter(has),
+    [],
+    `examples/web ${page} loads no A2UI code`,
+  );
+const extension = join(root, "examples/extension/dist");
+for (const page of ["index.html", "options.html"])
+  assert.deepEqual(
+    pageGraph(extension, page).filter(has),
+    [],
+    `examples/extension ${page} loads no A2UI code`,
+  );
+assert.ok(
+  !has(join(extension, "background.js")),
+  "the extension's service worker has no A2UI code",
+);
+// The check can tell: the page and the build that turn it on do have it.
+const variant = join(root, "examples/extension/dist-a2ui");
+assert.ok(pageGraph(web, "a2ui.html").some(has));
+assert.ok(pageGraph(variant, "index.html").some(has));
+assert.ok(has(join(variant, "background.js")));
+const total = (files) => kB(files.reduce((sum, file) => sum + gzip(file), 0));
+console.log(
+  `A2UI is only where it was asked for. With it: worker ${kB(gzip(join(variant, "background.js")))} gzip (without: ${kB(gzip(join(extension, "background.js")))}), side panel ${total(pageGraph(variant, "index.html"))} (without: ${total(pageGraph(extension, "index.html"))})`,
+);

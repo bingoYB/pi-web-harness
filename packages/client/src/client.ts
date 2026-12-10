@@ -1,4 +1,5 @@
 import {
+  type A2uiCapabilities,
   type ClientTransport,
   type Command,
   HarnessError,
@@ -22,6 +23,7 @@ import {
   type ProbeResult,
   type ProviderInfo,
   type ProviderProfile,
+  type RunInput,
   type Session,
   type SessionEvent,
   type SessionPage,
@@ -265,10 +267,13 @@ export function createClient(transport: ClientTransport) {
     runs: {
       async start(input: {
         sessionId: string;
-        input: string;
+        /** Text, or a structured input such as an action on generated interface. */
+        input: RunInput;
         requestId?: string;
         /** One of the user's models. Omit to run on the host's default model. */
         model?: ModelRef;
+        /** What this client can draw of A2UI. Omit, and the answer is text. */
+        a2ui?: A2uiCapabilities;
       }) {
         const result = await send({
           type: "run.start",

@@ -1,4 +1,5 @@
 import type { HarnessClient } from "@pi-web/client";
+import type { RunInput } from "@pi-web/protocol";
 import {
   forwardRef,
   lazy,
@@ -29,7 +30,7 @@ import {
   PlusIcon,
 } from "./icons.js";
 import type { EndpointKind } from "./provider-settings.js";
-import type { PartRenderers } from "./renderers.js";
+import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { SessionList } from "./session-list.js";
 import { chatRoot } from "./shadow.js";
 import { Transcript } from "./transcript.js";
@@ -68,6 +69,12 @@ export interface ChatOptions {
   renderers?: PartRenderers;
   /** Images in replies load only from these origins, for example `https://cdn.example.com`. */
   media?: { allowedOrigins?: readonly string[] };
+  /**
+   * Draws interface the model generates, from `createA2uiRenderer` of
+   * `@pi-web/a2ui/react`. Off by default: without it answers are text, and
+   * none of that code is loaded. The host has to offer A2UI as well.
+   */
+  a2ui?: A2uiRenderer;
   /** Floating layout: whether the window starts open. Default false. */
   defaultOpen?: boolean;
   /** Floating layout: called when the window opens or closes. */
@@ -112,6 +119,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     features = NO_FEATURES,
     renderers,
     media,
+    a2ui,
     defaultOpen = false,
     onOpenChange,
     providerKinds,
@@ -154,7 +162,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     setView("chat");
     setSidebar(false);
   }, []);
-  const chat = useChat(client, selected, setSelected);
+  const chat = useChat(client, selected, setSelected, a2ui?.capabilities);
   const { session, running } = chat;
 
   // The newest session opens first, as the place the user most likely left off.
@@ -222,11 +230,18 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
 
   const { send: start } = chat;
   const send = useCallback(
-    async (text: string) => {
+    async (text: RunInput) => {
       const accepted = await start(text, parseModelKey(model));
       return accepted;
     },
     [start, model],
+  );
+  // What the user does in generated interface is the input of the next run.
+  const act = useCallback(
+    (message: unknown) => {
+      void send({ kind: "a2ui.action", message });
+    },
+    [send],
   );
   useImperativeHandle(
     ref,
@@ -325,6 +340,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                   role="status"
                   data-testid="run-status"
                   data-status={chat.status}
+                  data-run={chat.run?.id}
                 >
                   {t(`status.${chat.status}`)}
                 </span>
@@ -423,6 +439,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     error={chat.error}
                     renderers={renderers}
                     allowedOrigins={media?.allowedOrigins}
+                    a2ui={a2ui}
+                    interactive={chat.canSend}
+                    onAction={act}
                   />
                   <Composer
                     value={draft}

@@ -1,0 +1,72 @@
+{
+  "name": "@pi-web/a2ui",
+  "version": "0.1.0",
+  "description": "Opt-in generated interface for Pi Web Harness: A2UI on the host and in the chat.",
+  "keywords": [
+    "pi",
+    "agent",
+    "browser",
+    "llm",
+    "a2ui",
+    "generative-ui"
+  ],
+  "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/a2ui#readme",
+  "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bingoYB/pi-web-harness.git",
+    "directory": "packages/a2ui"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./host": "./src/host.ts",
+    "./react": "./src/react.tsx"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@a2ui/agent": "0.3.0",
+    "@a2ui/react": "0.17.0",
+    "@a2ui/web_core": "0.17.0",
+    "@pi-web/protocol": "workspace:*",
+    "@pi-web/runtime-host": "workspace:*",
+    "@pi-web/ui-react": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20",
+    "react-dom": ">=18 <20"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "publishConfig": {
+    "exports": {
+      "./host": {
+        "types": "./dist/host.d.ts",
+        "import": "./dist/host.js"
+      },
+      "./react": {
+        "types": "./dist/react.d.ts",
+        "import": "./dist/react.js"
+      }
+    }
+  }
+}

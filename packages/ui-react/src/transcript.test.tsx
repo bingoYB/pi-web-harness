@@ -2,7 +2,7 @@ import type { Message, Part, Session } from "@pi-web/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { createTranslator, TextContext } from "./i18n.js";
-import type { PartRenderers } from "./renderers.js";
+import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { Transcript } from "./transcript.js";
 
 const usage = {
@@ -39,6 +39,15 @@ const html = (
       <Transcript session={value} renderers={renderers} error={error} />
     </TextContext.Provider>,
   );
+/** A renderer that writes down what it was given. */
+const testRenderer: A2uiRenderer = {
+  capabilities: { supportedCatalogIds: ["test"] },
+  Part: ({ messages, interactive, labels }) => (
+    <output data-interactive={interactive}>
+      {JSON.stringify(messages)} {labels.blocked("example.com")}
+    </output>
+  ),
+};
 const count = (out: string, needle: string) => out.split(needle).length - 1;
 
 const toolRun = () => [
@@ -139,6 +148,48 @@ describe("the transcript", () => {
     );
     expect(interrupted).toContain("This run was interrupted.");
     expect(html(null, undefined, "Host is gone")).toContain("Host is gone");
+  });
+
+  it("draws generated interface with the given renderer, in a frame that says what it is", () => {
+    const part: Part = {
+      type: "a2ui",
+      messages: [{ version: "1.0", createSurface: { surfaceId: "<b>s</b>" } }],
+    };
+    const messages = [message("assistant", text("Here:"), part, text("Done"))];
+    const draw = (interactive: boolean) =>
+      renderToStaticMarkup(
+        <TextContext.Provider value={createTranslator("en")}>
+          <Transcript
+            session={session(messages)}
+            a2ui={testRenderer}
+            interactive={interactive}
+          />
+        </TextContext.Provider>,
+      );
+    const out = draw(true);
+    expect(out).toContain('data-part="a2ui"');
+    expect(out).toContain('aria-label="Generated interface"');
+    expect(out).toContain('data-interactive="true"');
+    expect(out).toContain("Media from example.com was not loaded.");
+    // The messages reach the renderer as data. Nothing of them is markup here.
+    expect(out).not.toContain("<b>s</b>");
+    expect(out.indexOf("Here:")).toBeLessThan(out.indexOf("data-part"));
+    expect(out.indexOf("data-part")).toBeLessThan(out.indexOf("Done"));
+    expect(draw(false)).toContain('data-interactive="false"');
+  });
+
+  it("says that interface is left out when it has no renderer, and keeps the text", () => {
+    const out = html(
+      session([
+        message("assistant", text("Before"), {
+          type: "a2ui",
+          messages: [{ version: "1.0", createSurface: { surfaceId: "s" } }],
+        }),
+      ]),
+    );
+    expect(out).toContain("Before");
+    expect(out).toContain('data-part="a2ui-unavailable"');
+    expect(out).not.toContain("createSurface");
   });
 
   it("invites a first message when there is nothing yet", () => {

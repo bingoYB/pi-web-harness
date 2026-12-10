@@ -1,4 +1,4 @@
-import type { Message, Part } from "@pi-web/protocol";
+import type { A2uiCapabilities, Message, Part } from "@pi-web/protocol";
 import type { ComponentType } from "react";
 
 export type TextPart = Extract<Part, { type: "text" }>;
@@ -31,4 +31,36 @@ export interface PartRenderers {
   /** Every tool call that has no renderer of its own in `tools`. */
   toolCall?: ComponentType<ToolProps>;
   tools?: Record<string, ComponentType<ToolProps>>;
+}
+
+/** The few sentences a renderer of generated interface shows, in the chat's language. */
+export interface A2uiLabels {
+  /** Shown in place of a surface that could not be drawn. */
+  failed: string;
+  /** Shown in place of media from an origin that is not allowed. */
+  blocked(host: string): string;
+  /** Asks whether to open a link the surface wants to open. */
+  openLink(url: string): string;
+  open: string;
+  cancel: string;
+}
+
+export interface A2uiPartProps {
+  /** The A2UI messages of one block of an answer. They are model output: untrusted. */
+  messages: readonly unknown[];
+  /** False while the surface must not start a run, because one is going or being sent. */
+  interactive: boolean;
+  /** The user pressed something. `message` is the A2UI `action` message for the host. */
+  onAction(message: unknown): void;
+  labels: A2uiLabels;
+}
+
+/**
+ * Draws generated interface. `@pi-web/a2ui/react` makes one. Without one, a
+ * chat tells the host nothing about A2UI and answers stay text.
+ */
+export interface A2uiRenderer {
+  /** Sent with every run, so that the host knows what this client can draw. */
+  capabilities: A2uiCapabilities;
+  Part: ComponentType<A2uiPartProps>;
 }

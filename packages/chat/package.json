@@ -24,7 +24,8 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./element": "./src/element.ts"
+    "./element": "./src/element.ts",
+    "./a2ui": "./src/a2ui.ts"
   },
   "files": [
     "dist"
@@ -33,6 +34,7 @@
     "build": "vite build && tsc -p tsconfig.build.json"
   },
   "dependencies": {
+    "@pi-web/a2ui": "workspace:*",
     "@pi-web/client": "workspace:*",
     "@pi-web/protocol": "workspace:*",
     "@pi-web/ui-react": "workspace:*",
@@ -53,6 +55,10 @@
       "./element": {
         "types": "./dist/element.d.ts",
         "import": "./dist/element.js"
+      },
+      "./a2ui": {
+        "types": "./dist/a2ui.d.ts",
+        "import": "./dist/a2ui.js"
       }
     }
   }

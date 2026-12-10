@@ -12,6 +12,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import {
+  checkA2ui,
+  checkA2uiCsp,
+  checkA2uiEmbed,
+  checkExtensionA2ui,
+} from "./a2ui-fixture.mjs";
 import { checkSession, completeRun, openChat } from "./chat.mjs";
 import {
   checkAccessibility,
@@ -87,6 +93,10 @@ try {
       file: "/embed.html",
       headers: { "Content-Security-Policy": STRICT_POLICY },
     },
+    "/csp-a2ui": {
+      file: "/a2ui.html",
+      headers: { "Content-Security-Policy": STRICT_POLICY },
+    },
     ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
   });
   const url = server.url;
@@ -135,6 +145,16 @@ try {
   );
   await checkStrictCsp(context, url);
   console.log("PASS strict Content Security Policy without an exception");
+  await checkA2ui(page, url);
+  console.log(
+    "PASS generated interface: form drawn and submitted once, invalid block withheld, same after reload, links and media contained, text without a renderer",
+  );
+  await checkA2uiCsp(context, url);
+  console.log(
+    "PASS generated interface under a strict Content Security Policy",
+  );
+  await checkA2uiEmbed(page, url);
+  console.log("PASS generated interface in a page without a framework");
   await checkKeyboard(page, url);
   console.log(
     "PASS keyboard only: open, write, send, reach every control, close",
@@ -184,6 +204,22 @@ try {
       extensionId,
       { panel, page },
       endpoint,
+    );
+    // The same extension built with generated interface, as a second extension with its own storage.
+    const withA2ui = join(temp, "extension-a2ui");
+    await cp(resolve(root, "examples/extension/dist-a2ui"), withA2ui, {
+      recursive: true,
+    });
+    const loaded = await cdp.send("Extensions.loadUnpacked", {
+      path: withA2ui,
+    });
+    await checkExtensionA2ui(
+      context,
+      loaded.id,
+      manifest.side_panel.default_path,
+    );
+    console.log(
+      "PASS generated interface in the extension: checked in the service worker, drawn in the panel, same after reconnect",
     );
   }
 } finally {

@@ -20,6 +20,7 @@ export {
   isUsage,
 } from "./guards.js";
 export {
+  type A2uiCapabilities,
   type ClientTransport,
   type Command,
   type HarnessEvent,
@@ -40,12 +41,14 @@ export {
   type Run,
   type RunError,
   type RunErrorCode,
+  type RunInput,
   type RunStatus,
   type Session,
   type SessionEvent,
   type SessionPage,
   type SessionSummary,
   type StorageUsage,
+  type StructuredInput,
   type TaskEvent,
   type TaskInfo,
   type TaskRef,

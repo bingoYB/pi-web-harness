@@ -11,13 +11,14 @@ pnpm dev:web
 Open the URL that Vite prints, and open the assistant with the button in the
 corner.
 
-| Page            | File                   | Shows                                                                                        |
-| --------------- | ---------------------- | -------------------------------------------------------------------------------------------- |
-| `/`             | `src/main.tsx`         | A React application that renders `Chat` as a floating window, on its own React               |
-| `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own |
-| `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                             |
-| all three       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                         |
-| `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                 |
+| Page            | File                   | Shows                                                                                         |
+| --------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| `/`             | `src/main.tsx`         | A React application that renders `Chat` as a floating window, on its own React                |
+| `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own  |
+| `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                              |
+| `/a2ui.html`    | `src/a2ui.tsx`         | Generated interface: A2UI turned on in the host and in the chat. The demo model writes a form |
+| all pages       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                          |
+| `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                  |
 
 ## Models
 
@@ -45,6 +46,20 @@ origin to serve:
 In gateway mode the conversation and any tool result the model reads are sent to
 that gateway. The chat shows neither a model picker nor settings, because the
 host has one fixed model.
+
+## Generated interface
+
+`/a2ui.html` is the only page that imports `@pi-web/a2ui`, so the other pages
+carry none of its code. Send any message: the offline demo model answers with a
+form, and what you submit comes back as the next answer. With a provider of
+your own, ask for something that needs several values.
+
+| Address                   | Shows                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `/a2ui.html`              | The defaults: no media components, no origin allowed                                  |
+| `/a2ui.html?media=1`      | The model may use images, video and audio, and they load from this origin only        |
+| `/a2ui.html?renderer=off` | A chat without the renderer. The host is not asked for interface and answers in text. |
+| `/embed.html?a2ui=1`      | The same with `mountChat`, both halves loaded on demand                               |
 
 ## Things to try
 

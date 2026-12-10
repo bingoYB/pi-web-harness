@@ -9,9 +9,11 @@ import type {
   ClientTransport,
   ModelInfo,
   ModelRef,
+  Part,
   ProbeResult,
   ProviderInfo,
   ProviderProfile,
+  StructuredInput,
   TaskRef,
 } from "@pi-web/protocol";
 
@@ -127,6 +129,51 @@ export interface TaskDefinition<TInput = unknown, TOutput = unknown>
   ): TaskRequest | Promise<TaskRequest>;
 }
 
+/** What a response format makes of an input that is not text. */
+export interface InputDescription {
+  /** What the model is told. */
+  model: string;
+  /** What the transcript shows as the user's message. */
+  shown: string;
+}
+
+/** One run's use of a response format. */
+export interface ResponseFormatRun {
+  /** Added to the system prompt of this run. */
+  systemPrompt: string;
+  /** More text of the current text block of the answer. Returns the parts that are complete. */
+  feed(text: string): Part[];
+  /** The text block ended. Returns what was held back. The next `feed` starts a new block. */
+  close(): Part[];
+  /**
+   * Called after each assistant message. Returns what to tell the model about
+   * the blocks of that message the format refused, or nothing.
+   */
+  rejected?(): string | undefined;
+}
+
+/**
+ * A way to answer with more than text. The host stays free of the format's
+ * code: it passes the model's text through `feed` and stores the parts that
+ * come back.
+ */
+export interface ResponseFormat {
+  /** `"a2ui"` is the id the protocol carries capabilities for. */
+  id: string;
+  /** What `hello` reports for the format. */
+  info?: { version: string; catalogIds: string[] };
+  /**
+   * Called once per run with what the client said it can draw. Returns
+   * nothing when the client cannot draw this format: the run is then plain text.
+   */
+  begin(capabilities: unknown): ResponseFormatRun | undefined;
+  /**
+   * Turns a structured input into text. Returns nothing for a kind it does
+   * not know, and throws for one it knows but finds invalid.
+   */
+  describeInput?(input: StructuredInput): InputDescription | undefined;
+}
+
 export interface RuntimeOptions {
   /** One fixed model, wired in by the application. Give it together with `streamFn`. */
   model?: HostModel;
@@ -141,6 +188,12 @@ export interface RuntimeOptions {
   beforeToolCall?: AgentOptions["beforeToolCall"];
   /** Single-purpose model calls that clients invoke by name. */
   tasks?: TaskDefinition[];
+  /**
+   * Ways a run can answer with more than text, such as generated interface.
+   * None by default: the request to the model and the parts of an answer are
+   * then exactly what they are without this option.
+   */
+  responseFormats?: ResponseFormat[];
   /** Defaults to a process-local store. Pass an IndexedDB store for durability. */
   store?: Store;
 }

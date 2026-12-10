@@ -23,12 +23,17 @@ export {
   useText,
   zhCN,
 } from "./i18n.js";
+export { imageSource, safeLink } from "./markdown.js";
+export { default as Markdown } from "./markdown-view.js";
 export {
   type EndpointKind,
   ProviderSettings,
   type ProviderSettingsProps,
 } from "./provider-settings.js";
 export type {
+  A2uiLabels,
+  A2uiPartProps,
+  A2uiRenderer,
   PartProps,
   PartRenderers,
   TextPart,

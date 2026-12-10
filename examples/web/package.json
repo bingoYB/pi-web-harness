@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "catalog:",
+    "@pi-web/a2ui": "workspace:*",
     "@pi-web/adapter-web": "workspace:*",
     "@pi-web/chat": "workspace:*",
     "@pi-web/model-pi-ai": "workspace:*",

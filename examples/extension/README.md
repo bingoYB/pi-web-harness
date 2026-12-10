@@ -15,14 +15,28 @@ Then, in Chrome or Edge 116 or newer:
 4. Send a message. The agent reads your selection, or the page text if nothing
    is selected.
 
-| File                        | Shows                                                                                                     |
-| --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `src/background.ts`         | Starting the host in the service worker, with a provider registry and a tool that uses `chrome.scripting` |
-| `src/main.tsx`              | Connecting from the side panel and filling it with `Chat`, with labels of its own                         |
-| `src/options.tsx`           | The options page: `ProviderSettings`, with a permission request for the endpoint                          |
-| `public/manifest.json`      | The permissions: `sidePanel`, `activeTab`, `scripting`, and optional host access for endpoints            |
-| `vite.config.ts`            | Building the two pages                                                                                    |
-| `vite.background.config.ts` | Building the service worker as a single classic script                                                    |
+| File                                          | Shows                                                                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/background.ts`                           | Starting the host in the service worker, with a provider registry and a tool that uses `chrome.scripting` |
+| `src/main.tsx`                                | Connecting from the side panel and filling it with `Chat`, with labels of its own                         |
+| `src/options.tsx`                             | The options page: `ProviderSettings`, with a permission request for the endpoint                          |
+| `public/manifest.json`                        | The permissions: `sidePanel`, `activeTab`, `scripting`, and optional host access for endpoints            |
+| `vite.config.ts`                              | Building the two pages                                                                                    |
+| `vite.background.config.ts`                   | Building the service worker as a single classic script                                                    |
+| `src/a2ui-host.on.ts`, `src/a2ui-panel.on.ts` | The two halves of generated interface, swapped in by `--mode a2ui`                                        |
+
+## Generated interface
+
+The default build has no A2UI code. To try the extension with it:
+
+```sh
+pnpm --filter @pi-web/example-extension build:a2ui
+```
+
+Load `examples/extension/dist-a2ui` the same way. The service worker then
+checks what the model writes, and the side panel draws it. The offline demo
+model answers with a form. The service worker is about twice as large in this
+build, because a worker carries everything it registers.
 
 ## Models
 

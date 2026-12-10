@@ -3,9 +3,12 @@ export { defineTask } from "./tasks.js";
 export type {
   HostModel,
   HostTool,
+  InputDescription,
   ModelBinding,
   ModelResolver,
   ProviderRegistry,
+  ResponseFormat,
+  ResponseFormatRun,
   RuntimeHost,
   RuntimeOptions,
   TaskContext,

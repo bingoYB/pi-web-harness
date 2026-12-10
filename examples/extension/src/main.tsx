@@ -4,6 +4,7 @@ import {
 } from "@pi-web/adapter-webextension/client";
 import { Chat } from "@pi-web/ui-react";
 import { createRoot } from "react-dom/client";
+import { a2ui } from "./a2ui-panel";
 import "./panel.css";
 
 const container = document.getElementById("root");
@@ -18,6 +19,7 @@ createRoot(container).render(
     providerKinds={["openai-compatible"]}
     // Asks for host access to the endpoint that was entered, and nothing wider.
     requestAccess={requestEndpointPermission}
+    a2ui={a2ui}
     messages={{
       "chat.title": "网页文档助手",
       "chat.empty":

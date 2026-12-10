@@ -1,4 +1,5 @@
 import {
+  type A2uiCapabilities,
   type Command,
   type HarnessEvent,
   type HostInfo,
@@ -34,6 +35,11 @@ const strings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((s) => typeof s === "string");
 const count = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+const isA2uiCapabilities = (a: unknown): a is A2uiCapabilities =>
+  record(a) && strings(a.supportedCatalogIds);
+const isA2uiInfo = (a: unknown): a is NonNullable<HostInfo["a2ui"]> =>
+  record(a) && typeof a.version === "string" && strings(a.catalogIds);
 
 export function isMemoryEntry(e: unknown): e is MemoryEntry {
   return (
@@ -173,8 +179,12 @@ export function isCommand(c: unknown): c is Command {
       return (
         identifier(c.sessionId) &&
         identifier(c.requestId) &&
-        identifier(c.input) &&
-        optional(c.model, isModelRef)
+        (identifier(c.input) ||
+          (record(c.input) &&
+            c.input.kind === "a2ui.action" &&
+            record(c.input.message))) &&
+        optional(c.model, isModelRef) &&
+        optional(c.a2ui, isA2uiCapabilities)
       );
     case "provider.put":
       return isProviderProfile(c.provider);
@@ -290,6 +300,8 @@ function isPart(p: unknown): p is Part {
         text(p.text) &&
         flag(p.isError)
       );
+    case "a2ui":
+      return Array.isArray(p.messages) && p.messages.every(record);
     default:
       return false;
   }
@@ -400,7 +412,8 @@ export function isHostInfo(h: unknown): h is HostInfo {
     record(h) &&
     Array.isArray(h.protocol) &&
     h.protocol.every((v) => Number.isSafeInteger(v)) &&
-    strings(h.capabilities)
+    strings(h.capabilities) &&
+    optional(h.a2ui, isA2uiInfo)
   );
 }
 

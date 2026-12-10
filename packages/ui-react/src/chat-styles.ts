@@ -219,6 +219,34 @@ export const chatStyles = `
 .pi-details > summary { cursor: pointer; width: fit-content; border-radius: 4px; }
 .pi-details > .pi-text { margin-top: 4px; padding-inline-start: 10px; border-inline-start: 2px solid var(--_border); }
 .pi-tool { margin: 0 0 0.6em; border: 1px solid var(--_border); border-radius: 6px; overflow: hidden; }
+.pi-generated {
+  margin: 0 0 0.6em; padding: 1.6em 0.75em 0.75em; position: relative;
+  border: 1px dashed var(--_border); border-radius: 6px; overflow: auto;
+  color-scheme: inherit;
+  --a2ui-color-background: transparent;
+  --a2ui-color-on-background: var(--_text);
+  --a2ui-color-surface: var(--_surface);
+  --a2ui-color-on-surface: var(--_text);
+  --a2ui-color-primary: var(--_accent);
+  --a2ui-color-on-primary: var(--_on-accent);
+  --a2ui-color-border: var(--_border);
+  --a2ui-color-input: var(--_bg);
+  --a2ui-color-on-input: var(--_text);
+  --a2ui-font-size: 1em;
+}
+.pi-generated-label {
+  position: absolute; top: 0.3em; left: 0.75em;
+  font-size: 0.75em; color: var(--_muted); letter-spacing: 0.02em;
+}
+.pi-generated-ask {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em;
+  margin-top: 0.6em; padding-top: 0.6em; border-top: 1px solid var(--_border);
+  overflow-wrap: anywhere;
+}
+.pi-generated-blocked {
+  display: inline-block; padding: 0.3em 0.5em; border: 1px dashed var(--_border);
+  border-radius: 4px; color: var(--_muted); font-size: 0.9em;
+}
 .pi-tool > details > summary {
   display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; background: var(--_surface);
 }

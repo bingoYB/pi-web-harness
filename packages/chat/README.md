@@ -87,5 +87,9 @@ mountChat(element, {
   they are first needed. A budget in CI keeps it there.
 - **The element it is mounted on decides its size.** Give an inline chat's
   element a height.
+- **Generated interface is an entry of its own.** `createA2uiRenderer` from
+  `@pi-web/chat/a2ui` is the renderer of [`@pi-web/a2ui`](../a2ui), built
+  against the React in this package. Pass its result as `a2ui`. It adds about
+  144 kB gzipped, and only to a page that imports it.
 
 Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md#122-the-chat-app) for the design.

@@ -28,7 +28,11 @@ export default defineConfig({
     target: "es2022",
     minify: false,
     lib: {
-      entry: { index: "src/index.ts", element: "src/element.ts" },
+      entry: {
+        index: "src/index.ts",
+        element: "src/element.ts",
+        a2ui: "src/a2ui.ts",
+      },
       formats: ["es"],
     },
     rollupOptions: {

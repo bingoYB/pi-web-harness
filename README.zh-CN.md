@@ -10,7 +10,7 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.4，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> **状态：v0.5，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
 > 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -70,7 +70,7 @@ flowchart LR
 | 增量事件，漏掉事件后自动重新同步                 | 可用                                                                                              |
 | 运行失败或取消后保留模型历史                     | 可用，保留到最后一条完成的消息                                                                    |
 | 工具审批、内容脚本工具、MCP                      | 尚未支持                                                                                          |
-| 基于 A2UI 的生成式 UI（可选开启）                | 尚未支持                                                                                          |
+| 基于 A2UI 的生成式 UI（可选开启）                | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                |
 | npm 包                                           | 尚未发布                                                                                          |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
@@ -208,6 +208,34 @@ chat.send("总结这个页面");
 
 也可以基于 Hook 自行实现 UI：`useSessions`、`useChat`、`useSession`、`useProviders` 和 `useModels`。
 完整的选项、自定义属性和部件列表见 [packages/ui-react](./packages/ui-react)。
+
+### 生成式界面
+
+借助 [A2UI](https://a2ui.org)，模型可以用一个表单或一组按钮来回答，而不是用文字提问；用户在其中的操作就是下一次运行的输入。
+它只有在两端都开启时才生效，在那之前，你的包里没有它的任何代码。
+
+```ts
+// 创建 Host 的地方。
+import { createA2uiFormat } from "@pi-web/a2ui/host";
+
+const { client } = await createWebHarness({
+  // ...
+  responseFormats: [createA2uiFormat()],
+});
+```
+
+```tsx
+// 绘制对话的地方。
+import { createA2uiRenderer } from "@pi-web/a2ui/react";
+
+const a2ui = createA2uiRenderer();
+
+<Chat client={client} a2ui={a2ui} />;
+```
+
+模型写出的每个块，都要先经过 Host 校验，客户端才会看到；不合法时 Host 会告诉模型原因。
+surface 不能从你没有允许的来源加载媒体，不能在用户确认地址之前打开链接，也只能通过用户点击的按钮把内容传给模型。
+使用 `mountChat` 时，从 `@pi-web/chat/a2ui` 取得渲染器。细节和限制见 [packages/a2ui](./packages/a2ui)。
 
 ### 工具
 
@@ -427,6 +455,7 @@ const entries = await client.memory.search("user", "简短", ["style"]);
 | [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host 与页面客户端                                 |
 | [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook             |
 | [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React |
+| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器 |
 
 ## 仓库结构
 

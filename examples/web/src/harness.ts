@@ -3,13 +3,25 @@ import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool, ResponseFormat } from "@pi-web/runtime-host";
+
+interface Extras {
+  /** Ways to answer with more than text. The page that wants one brings its code. */
+  responseFormats?: ResponseFormat[];
+  /** What the offline demo model answers to an input, instead of reading the document. */
+  demoReply?: (input: string) => string | undefined;
+  /** Keeps the sessions of a page apart from those of the other pages. */
+  database?: string;
+}
 
 /**
  * Start the harness of the example pages. `readText` is the page's side of
  * the one tool the agent has: it returns the document on screen.
  */
-export async function startHarness(readText: () => string) {
+export async function startHarness(
+  readText: () => string,
+  { responseFormats, demoReply, database = "document" }: Extras = {},
+) {
   const readDocument: HostTool = {
     name: "read_document",
     label: "读取编辑器文档",
@@ -22,7 +34,9 @@ export async function startHarness(readText: () => string) {
   // `?model=` switches to gateway mode: one fixed model behind the application's own backend.
   const gatewayModel = new URLSearchParams(location.search).get("model");
   const store = createIndexedDBStore(
-    gatewayModel ? "pi-web-gateway-demo" : "pi-web-document-demo",
+    gatewayModel
+      ? `pi-web-gateway-${database === "document" ? "demo" : database}`
+      : `pi-web-${database}-demo`,
   );
   const { client } = await createWebHarness({
     ...(gatewayModel
@@ -36,11 +50,12 @@ export async function startHarness(readText: () => string) {
             store,
             kinds: [openAICompatible, anthropicCompatible],
             // Runs until the user picks a model, so the example works offline.
-            fallback: createDemoModel(),
+            fallback: createDemoModel({ reply: demoReply }),
           }),
         }),
     store,
     tools: [readDocument],
+    responseFormats,
   });
   return { client, gatewayModel };
 }

@@ -6,6 +6,7 @@ import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import type { HostTool } from "@pi-web/runtime-host";
+import { demoReply, responseFormats } from "./a2ui-host";
 
 const readDocument: HostTool = {
   name: "read_document",
@@ -50,10 +51,11 @@ startExtensionHost({
     // A service worker cannot load code on demand, so every kind listed here is in its bundle.
     kinds: [openAICompatible],
     // Runs until the user picks a model, so the example works offline.
-    fallback: createDemoModel(),
+    fallback: createDemoModel({ reply: demoReply }),
     canReach: hasEndpointPermission,
   }),
   tools: [readDocument],
+  responseFormats,
 });
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });

@@ -12,7 +12,7 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.4, experimental.** The runtime, both adapters and the examples
+> **Status: v0.5, experimental.** The runtime, both adapters and the examples
 > work and are covered by tests. Packages are not published to npm yet and the
 > API will change. See [what works today](#what-works-today).
 
@@ -78,7 +78,7 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Incremental events, with resynchronization after a missed one          | Yes                                                                                                                                         |
 | Model history kept when a run fails or is cancelled                    | Yes, up to the last finished message                                                                                                        |
 | Tool approval prompts, content-script tools, MCP                       | Not yet                                                                                                                                     |
-| Generative UI through A2UI, opt-in                                     | Not yet                                                                                                                                     |
+| Generative UI through A2UI, opt-in                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                        |
 | npm packages                                                           | Not yet                                                                                                                                     |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
@@ -227,6 +227,39 @@ Make it yours without forking it:
 Or build your own UI on the hooks: `useSessions`, `useChat`, `useSession`,
 `useProviders` and `useModels`. The full list of options, custom properties and
 parts is in [packages/ui-react](./packages/ui-react).
+
+### Generated interface
+
+With [A2UI](https://a2ui.org) the model can answer with a form or a set of
+buttons instead of asking in text, and what the user does there is the input of
+the next run. It is off unless you turn it on at both ends, and until then none
+of its code is in your bundle.
+
+```ts
+// Where the host is created.
+import { createA2uiFormat } from "@pi-web/a2ui/host";
+
+const { client } = await createWebHarness({
+  // ...
+  responseFormats: [createA2uiFormat()],
+});
+```
+
+```tsx
+// Where the chat is drawn.
+import { createA2uiRenderer } from "@pi-web/a2ui/react";
+
+const a2ui = createA2uiRenderer();
+
+<Chat client={client} a2ui={a2ui} />;
+```
+
+The host checks every block the model writes before a client sees it, and
+tells the model when one is not valid. A surface cannot load media from an
+origin you did not allow, cannot open a link without the user confirming the
+address, and reaches the model only through the button the user presses. With
+`mountChat`, take the renderer from `@pi-web/chat/a2ui`. Details and limits are
+in [packages/a2ui](./packages/a2ui).
 
 ### Tools
 
@@ -452,17 +485,18 @@ const entries = await client.memory.search("user", "short", ["style"]);
 
 ## Packages
 
-| Package                                                           | Role                                                                                    |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                     |
-| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                   |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                     |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                 |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                            |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host and page client                                                 |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                  |
-| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside         |
+| Package                                                           | Role                                                                                                |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                                 |
+| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                               |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                 |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                             |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model             |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                                        |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host and page client                                                             |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                              |
+| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                     |
+| [`@pi-web/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat |
 
 ## Repository layout
 

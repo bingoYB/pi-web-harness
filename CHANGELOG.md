@@ -75,6 +75,33 @@ then, anything may change between minor versions.
 
 ### Added
 
+- Generated interface through [A2UI](https://a2ui.org), opt-in at both ends.
+  `createA2uiFormat()` of the new `@pi-web/a2ui/host` goes into the host's
+  `responseFormats`: the model learns to write interface blocks, and the host
+  checks each block against the catalogs before any client sees it. A block
+  that is not valid is dropped and the model is told why, at most twice a run.
+  `createA2uiRenderer()` of `@pi-web/a2ui/react` goes to `Chat` as `a2ui` and
+  draws the surfaces in the transcript. `@pi-web/chat/a2ui` is the same
+  renderer for `mountChat` and the element. What the user presses on a surface
+  is the input of the next run. Media loads only from origins the application
+  allows, and a link is shown for the user to open, never opened. With neither
+  end turned on, no A2UI code is in a bundle and the request to the model is
+  unchanged.
+- `responseFormats` in the host options, with `ResponseFormat` and
+  `ResponseFormatRun`: a general seam for answers that are more than text. The
+  host does not import A2UI.
+- Protocol: the part `{ type: "a2ui", messages }`, `a2ui` capabilities on
+  `run.start`, a structured `run.start` input `{ kind: "a2ui.action", message }`
+  (types `RunInput`, `StructuredInput`, `A2uiCapabilities`), `a2ui` in the
+  answer to `hello`, and the error code `INVALID_INPUT`.
+- `useChat` takes the client's A2UI capabilities and sends structured input.
+  `Transcript` takes `a2ui`, `interactive` and `onAction`. `@pi-web/ui-react`
+  exports `Markdown`, `imageSource`, `safeLink` and the `A2uiRenderer` types.
+- `createDemoModel({ reply })` lets an application give the offline demo model
+  an answer of its own.
+- `examples/web/a2ui.html`, and `pnpm --filter @pi-web/example-extension
+  build:a2ui` for the extension with generated interface in `dist-a2ui`.
+- The status element of the chat carries the id of the run in `data-run`.
 - A chat app to embed. `Chat` in `@pi-web/ui-react` is a complete conversation
   window: a list of sessions with search, rename and delete, a transcript with
   streaming Markdown, code blocks, thinking, tool calls and usage, a composer

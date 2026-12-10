@@ -55,6 +55,13 @@ export const en = {
   "role.tool": "Tool result",
 
   "part.thinking": "Thinking",
+  "a2ui.generated": "Generated interface",
+  "a2ui.failed": "This interface could not be shown.",
+  "a2ui.unavailable":
+    "This answer contains an interface that cannot be shown here.",
+  "a2ui.blocked": "Media from {host} was not loaded.",
+  "a2ui.link": "Open {url}?",
+  "a2ui.open": "Open link",
   "tool.arguments": "Arguments",
   "tool.result": "Result",
   "tool.pending": "Waiting",
@@ -182,6 +189,12 @@ export const zhCN: Messages = {
   "role.tool": "工具结果",
 
   "part.thinking": "思考过程",
+  "a2ui.generated": "生成的界面",
+  "a2ui.failed": "无法显示此界面。",
+  "a2ui.unavailable": "这条回答包含一个此处无法显示的界面。",
+  "a2ui.blocked": "未加载来自 {host} 的媒体。",
+  "a2ui.link": "打开 {url}？",
+  "a2ui.open": "打开链接",
   "tool.arguments": "参数",
   "tool.result": "结果",
   "tool.pending": "等待执行",

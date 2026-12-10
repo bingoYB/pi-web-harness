@@ -67,6 +67,16 @@ const { output } = await client.tasks.run(translate, { text, to: "English" });
 `loop: false`, the default, makes exactly one model request. `loop: true` lets
 the model call the task's `tools` until it answers or `maxTurns` is reached.
 
+## Response formats
+
+`responseFormats` is how an answer becomes more than text. A format adds to the
+system prompt of a run, reads the answer's text as it arrives and returns
+parts, and turns a structured input into text for the model. The host does not
+know what a format means. The one that exists is A2UI:
+`createA2uiFormat()` of [`@pi-web/a2ui/host`](../a2ui). A format takes part in a
+run only when the client said it can draw it, so a host that has one answers a
+plain client in plain text.
+
 ## Models
 
 A host takes `models` or the fixed pair, never both. With `models`, the host

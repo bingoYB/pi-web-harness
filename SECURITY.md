@@ -60,6 +60,20 @@ loading an image address sends whatever the address contains to its server. A
 part renderer that an application supplies receives the same untrusted values
 and has to treat them the same way.
 
+**Generated interface is model output too, and it is off by default.** With
+A2UI turned on, the model describes forms and buttons, and the model may have
+read a page that tries to steer it. The host checks every block against the
+catalogs and drops what is not valid, so a client never draws it. What is drawn
+sits in the transcript in a frame labelled as generated. Its images, video and
+audio load only from origins in the renderer's `media.allowedOrigins`, and by
+default the model is not taught those components at all. A button cannot open a
+page: `openUrl` shows the address, limited to `http` and `https`, and the user
+opens it or not. Pressing a button does one thing, which is to start a run with
+that action as its input. A surface can still ask the user for anything, in
+words the model chose. Do not turn generated interface on where a user would
+take such a request for the application's own. Each catalog you add, and each
+component and function in it, is a capability you give the model.
+
 **The chat app needs no exception in your Content Security Policy.** It uses no
 inline script, no `eval` and no inline style, and runs under
 `script-src 'self'; style-src 'self'`.

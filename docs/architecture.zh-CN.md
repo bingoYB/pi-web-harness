@@ -89,17 +89,18 @@ Runtime Host 直接实现这个接口。适配器要么把 Host 原样交给客�
 
 ## 3. 包
 
-| 包                     | 依赖                                                    | 职责                                                                       |
-| ---------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `protocol`             | 无                                                      | 领域类型、命令、事件、`HarnessError`、运行时类型守卫                       |
-| `client`               | `protocol`                                              | 基于 `ClientTransport` 的公开 SDK 接口                                     |
-| `persistence`          | `protocol`、`idb`                                       | `Store` 接口及其 IndexedDB 和内存实现、数据迁移、凭证保险库                |
-| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema` | 命令分发、运行准入与所有权、事件发布、任务、模型解析器接缝                 |
-| `model-pi-ai`          | `protocol`、`persistence`、`pi-ai`                      | Provider 注册表及其连接测试、端点类型、固定 pi-ai 模型的绑定、演示模型     |
-| `adapter-web`          | `client`、`persistence`、`protocol`、`runtime-host`     | 页面内 Host，以及跨标签页的事件中继和取消路由                              |
-| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`     | Service Worker Host、Port 线上格式、自动重连的页面客户端、主机权限辅助函数 |
-| `ui-react`             | `client`、`protocol`、React 和 React DOM（peer）        | 客户端之上的 Hook、`Chat` 组件及其组成部分、文案目录                       |
-| `chat`                 | `client`、`protocol`、`ui-react`、React、React DOM      | `mountChat()` 和 `<pi-web-chat>` 元素，面向不使用 React 的应用             |
+| 包                     | 依赖                                                            | 职责                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `protocol`             | 无                                                              | 领域类型、命令、事件、`HarnessError`、运行时类型守卫                                                                                   |
+| `client`               | `protocol`                                                      | 基于 `ClientTransport` 的公开 SDK 接口                                                                                                 |
+| `persistence`          | `protocol`、`idb`                                               | `Store` 接口及其 IndexedDB 和内存实现、数据迁移、凭证保险库                                                                            |
+| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema`         | 命令分发、运行准入与所有权、事件发布、任务、模型解析器接缝                                                                             |
+| `model-pi-ai`          | `protocol`、`persistence`、`pi-ai`                              | Provider 注册表及其连接测试、端点类型、固定 pi-ai 模型的绑定、演示模型                                                                 |
+| `adapter-web`          | `client`、`persistence`、`protocol`、`runtime-host`             | 页面内 Host，以及跨标签页的事件中继和取消路由                                                                                          |
+| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`             | Service Worker Host、Port 线上格式、自动重连的页面客户端、主机权限辅助函数                                                             |
+| `ui-react`             | `client`、`protocol`、React 和 React DOM（peer）                | 客户端之上的 Hook、`Chat` 组件及其组成部分、文案目录                                                                                   |
+| `chat`                 | `client`、`protocol`、`ui-react`、React、React DOM              | `mountChat()` 和 `<pi-web-chat>` 元素，面向不使用 React 的应用                                                                         |
+| `a2ui`                 | `protocol`、A2UI 的库，以及 `runtime-host` 和 `ui-react` 的类型 | 可选开启的生成式界面：`@pi-web/a2ui/host` 是给 Host 用的响应格式，`@pi-web/a2ui/react` 在对话中绘制 surface。唯一导入 `@a2ui/*` 的包。 |
 
 ```mermaid
 flowchart BT
@@ -127,6 +128,8 @@ flowchart BT
 - `runtime-host` 不依赖 `model-pi-ai`。Host 接收一个模型绑定，或者一个按每次运行给出绑定的解析器，
   并不知道它们是怎么来的。`model-pi-ai` 中的注册表在结构上符合 Host 的接口，但不导入这些接口。
 - 适配器只做装配，不包含 Agent 逻辑。
+- `a2ui` 有两个互不导入的入口。Host 入口不含 DOM 代码，可以运行在 Service Worker 中。
+  `runtime-host` 和 `ui-react` 都不导入它：由应用把两半分别交给两端。
 - `chat` 是唯一打包了 React 的包。`ui-react` 把 React 留给应用，所以 React 应用不会得到第二份。
 
 每个包从 `src/index.ts` 暴露 API，该文件只做重新导出。在工作区内，`exports` 指向 TypeScript 源码，
@@ -370,6 +373,17 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 | `DISPOSED`              | 网页适配器   | Harness 已被销毁                                            |
 | `DISCONNECTED`          | 扩展客户端   | 请求进行中时 Port 断开                                      |
 | `HOST_ERROR`            | 扩展 Host    | 一个没有错误码的错误到达了 Port                             |
+
+**生成式界面。** 有四处新增用于承载 A2UI。它们都是可选的，不使用它们的 Host 或客户端行为与之前相同。
+
+| 新增               | 形状                                                     | 含义                                                                                         |
+| ------------------ | -------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 片段               | `{ type: "a2ui"; messages: unknown[] }`                  | Host 校验过的 A2UI 消息，按模型写出的顺序排列。每个块一个片段。                              |
+| `run.start`        | `a2ui?: { supportedCatalogIds: string[] }`               | 该客户端能绘制什么。缺省时这次运行不包含界面。                                               |
+| `run.start` 的输入 | `string`，或 `{ kind: "a2ui.action"; message: unknown }` | 一条 A2UI `action` 消息，作为用户的这一回合。没有开启 A2UI 的 Host 以 `INVALID_INPUT` 回应。 |
+| `hello`            | `a2ui?: { version: string; catalogIds: string[] }`       | Host 能生成什么                                                                              |
+
+协议不解读 A2UI 的载荷。协议的守卫只检查它们是对象，它们的内容由 `a2ui` 包来检查。
 
 ## 6. 运行生命周期
 
@@ -984,21 +998,43 @@ Pi Web 的文件浏览器、Git 视图、终端和插件管理依赖服务端和
 
 ### 12.3 可选：基于 A2UI 的生成式 UI
 
-_规划中，且默认关闭。对应[路线图中的 v0.5](./roadmap.zh-CN.md#v05-基于-a2ui-的生成式-ui)。_
+_默认关闭。在 v0.5 中实现：[路线图](./roadmap.zh-CN.md#v05-基于-a2ui-的生成式-ui)里有实测数据，以及与方案的差异。_
 
-[A2UI](https://a2ui.org) 是一个开放的生成式 UI 协议。模型不写标记，也不写代码。
-它输出 JSON 消息，描述一个 **surface**（一块界面），这个 surface 由应用允许的**组件目录**（catalog）
-中的组件搭成，渲染器再用真实的组件把它画出来。用户在 surface 上的操作会以消息的形式回到 Agent。
+[A2UI](https://a2ui.org) 是一个用于生成式 UI 的开放协议。模型不写标记，也不写代码。
+它描述一个 _surface_，由应用允许使用的 _组件目录_ 中的组件构成，再由渲染器用真正的组件把它画出来。
+用户在 surface 上的操作以消息的形式回到 Agent。
 
-A2UI 改变了要求模型产出的内容，并且增加了一条信任边界。所以它是一项由接入方开启的能力，
-要在两端分别开启，每一端在没有被要求时都是关闭的：
+A2UI 改变了要求模型产出的内容，也增加了一条信任边界。
+所以它是一项由接入方在两端分别开启的能力，每一端在没有要求时都是关闭的：
 
-- **在 Host 端**，接入方传入模型可以使用的组件目录。没有目录，Host 不会往提示词里加任何内容，
-  也不解析任何内容。
-- **在 UI 端**，接入方把一个 A2UI 渲染器传给对话应用。没有渲染器，客户端就不会声明 A2UI 能力，
-  即使 Host 配置了目录，这次运行也不会使用 A2UI。
+```ts
+// 创建 Host 的地方：页面，或者扩展的 Service Worker。
+import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-两端都不开启的应用，不会带上任何 A2UI 代码。
+const harness = await createWebHarness({
+  // ...
+  responseFormats: [createA2uiFormat()],
+});
+```
+
+```tsx
+// 绘制对话的地方。
+import { createA2uiRenderer } from "@pi-web/a2ui/react";
+
+const a2ui = createA2uiRenderer({
+  media: { allowedOrigins: ["https://images.example.com"] },
+});
+
+<Chat client={harness.client} a2ui={a2ui} />;
+```
+
+使用 `mountChat` 或自定义元素的页面，从 `@pi-web/chat/a2ui` 取得渲染器，它基于该包自带的 React 构建。
+
+- **在 Host 端**，这个格式把自己的指令加进系统提示词，并读取回答。没有它，Host 什么都不加，什么都不读。
+- **在对话端**，渲染器随每次 `run.start` 说明自己能绘制哪些组件目录。
+  没有它，客户端什么都不说，Host 即使配置了这个格式，也不会在那次运行中使用 A2UI。
+
+两端都没有开启的应用不会带上任何 A2UI 代码。构建出的示例会接受这项检查。
 
 ```mermaid
 sequenceDiagram
@@ -1007,38 +1043,76 @@ sequenceDiagram
   participant H as Runtime Host
   participant X as Host 中的 A2UI 格式
   participant M as 模型端点
-  R->>H: run.start，带上该客户端能绘制的目录
+  R->>H: run.start，附带该客户端能绘制的组件目录
   H->>X: 开始这次运行
-  X-->>H: 针对这些目录的提示词补充
+  X-->>H: 针对这些目录的指令
   H->>M: 请求
-  M-->>H: 含 A2UI 块的文本，流式返回
-  H->>X: 助手文本
-  X-->>H: 文本片段与校验通过的 A2UI 消息
+  M-->>H: 带有界面块的文本，流式返回
+  H->>X: 到达的文本
+  X-->>H: 文本片段，以及每个完整块校验后的消息
   H-)R: 携带 a2ui 片段的消息事件
-  R->>R: 在消息记录中绘制 surface
+  R->>R: 在块所在的位置绘制 surface
   U->>R: 点击 surface 上的按钮
   R->>H: run.start，输入是这条 A2UI 动作
-  H->>M: 下一回合，动作作为用户输入
+  H->>M: 下一回合，把动作描述为用户的这一回合
 ```
 
-- **是片段，不是旁路通道。** 校验通过的 A2UI 消息作为助手消息的片段，按顺序存入会话。
-  客户端通过重放会话来重建每一个 surface，所以刷新和重连的表现与文本一致。
-- **离开 Host 之前先校验。** 模型的输出在 Host 中依据组件目录进行编译和校验。
-  只有通过的消息才会到达客户端。被拒绝的块会反馈给模型，让它自行修正。
+**Host 的接缝。** `runtime-host` 了解的是响应格式，而不是 A2UI：
+
+```ts
+interface ResponseFormat {
+  id: string; // "a2ui"
+  info?: { version: string; catalogIds: string[] }; // `hello` 报告的内容
+  // 每次运行调用一次，传入客户端能绘制的内容。返回空表示纯文本。
+  begin(capabilities: unknown): ResponseFormatRun | undefined;
+  // 把结构化输入变成文本：给模型的，和给消息记录的。
+  describeInput?(
+    input: StructuredInput,
+  ): { model: string; shown: string } | undefined;
+}
+
+interface ResponseFormatRun {
+  systemPrompt: string; // 只为这次运行追加
+  feed(text: string): Part[]; // 输入一个文本块新增的部分，输出已完整的片段
+  close(): Part[]; // 这个文本块结束了
+  rejected?(): string | undefined; // 一条消息结束后要告诉模型的内容
+}
+```
+
+Host 把回答中每个文本块新增的部分交给格式，并用返回的片段取代这段文本存储下来。
+模型自己的历史保留它写下的原文。每条助手消息结束后，Host 会调用 `rejected()`。
+如果格式拒绝了什么，原因会作为下一回合发给模型，一次运行最多两次。
+这一回合存在于模型的历史中，不出现在消息记录里。
+
+**块是怎样被读取的。** 模型把界面写在一对标签之间，用 A2UI Agent SDK 的紧凑写法，或者直接用 A2UI JSON。
+格式让普通文本直接通过，把可能是标签开头的文本暂时留住，并在收到结束标签后编译整个块。
+每个块都针对一份属于它自己的状态来编译，所以要么整体被接受，要么完全不被接受。
+被接受的块成为一个 `a2ui` 片段。被拒绝的块不会在回答中留下任何东西。
+
+- **是片段，不是旁路。** 校验后的消息按顺序作为助手消息的片段存进会话。
+  刷新或重连之后，同样的 surface 会像文本一样从这些片段中画出来。
+- **每个块独立存在。** 渲染器为每个片段维护一个 A2UI 消息处理器。
+  之后的回答绘制新的 surface，不能改动之前的。用户在 surface 中输入但没有提交的内容，只存在于那个客户端里。
 - **一次动作就是一次运行。** 点击按钮会启动一次运行，输入就是这条 A2UI 动作。
-  它和其他 `run.start` 一样带有 `requestId`，所以重复点击不会运行两次。
-- **只有一个包了解 A2UI。** 新的 `a2ui` 包有一个 Host 入口和一个 UI 入口，两者互不导入。
-  `runtime-host` 增加一个通用的响应格式接缝，本身不导入 A2UI 的库。
+  Host 按规范的 schema 检查它，把被点击的内容作为数据告诉模型，消息记录里显示的是 surface 为这个动作给出的 `userMessage`。
+  它和任何 `run.start` 一样带有 `requestId`，对话应用一次只发送一个请求，所以双击也只产生一次运行。
+  运行进行中时，surface 不会启动新的运行。
+- **只有一个包了解 A2UI。** `runtime-host` 和 `ui-react` 各定义了一份小小的约定，由 `a2ui` 同时实现两者。
 
-生成的 UI 是模型输出，而模型可能读过试图操纵它的页面。以下规则不依赖模型守规矩：
+生成的界面是模型输出，而模型可能读过一个试图操纵它的页面。下面这些规则写在代码里，不依赖模型守规矩：
 
-| 风险                                                 | 规则                                                                   |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- |
-| surface 加载图片、视频或音频的 URL，借此把数据带出去 | 远程媒体默认被拦截，除非其来源在接入方的允许列表中                     |
-| 按钮打开模型选定的链接                               | 链接只在用户手势下打开，只允许 `http` 和 `https`，并且先展示目标地址   |
-| surface 仿冒应用界面或索要机密                       | surface 画在消息记录内带标记的边框中，无法离开对话窗口                 |
-| surface 非常庞大                                     | 限制每个 surface 的组件数量和数据大小，在 Host 中执行                  |
-| 动作触发了工作                                       | 动作只会成为一次运行的输入。该运行中的工具调用与其他调用适用相同的策略 |
+| 风险                                                 | 规则                                                                                                                           |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| surface 加载一个会把数据带出去的图片、视频或音频地址 | 渲染器用自己的实现替换了目录中的媒体组件。只有来源在应用的允许列表中时才会加载地址，否则只显示主机名。                         |
+| 模型被教会向外访问                                   | 默认情况下，Host 不向模型介绍媒体组件和 `Icon`。块里用到模型没有被给予的组件，就会被拒绝。                                     |
+| 按钮打开一个由模型选定的链接                         | `openUrl` 不打开任何东西。它只在用户正在操作时、只针对 `http` 和 `https`，把地址显示在一个链接旁边。由用户点击链接，或者取消。 |
+| surface 模仿应用本身，或索要机密                     | surface 绘制在消息记录内部，带有标明“生成的界面”的边框                                                                         |
+| surface 非常庞大                                     | Host 限制每个 surface 的组件数量、每个块的大小，以及每条回答中的 A2UI 消息数量                                                 |
+| 动作触发了实际操作                                   | 动作只会成为一次运行的输入，并经过校验和大小限制。那次运行中的工具调用与其他调用适用同样的策略。                               |
+| 渲染器在某个 surface 上出错                          | 错误被限制在该 surface 的边框内，边框中会说明它无法显示                                                                        |
+
+尚未实现：可以被之后的回合更新的 surface、在块到达过程中绘制 surface、A2UI 1.0 的函数调用消息，
+以及 MCP 工具结果中的 A2UI。
 
 ## 13. 安全模型
 
@@ -1089,7 +1163,12 @@ Harness 没有任何遥测。
 | ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 单元与契约 | Node 中的 Vitest、`fake-indexeddb`        | 准入、跨 Host 去重、取消、恢复、记忆、历史恢复、长回答的写入次数、丢失事件的客户端、会话分页、重命名与删除、任务及其进度、Port 准入、重连、每一步数据迁移、凭证保险库、Provider 注册表、连接测试的每一种原因、没有任何命令返回密钥 |
 | 浏览器冒烟 | `playwright-core` 驱动本机安装的 Chromium | 端到端验证已构建的示例：工具往返、刷新后的持久化、对话应用中的工具调用、结果和用量、会话搜索、重命名与删除、针对 SSE 夹具的 pi-ai 流式解析、带 Service Worker 的 MV3 面板、两种目标上的模型直连，以及下面列出的对话应用自身的保证  |
-| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web/chat` 首次加载的体积是否在预算内、三个按需加载的代码块，以及 React 示例中只有一份 React                                                                                                                                   |
+| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web/chat` 首次加载的体积是否在预算内、三个按需加载的代码块、React 示例中只有一份 React，以及没有要求 A2UI 的构建中不含 A2UI 代码                                                                                              |
+
+生成式界面在三个层面上测试。Host 的测试使用一个小到可以一眼读完的响应格式，这样测的是接缝本身，而不是 A2UI。
+A2UI 格式的测试用真实的 SDK 处理在每个位置被切开的文本。
+浏览器测试用脚本化的模型驱动构建好的示例：网页端覆盖表单、动作、不合法的块、刷新、链接、媒体和没有渲染器时的请求，
+扩展端覆盖 Service Worker 和重新连接的面板。
 
 Node 22 没有 `navigator.locks`，所以网页适配器的测试会装入一个遵循相同 `ifAvailable` 约定的替身。
 Node 24 运行的是真实实现。CI 工作流被配置为两者都跑。
@@ -1158,4 +1237,6 @@ Node 24 运行的是真实实现。CI 工作流被配置为两者都跑。
 | Markdown 只支持一个子集                                                | 没有脚注、任务列表、数学公式和 HTML。代码高亮只识别注释、字符串、数字和关键字，不区分各语言 |
 | 浮动窗口相对视口定位                                                   | 带 transform 或 filter 的祖先元素会截住它。请把浮动对话挂载在 body 末尾附近                 |
 | 对话应用无法在服务端绘制                                               | 它需要 shadow root。在浏览器中运行之前，`Chat` 渲染的是一个空元素                           |
-| 没有生成式 UI                                                          | 模型只能用文本回答                                                                          |
+| 生成的 surface 不能被之后的回答改动                                    | 每条回答都绘制一个新的 surface                                                              |
+| surface 在它的块完整之后才出现                                         | 块到达的过程中什么都不绘制                                                                  |
+| 生成式界面只用脚本化的模型测试过                                       | 某个具体模型写出合法块的可靠程度尚不清楚                                                    |

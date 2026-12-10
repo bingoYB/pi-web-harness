@@ -38,14 +38,22 @@ export function userEntry(input: string, time: number): UserMessage {
   };
 }
 
-/** The parts of an assistant message, in the order the model produced them. */
+/**
+ * The parts of an assistant message, in the order the model produced them.
+ * `split` is how a response format reads a text block: it gets the block's
+ * position, its text so far and whether a later block follows it.
+ */
 export function assistantParts(
   message: AssistantMessage,
   status: (toolCallId: string) => ToolStatus,
+  split?: (index: number, text: string, followed: boolean) => Part[],
 ): Part[] {
-  return message.content.flatMap((part): Part[] => {
-    if (part.type === "text")
+  return message.content.flatMap((part, index): Part[] => {
+    if (part.type === "text") {
+      if (split)
+        return split(index, part.text, index < message.content.length - 1);
       return part.text ? [{ type: "text", text: part.text }] : [];
+    }
     if (part.type === "thinking")
       // Redacted thinking has no readable text.
       return part.thinking ? [{ type: "thinking", text: part.thinking }] : [];

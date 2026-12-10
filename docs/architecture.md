@@ -101,17 +101,18 @@ interface on the far side.
 
 ## 3. Packages
 
-| Package                | Depends on                                              | Responsibility                                                                                                  |
-| ---------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `protocol`             | nothing                                                 | Domain types, commands, events, `HarnessError`, runtime type guards                                             |
-| `client`               | `protocol`                                              | The public SDK surface over a `ClientTransport`                                                                 |
-| `persistence`          | `protocol`, `idb`                                       | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault         |
-| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema` | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                 |
-| `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                      | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model |
-| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`     | In-page host plus cross-tab event relay and cancel routing                                                      |
-| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`     | Service worker host, port wire format, reconnecting page client, host permission helpers                        |
-| `ui-react`             | `client`, `protocol`, React and React DOM (peers)       | Hooks over the client, the `Chat` component and its parts, the message catalog                                  |
-| `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM      | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                   |
+| Package                | Depends on                                                             | Responsibility                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `protocol`             | nothing                                                                | Domain types, commands, events, `HarnessError`, runtime type guards                                                                                                          |
+| `client`               | `protocol`                                                             | The public SDK surface over a `ClientTransport`                                                                                                                              |
+| `persistence`          | `protocol`, `idb`                                                      | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault                                                                      |
+| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                                                                              |
+| `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
+| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing                                                                                                                   |
+| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, host permission helpers                                                                                     |
+| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
+| `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
+| `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
 
 ```mermaid
 flowchart BT
@@ -144,6 +145,9 @@ The dependency rules are deliberate and should stay true:
   was made. The registry in `model-pi-ai` matches the host's interfaces by
   shape, without importing them.
 - Adapters assemble. They contain no agent logic.
+- `a2ui` has two entries that do not import each other. The host entry has no
+  DOM code and runs in a service worker. Neither `runtime-host` nor `ui-react`
+  imports it: the application hands each end its half.
 - `chat` is the one package that bundles React. `ui-react` leaves React to the
   application, so a React application never gets a second copy.
 
@@ -427,6 +431,19 @@ The codes are exported as the `ErrorCode` type:
 | `DISPOSED`              | web adapter      | The harness has been disposed                                                            |
 | `DISCONNECTED`          | extension client | The port dropped with the request in flight                                              |
 | `HOST_ERROR`            | extension host   | An error without a code reached the port                                                 |
+
+**Generated interface.** Four additions carry A2UI. They are optional, and a
+host or a client that does not use them behaves as before.
+
+| Addition          | Shape                                                    | Meaning                                                                                    |
+| ----------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Part              | `{ type: "a2ui"; messages: unknown[] }`                  | A2UI messages the host has checked, in the order the model wrote them. One part per block. |
+| `run.start`       | `a2ui?: { supportedCatalogIds: string[] }`               | What this client can draw. Without it the run contains no interface.                       |
+| `run.start` input | `string`, or `{ kind: "a2ui.action"; message: unknown }` | An A2UI `action` message as the user's turn. A host without A2UI answers `INVALID_INPUT`.  |
+| `hello`           | `a2ui?: { version: string; catalogIds: string[] }`       | What the host can generate                                                                 |
+
+The protocol does not look inside the A2UI payloads. Its guards check that
+they are objects, and the `a2ui` package checks what they say.
 
 ## 6. Run lifecycle
 
@@ -1188,26 +1205,52 @@ message.
 
 ### 12.3 Optional: generative UI with A2UI
 
-_Planned, and off by default. The milestone is
-[v0.5 in the roadmap](./roadmap.md#v05-generative-ui-with-a2ui)._
+_Off by default. Built in v0.5: the
+[roadmap](./roadmap.md#v05-generative-ui-with-a2ui) has the measurements and
+what changed from the plan._
 
 [A2UI](https://a2ui.org) is an open protocol for generative UI. The model does
-not write markup or code. It emits JSON messages that describe a _surface_ built
-from a _catalog_ of components the application has allowed, and a renderer draws
-that surface with real components. What the user does on a surface travels back
-to the agent as a message.
+not write markup or code. It describes a _surface_ built from a _catalog_ of
+components the application has allowed, and a renderer draws that surface with
+real components. What the user does on a surface travels back to the agent as a
+message.
 
 A2UI changes what the model is asked to produce, and it adds a trust boundary.
 So it is a capability an integrator switches on, at two ends, and each end is
 off unless asked for:
 
-- **On the host**, the integrator passes the catalogs the model may use.
-  Without them the host adds nothing to the prompt and parses nothing.
-- **In the UI**, the integrator passes an A2UI renderer to the chat app.
-  Without it the client declares no A2UI capability, and the host leaves A2UI
-  out of that run even when it has catalogs.
+```ts
+// Where the host is created: the page, or the extension service worker.
+import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-An application that enables neither ships no A2UI code.
+const harness = await createWebHarness({
+  // ...
+  responseFormats: [createA2uiFormat()],
+});
+```
+
+```tsx
+// Where the chat is drawn.
+import { createA2uiRenderer } from "@pi-web/a2ui/react";
+
+const a2ui = createA2uiRenderer({
+  media: { allowedOrigins: ["https://images.example.com"] },
+});
+
+<Chat client={harness.client} a2ui={a2ui} />;
+```
+
+A page that uses `mountChat` or the element takes the renderer from
+`@pi-web/chat/a2ui`, which is built against the React that package carries.
+
+- **On the host**, the format adds its instructions to the system prompt and
+  reads the answer. Without it the host adds nothing and reads nothing.
+- **In the chat**, the renderer says which catalogs it can draw, with every
+  `run.start`. Without it the client says nothing, and the host leaves A2UI out
+  of that run even though it has the format.
+
+An application that enables neither ships no A2UI code. The built examples are
+checked for it.
 
 ```mermaid
 sequenceDiagram
@@ -1218,43 +1261,86 @@ sequenceDiagram
   participant M as Model endpoint
   R->>H: run.start, with the catalogs this client can draw
   H->>X: begin the run
-  X-->>H: prompt addition for those catalogs
+  X-->>H: instructions for those catalogs
   H->>M: request
-  M-->>H: text with A2UI blocks, streamed
-  H->>X: assistant text
-  X-->>H: text parts and validated A2UI messages
+  M-->>H: text with interface blocks, streamed
+  H->>X: the text, as it arrives
+  X-->>H: text parts, and the checked messages of each complete block
   H-)R: message events carrying a2ui parts
-  R->>R: draw the surface in the transcript
+  R->>R: draw the surface where the block was written
   U->>R: presses a button on the surface
   R->>H: run.start, the input is the A2UI action
-  H->>M: next turn, with the action as user input
+  H->>M: next turn, with the action described as the user's turn
 ```
 
-- **Parts, not a side channel.** Validated A2UI messages are stored in the
-  session as parts of the assistant message, in order. A client rebuilds every
-  surface by replaying the session, so a reload or a reconnect works as it does
-  for text.
-- **Checked before it leaves the host.** The model's output is compiled and
-  checked against the catalogs in the host. Only messages that pass reach a
-  client. A rejected block is reported back to the model so that it can correct
-  itself.
+**The host's seam.** `runtime-host` knows response formats, not A2UI:
+
+```ts
+interface ResponseFormat {
+  id: string; // "a2ui"
+  info?: { version: string; catalogIds: string[] }; // what `hello` reports
+  // Once per run, with what the client can draw. Nothing means plain text.
+  begin(capabilities: unknown): ResponseFormatRun | undefined;
+  // A structured input as text: for the model, and for the transcript.
+  describeInput?(
+    input: StructuredInput,
+  ): { model: string; shown: string } | undefined;
+}
+
+interface ResponseFormatRun {
+  systemPrompt: string; // added for this run only
+  feed(text: string): Part[]; // more of a text block in, complete parts out
+  close(): Part[]; // the text block ended
+  rejected?(): string | undefined; // what to tell the model after a message
+}
+```
+
+The host feeds each text block of an answer what it grew by, and stores the
+parts that come back in place of the text. The model's own history keeps what
+it wrote. After each assistant message the host asks `rejected()`. If the
+format refused something, its reason goes to the model as the next turn, at
+most twice in a run. That turn is in the model's history and not in the
+transcript.
+
+**How a block is read.** The model writes interface between tags, in the
+compact notation of the A2UI agent SDK or as A2UI JSON. The format passes text
+through, holds back what may be the start of a tag, and compiles a block when
+its closing tag has arrived. A block is compiled against a state of its own, so
+it is accepted whole or not at all. An accepted block is one `a2ui` part. A
+refused block leaves nothing in the answer.
+
+- **Parts, not a side channel.** The checked messages are stored in the session
+  as parts of the assistant message, in order. A reload or a reconnect draws
+  the same surfaces from them, as it does for text.
+- **A block stands alone.** The renderer keeps one A2UI message processor per
+  part. A later answer draws a new surface and cannot change an earlier one.
+  What the user typed into a surface and did not submit lives only in that
+  client.
 - **An action is a run.** Pressing a button starts a run whose input is the
-  A2UI action. It carries a `requestId` like any other `run.start`, so a
-  repeated click does not run twice.
-- **One package knows A2UI.** A new `a2ui` package has a host entry and a UI
-  entry, and the two do not import each other. `runtime-host` gains a general
-  seam for a response format and does not import the A2UI libraries.
+  A2UI action. The host checks it against the specification's schema, tells the
+  model what was pressed as data, and the transcript shows the `userMessage`
+  the surface gave the action. It carries a `requestId` like any `run.start`,
+  and the chat sends one at a time, so a double click is one run. While a run
+  is active a surface starts none.
+- **One package knows A2UI.** `runtime-host` and `ui-react` each define a small
+  contract, and `a2ui` implements both.
 
 Generated UI is model output, and the model may have read a page that tries to
-steer it. These rules do not depend on the model behaving:
+steer it. These rules are in code and do not depend on the model behaving:
 
-| Risk                                                               | Rule                                                                                                |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| A surface loads an image, video or audio URL that carries data out | Remote media is blocked unless its origin is on the integrator's allow-list                         |
-| A button opens a link the model chose                              | Links open only on a user gesture, only to `http` and `https`, and the destination is shown first   |
-| A surface imitates the application or asks for a secret            | Surfaces are drawn inside the transcript in a marked frame and cannot leave the chat window         |
-| A surface is very large                                            | Limits on components per surface and on data size, enforced in the host                             |
-| An action triggers work                                            | An action only becomes the input of a run. Tool calls in that run pass the same policy as any other |
+| Risk                                                               | Rule                                                                                                                                                                  |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A surface loads an image, video or audio URL that carries data out | The renderer replaces the catalog's media components with its own. They load an address only if its origin is on the application's list, and otherwise name the host. |
+| The model is taught to reach outside                               | By default the host leaves media components and `Icon` out of what it teaches. A block that uses a component the model was not given is refused.                      |
+| A button opens a link the model chose                              | `openUrl` opens nothing. It shows the address beside a link, only for `http` and `https` and only while the user is acting. The user presses the link, or cancels.    |
+| A surface imitates the application or asks for a secret            | Surfaces are drawn inside the transcript, in a frame labelled as generated                                                                                            |
+| A surface is very large                                            | The host limits the components of a surface, the size of a block and the A2UI messages of an answer                                                                   |
+| An action triggers work                                            | An action only becomes the input of a run, checked and bounded in size. Tool calls in that run pass the same policy as any other.                                     |
+| The renderer fails on a surface                                    | The failure stays in the surface's frame, which then says that it could not be shown                                                                                  |
+
+Not built: surfaces that a later turn updates, drawing a surface while its
+block arrives, the function-call messages of A2UI 1.0, and A2UI inside MCP tool
+results.
 
 ## 13. Security model
 
@@ -1320,7 +1406,15 @@ harness has no telemetry.
 | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
 | Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the chat, session search, rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets, and the chat app's own guarantees listed below                                                                             |
-| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, and one copy of React in the React example                                                                                                                                                                                                                                                          |
+| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, one copy of React in the React example, and no A2UI code in a build that did not ask for it                                                                                                                                                                                                         |
+
+Generated interface is tested at three levels. Host tests use a response format
+small enough to read, so that they test the seam and not A2UI. Tests of the
+A2UI format run the real SDK on text cut at every position. The browser test
+drives the built examples with a scripted model: the form, the action, the
+invalid block, the reload, links, media and the request without a renderer on
+the web target, and the service worker and a reconnecting panel on the
+extension target.
 
 Node 22 has no `navigator.locks`, so the web adapter test installs a stub with
 the same `ifAvailable` contract. Node 24 runs the real implementation. The CI
@@ -1406,4 +1500,6 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | Markdown is a subset                                                   | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language        |
 | The floating window is positioned against the viewport                 | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                              |
 | The chat cannot be drawn on a server                                   | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                |
-| No generative UI                                                       | The model can answer with text only                                                                                               |
+| A generated surface cannot be changed by a later answer                | Every answer draws a new surface                                                                                                  |
+| A surface appears when its block is complete                           | Nothing of it is drawn while the block arrives                                                                                    |
+| Generated interface was tested with a scripted model only              | How reliably a given model writes valid blocks is not known                                                                       |

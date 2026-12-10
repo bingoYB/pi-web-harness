@@ -5,8 +5,14 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 
-/** A local, deterministic provider for the examples and contract tests. */
-export function createDemoModel() {
+/**
+ * A local, deterministic provider for the examples and contract tests. It
+ * reads the document through the first tool and quotes it. `reply` gives an
+ * input an answer of the application's own instead.
+ */
+export function createDemoModel(
+  custom: { reply?: (input: string) => string | undefined } = {},
+) {
   const factory = () =>
     createFauxCore({
       api: "harness-demo",
@@ -23,7 +29,15 @@ export function createDemoModel() {
     const faux = factory();
     const last = context.messages.at(-1);
     const tool = getCurrentTools(context.messages)[0];
-    if (last?.role === "toolResult") {
+    const asked = last?.role === "user" ? last.content : "";
+    const own = custom.reply?.(
+      typeof asked === "string"
+        ? asked
+        : asked.flatMap((p) => (p.type === "text" ? [p.text] : [])).join(" "),
+    );
+    if (own !== undefined) {
+      faux.setResponses([fauxAssistantMessage(own)]);
+    } else if (last?.role === "toolResult") {
       const excerpt = last.content
         .flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join(" ")

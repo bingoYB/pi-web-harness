@@ -54,6 +54,10 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       ...(options.tasks?.length ? ["tasks"] : []),
     ],
   };
+  const a2ui = options.responseFormats?.find(
+    (format) => format.id === "a2ui",
+  )?.info;
+  if (a2ui) info.a2ui = a2ui;
   return {
     subscribe(listener) {
       listeners.add(listener);

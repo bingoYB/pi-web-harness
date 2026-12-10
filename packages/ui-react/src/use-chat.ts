@@ -1,17 +1,24 @@
 import type { HarnessClient } from "@pi-web/client";
-import type { HostInfo, ModelRef } from "@pi-web/protocol";
+import type {
+  A2uiCapabilities,
+  HostInfo,
+  ModelRef,
+  RunInput,
+} from "@pi-web/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, useSession } from "./use-session.js";
 
 /**
  * One conversation: the session, whether a run is going, and how to send to
  * it and stop it. With no session id the first message creates a session and
- * reports its id through `onSession`.
+ * reports its id through `onSession`. `a2ui` is what this client can draw of
+ * generated interface: it goes with every run, and without it answers are text.
  */
 export function useChat(
   client: HarnessClient,
   sessionId: string | null,
   onSession?: (sessionId: string) => void,
+  a2ui?: A2uiCapabilities,
 ) {
   const { session, deleted, error: loadError } = useSession(client, sessionId);
   const [pending, setPending] = useState(false);
@@ -25,8 +32,9 @@ export function useChat(
 
   /** Start a run. Resolves to whether the host accepted it. */
   const send = useCallback(
-    async (input: string, model?: ModelRef) => {
-      const text = input.trim();
+    async (input: RunInput, model?: ModelRef) => {
+      const text = typeof input === "string" ? input.trim() : input;
+      // One at a time: a second press while the first is on its way starts nothing.
       if (!text || busy.current) return false;
       busy.current = true;
       setPending(true);
@@ -37,7 +45,12 @@ export function useChat(
           id = (await client.sessions.create()).id;
           onSession?.(id);
         }
-        await client.runs.start({ sessionId: id, input: text, model });
+        await client.runs.start({
+          sessionId: id,
+          input: text,
+          model,
+          ...(a2ui ? { a2ui } : {}),
+        });
         return true;
       } catch (reason) {
         setError(messageOf(reason));
@@ -47,7 +60,7 @@ export function useChat(
         setPending(false);
       }
     },
-    [client, sessionId, onSession],
+    [client, sessionId, onSession, a2ui],
   );
 
   const cancel = useCallback(() => {

@@ -13,8 +13,10 @@ import {
   type Command,
   HarnessError,
   type Message,
+  type Part,
   type Run,
   type RunError,
+  type RunInput,
   type Session,
   type SessionEvent,
   type SessionPage,
@@ -35,7 +37,13 @@ import {
   userEntry,
   withToolStatus,
 } from "./projection.js";
-import type { ModelBinding, ModelResolver, RuntimeOptions } from "./types.js";
+import type {
+  InputDescription,
+  ModelBinding,
+  ModelResolver,
+  ResponseFormatRun,
+  RuntimeOptions,
+} from "./types.js";
 
 /**
  * Sequence numbers the owner of a run may hand out between two writes. Every
@@ -49,6 +57,9 @@ const DELTA_INTERVAL = 35;
 const CHECKPOINT_INTERVAL = 1000;
 /** How long an admitted request is remembered for retries. */
 const REQUEST_TTL = 7 * 24 * 60 * 60 * 1000;
+
+/** How often one run may send the model back to correct blocks a response format refused. */
+const MAX_CORRECTIONS = 2;
 
 const NOT_RUN = "The run ended before this tool call was carried out.";
 const NO_OUTCOME =
@@ -77,6 +88,12 @@ interface Live {
   recorded: unknown[];
   /** The assistant message being streamed: its position and when it last sent a delta. */
   streaming?: { at: number; sent: number };
+  /** The response format of this run, when the client can draw one. */
+  format?: ResponseFormatRun;
+  /** What the format made of each text block of the message being streamed, by position. */
+  blocks: Map<number, { fed: number; parts: Part[]; closed: boolean }>;
+  /** Messages this host sent the model to have a refused block corrected. */
+  corrections: Set<unknown>;
   /** Work on this session, one piece at a time and in order. */
   queue: Promise<unknown>;
   done: Promise<void>;
@@ -191,12 +208,17 @@ export function createRuns(
     if (!run) return;
     const status = (id: string): ToolStatus =>
       run.tools?.find((call) => call.id === id)?.status ?? "pending";
-    const project = (source: AgentMessage, id: string, createdAt: number) =>
+    const project = (
+      source: AgentMessage,
+      id: string,
+      createdAt: number,
+      ended = false,
+    ) =>
       source.role === "assistant"
         ? ({
             id,
             role: "assistant",
-            parts: assistantParts(source, status),
+            parts: assistantParts(source, status, splitter(live, ended)),
             createdAt,
             runId: live.runId,
             ...modelOf(binding.ref),
@@ -204,6 +226,7 @@ export function createRuns(
         : undefined;
     switch (event.type) {
       case "message_start": {
+        live.blocks.clear();
         const next = project(event.message, crypto.randomUUID(), Date.now());
         if (!next) return;
         await room(live, 1);
@@ -247,16 +270,29 @@ export function createRuns(
           const current = live.messages[live.streaming.at];
           const usage = usageOf(source);
           const next = {
-            ...project(source, current.id, current.createdAt),
+            ...project(source, current.id, current.createdAt, true),
             ...(usage ? { usage } : {}),
           } as Message;
           replace(live, live.streaming.at, next, [
             { kind: "message.updated", message: next },
           ]);
           live.streaming = undefined;
+          // What the format refused goes back to the model as the next turn,
+          // so that it can answer again. The client never saw the block.
+          const refused = live.format?.rejected?.();
+          if (
+            refused &&
+            source.stopReason !== "aborted" &&
+            source.stopReason !== "error" &&
+            live.corrections.size < MAX_CORRECTIONS
+          ) {
+            const correction = userEntry(refused, Date.now());
+            live.corrections.add(correction);
+            live.agent.steer(correction);
+          }
           if (usage)
             setRun(live, { ...run, usage: addUsage(run.usage, usage) });
-        } else {
+        } else if (!live.corrections.has(source)) {
           // The input was stored when the run was admitted.
           return;
         }
@@ -515,7 +551,76 @@ export function createRuns(
     publish(event);
   }
 
+  /** The text the model gets for an input, the text the transcript shows, and what a retry is compared by. */
+  function describe(input: RunInput) {
+    if (typeof input === "string")
+      return { model: input, shown: input, key: input };
+    for (const format of options.responseFormats ?? []) {
+      let described: InputDescription | undefined;
+      try {
+        described = format.describeInput?.(input);
+      } catch (error) {
+        throw new HarnessError("INVALID_INPUT", message(error));
+      }
+      if (described) return { ...described, key: JSON.stringify(input) };
+    }
+    throw new HarnessError(
+      "INVALID_INPUT",
+      "This host does not accept this kind of input",
+    );
+  }
+
+  /** The first response format the client of this request can draw. */
+  function beginFormat(c: Extract<Command, { type: "run.start" }>) {
+    for (const format of options.responseFormats ?? []) {
+      const run = format.begin(format.id === "a2ui" ? c.a2ui : undefined);
+      if (run) return run;
+    }
+    return undefined;
+  }
+
+  /**
+   * How a response format reads the text blocks of the message being
+   * streamed. Each block is fed what it grew by, and closed once another block
+   * follows it or the message ended.
+   */
+  function splitter(live: Live, ended: boolean) {
+    const { format, blocks } = live;
+    if (!format) return undefined;
+    return (index: number, text: string, followed: boolean) => {
+      let block = blocks.get(index);
+      if (!block) {
+        block = { fed: 0, parts: [], closed: false };
+        blocks.set(index, block);
+      }
+      const add = (more: Part[]) => {
+        for (const part of more) {
+          const last = block.parts.at(-1);
+          // Text that follows text is the same paragraph, so it stays one part and is sent as deltas.
+          if (part.type === "text" && last?.type === "text")
+            block.parts[block.parts.length - 1] = {
+              type: "text",
+              text: last.text + part.text,
+            };
+          else if (part.type !== "text" || part.text) block.parts.push(part);
+        }
+      };
+      if (!block.closed) {
+        if (text.length > block.fed) {
+          add(format.feed(text.slice(block.fed)));
+          block.fed = text.length;
+        }
+        if (followed || ended) {
+          add(format.close());
+          block.closed = true;
+        }
+      }
+      return [...block.parts];
+    };
+  }
+
   async function start(c: Extract<Command, { type: "run.start" }>) {
+    const described = describe(c.input);
     const current = await store.read(c.sessionId, async (tx) => ({
       record: await tx.session(),
       admitted: await tx.request(c.requestId),
@@ -526,6 +631,7 @@ export function createRuns(
     const binding = current.admitted
       ? undefined
       : await resolver.resolve(c.model, lifetime);
+    const format = binding ? beginFormat(c) : undefined;
     const id = crypto.randomUUID();
     const release = await acquire(id);
     if (!release)
@@ -533,11 +639,11 @@ export function createRuns(
     let owned = false;
     try {
       const now = Date.now();
-      const input = userEntry(c.input, now);
+      const input = userEntry(described.model, now);
       const asked: Message = {
         id: crypto.randomUUID(),
         role: "user",
-        parts: [{ type: "text", text: c.input }],
+        parts: [{ type: "text", text: described.shown }],
         createdAt: now,
         runId: id,
       };
@@ -546,7 +652,7 @@ export function createRuns(
         const record = await tx.session();
         const previous = await tx.request(c.requestId);
         if (previous) {
-          if (previous.input !== c.input)
+          if (previous.input !== described.key)
             throw new HarnessError(
               "REQUEST_CONFLICT",
               "Request id reused with different input",
@@ -568,7 +674,7 @@ export function createRuns(
         tx.putRequest({
           requestId: c.requestId,
           runId: id,
-          input: c.input,
+          input: described.key,
           createdAt: now,
         });
         const first = Math.max(record.sequence, record.reserved);
@@ -580,7 +686,7 @@ export function createRuns(
         };
         const next: SessionRecord = {
           ...record,
-          title: record.title || sessionTitle(c.input),
+          title: record.title || sessionTitle(described.shown),
           updatedAt: now,
           // Three events follow: the session, the input and the run.
           sequence: first + 3,
@@ -603,7 +709,9 @@ export function createRuns(
       const agent = new Agent({
         initialState: {
           model: binding.model,
-          systemPrompt: options.systemPrompt ?? "",
+          systemPrompt: [options.systemPrompt, format?.systemPrompt]
+            .filter(Boolean)
+            .join("\n\n"),
           tools: options.tools ?? [],
         },
         streamFn: binding.streamFn,
@@ -624,6 +732,9 @@ export function createRuns(
         dirty: new Set(),
         entries: [],
         recorded: [input],
+        format,
+        blocks: new Map(),
+        corrections: new Set(),
         queue: Promise.resolve(),
         done: Promise.resolve(),
       };
