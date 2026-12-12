@@ -21,6 +21,33 @@ await client.runs.cancel(run.id);
 off();
 ```
 
+## Input, images and going on
+
+```ts
+// While a run is going, more input joins it. The id is that of the run.
+await client.runs.start({ sessionId, input: "Also check the footnotes" });
+await client.runs.start({ sessionId, input: "…", whenBusy: "follow-up" }); // once it would end
+await client.runs.start({ sessionId, input: "…", whenBusy: "reject" }); // SESSION_BUSY instead
+
+// Images go with an input, as base64. The model has to read images.
+await client.runs.start({
+  sessionId,
+  input: "What does this chart show?",
+  images: [{ mediaType: "image/png", data, name: "chart.png" }],
+});
+// A message names its images. The content is read when it is drawn.
+const { mediaType, data } = await client.attachments.get(
+  sessionId,
+  attachmentId,
+);
+
+// After an interrupted run. A tool call with the status "unknown" needs a decision.
+await client.runs.resume({ sessionId, decisions: { [toolCallId]: "fail" } });
+```
+
+Joining a run works at the host that owns it. With one host per tab, as
+`createWebHarness` has, another tab still gets `SESSION_BUSY`.
+
 ## Approvals and tools
 
 A run that waits for the user before a tool call says so in `session.run`:
@@ -44,13 +71,15 @@ const stop = client.tools.provide([
     execute: (args, { signal }) => getSelection()?.toString() ?? "",
   },
 ]);
-await stop.ready; // rejects if the host refused them, for example for a name that is taken
+await stop.ready; // rejects if the host refused them, for example for the name of one of its own tools
 stop();
 ```
 
 `execute` returns the text the model reads, and throws to report a failure.
 Its `args` are what the model wrote: check them before acting on them. The host
 asks the user before it runs a provided tool, unless its policy says otherwise.
+Two clients may provide a tool of the same name, as two tabs of one application
+do. A run uses the tool of the client that started it.
 
 ## Following a session
 

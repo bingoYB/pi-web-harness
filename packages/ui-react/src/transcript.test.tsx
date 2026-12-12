@@ -2,8 +2,10 @@ import type { Message, Part, Session } from "@pi-web/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Approvals } from "./approvals.js";
+import { Composer } from "./composer.js";
 import { createTranslator, TextContext } from "./i18n.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
+import { ResumeRun } from "./resume.js";
 import { Transcript } from "./transcript.js";
 
 const usage = {
@@ -196,6 +198,144 @@ describe("the transcript", () => {
   it("invites a first message when there is nothing yet", () => {
     expect(html(null)).toContain("Send a message to start.");
     expect(html(session([]))).toContain("Send a message to start.");
+  });
+
+  it("marks where earlier messages were summarized, with the summary as text", () => {
+    const out = html(
+      session([
+        message("user", text("first")),
+        message("assistant", {
+          type: "compaction",
+          summary: "The user said <b>first</b>.",
+          tokens: 900,
+        }),
+        message("assistant", { type: "compaction", summary: "", tokens: 900 }),
+      ]),
+    );
+    expect(out).toContain("Earlier messages were summarized");
+    // The summary is model output. It is shown, not interpreted.
+    expect(out).toContain("The user said &lt;b&gt;first&lt;/b&gt;.");
+    expect(out).toContain("No summary could be made.");
+    // A mark is nobody's message.
+    expect(count(out, 'data-role="note"')).toBe(2);
+    expect(count(out, "Assistant")).toBe(0);
+    // Nothing was removed from what the reader sees.
+    expect(out).toContain("first");
+  });
+
+  it("draws an attached image from its content, and says so when it cannot be read", () => {
+    const image: Part = {
+      type: "image",
+      attachmentId: "a1",
+      mediaType: "image/png",
+      name: "chart.png",
+    };
+    const asked = session([message("user", text("look"), image)]);
+    // Nothing can read it here: the reader is told, and no address is made up.
+    const missing = html(asked);
+    expect(missing).toContain("This image could not be loaded.");
+    expect(missing).not.toContain("<img");
+    // With a reader it has a place of its own until the content arrives.
+    const waiting = renderToStaticMarkup(
+      <TextContext.Provider value={createTranslator("en")}>
+        <Transcript session={asked} attachment={() => new Promise(() => {})} />
+      </TextContext.Provider>,
+    );
+    expect(waiting).toContain('data-part="image"');
+    expect(waiting).toContain('aria-label="chart.png"');
+  });
+});
+
+describe("ResumeRun", () => {
+  const render = (run: Session["run"]) =>
+    renderToStaticMarkup(
+      <TextContext.Provider value={createTranslator("en")}>
+        <ResumeRun run={run} onResume={() => {}} />
+      </TextContext.Provider>,
+    );
+  const run = { id: "r", startedAt: 1, status: "interrupted" as const };
+
+  it("offers to go on, and waits for a decision on every call whose outcome is unknown", () => {
+    // Nothing was in doubt: one press goes on.
+    const plain = render(run);
+    expect(plain).toContain("Continue where it stopped?");
+    expect(plain).not.toContain("disabled");
+    const doubt = render({
+      ...run,
+      tools: [
+        { id: "c1", name: "send_mail", status: "unknown" },
+        { id: "c2", name: "read_page", status: "completed" },
+      ],
+    });
+    expect(doubt).toContain(
+      "send_mail was running when the run was interrupted",
+    );
+    expect(doubt).not.toContain("read_page");
+    // Neither answer is chosen for the user, and nothing goes on without one.
+    expect(count(doubt, 'type="radio"')).toBe(2);
+    expect(doubt).not.toContain("checked");
+    expect(doubt).toMatch(/data-testid="resume-continue"[^>]*disabled/);
+  });
+
+  it("shows nothing for a run that was not interrupted", () => {
+    expect(render(null)).toBe("");
+    expect(render({ ...run, status: "completed" })).toBe("");
+    expect(render({ ...run, status: "running" })).toBe("");
+  });
+});
+
+describe("Composer", () => {
+  const render = (props: Partial<Parameters<typeof Composer>[0]>) =>
+    renderToStaticMarkup(
+      <TextContext.Provider value={createTranslator("en")}>
+        <Composer
+          value="hello"
+          onChange={() => {}}
+          onSend={() => {}}
+          onCancel={() => {}}
+          disabled={false}
+          running={false}
+          models={[]}
+          defaultModel={null}
+          model=""
+          onModel={() => {}}
+          inputRef={{ current: null }}
+          {...props}
+        />
+      </TextContext.Provider>,
+    );
+
+  it("lets the user add to a run that takes input, next to the button that stops it", () => {
+    const idle = render({});
+    expect(idle).toContain('data-testid="send"');
+    expect(idle).not.toContain('data-testid="cancel"');
+    const steering = render({ running: true });
+    expect(steering).toContain('data-testid="send"');
+    expect(steering).toContain('data-testid="cancel"');
+    expect(steering).toContain("Add something while it works");
+    // A host that takes no input during a run: only the stop button.
+    const waiting = render({ running: true, disabled: true });
+    expect(waiting).not.toContain('data-testid="send"');
+    expect(waiting).toContain('data-testid="cancel"');
+  });
+
+  it("offers images only when it is given somewhere to put them", () => {
+    expect(render({})).not.toContain('data-testid="attach"');
+    const out = render({
+      onImages: () => {},
+      images: [
+        {
+          mediaType: "image/png",
+          data: "AAEC",
+          name: "chart.png",
+          url: "blob:chart",
+        },
+      ],
+    });
+    expect(out).toContain('data-testid="attach"');
+    expect(out).toContain('accept="image/png,image/jpeg,image/gif,image/webp"');
+    expect(out).toContain('alt="chart.png"');
+    expect(out).toContain('aria-label="Remove chart.png"');
   });
 });
 

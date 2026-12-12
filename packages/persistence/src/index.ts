@@ -2,6 +2,7 @@ export { createIndexedDBStore, SCHEMA_VERSION } from "./indexeddb-store.js";
 export { createMemoryStore } from "./memory-store.js";
 export { sessionTitle } from "./shared.js";
 export type {
+  AttachmentRecord,
   HistoryEntry,
   KeyValueStore,
   MemoryStore,

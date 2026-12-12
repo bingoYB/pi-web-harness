@@ -210,6 +210,9 @@ importers:
         specifier: workspace:*
         version: link:../runtime-host
     devDependencies:
+      '@earendil-works/pi-ai':
+        specifier: 'catalog:'
+        version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
       '@pi-web/model-pi-ai':
         specifier: workspace:*
         version: link:../model-pi-ai

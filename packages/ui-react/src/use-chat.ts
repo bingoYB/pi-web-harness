@@ -3,6 +3,7 @@ import type {
   A2uiCapabilities,
   Approval,
   HostInfo,
+  ImageInput,
   ModelRef,
   RunInput,
 } from "@pi-web/protocol";
@@ -14,12 +15,15 @@ import { messageOf, useSession } from "./use-session.js";
  * it and stop it. With no session id the first message creates a session and
  * reports its id through `onSession`. `a2ui` is what this client can draw of
  * generated interface: it goes with every run, and without it answers are text.
+ * With `steering`, which a host offers as the capability of that name, input
+ * can be sent while a run is going: the run takes it.
  */
 export function useChat(
   client: HarnessClient,
   sessionId: string | null,
   onSession?: (sessionId: string) => void,
   a2ui?: A2uiCapabilities,
+  { steering = false }: { steering?: boolean } = {},
 ) {
   const { session, deleted, error: loadError } = useSession(client, sessionId);
   const [pending, setPending] = useState(false);
@@ -33,9 +37,13 @@ export function useChat(
 
   const NO_APPROVALS: readonly Approval[] = [];
 
-  /** Start a run. Resolves to whether the host accepted it. */
+  /** Start a run, or add to the one that is going. Resolves to whether the host accepted it. */
   const send = useCallback(
-    async (input: RunInput, model?: ModelRef) => {
+    async (
+      input: RunInput,
+      model?: ModelRef,
+      images?: readonly ImageInput[],
+    ) => {
       const text = typeof input === "string" ? input.trim() : input;
       // One at a time: a second press while the first is on its way starts nothing.
       if (!text || busy.current) return false;
@@ -53,6 +61,15 @@ export function useChat(
           input: text,
           model,
           ...(a2ui ? { a2ui } : {}),
+          ...(images?.length
+            ? {
+                images: images.map(({ mediaType, data, name }) => ({
+                  mediaType,
+                  data,
+                  ...(name ? { name } : {}),
+                })),
+              }
+            : {}),
         });
         return true;
       } catch (reason) {
@@ -64,6 +81,35 @@ export function useChat(
       }
     },
     [client, sessionId, onSession, a2ui],
+  );
+
+  /**
+   * Go on after an interrupted run. `decisions` says, for each tool call
+   * whose outcome is unknown, whether to run it again or to treat it as failed.
+   */
+  const resume = useCallback(
+    async (decisions: Record<string, "retry" | "fail">, model?: ModelRef) => {
+      if (!sessionId || busy.current) return false;
+      busy.current = true;
+      setPending(true);
+      setError("");
+      try {
+        await client.runs.resume({
+          sessionId,
+          decisions,
+          model,
+          ...(a2ui ? { a2ui } : {}),
+        });
+        return true;
+      } catch (reason) {
+        setError(messageOf(reason));
+        return false;
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
+    },
+    [client, sessionId, a2ui],
   );
 
   /** Answer a tool call that waits for the user. */
@@ -90,12 +136,13 @@ export function useChat(
     running,
     /** A message is on its way to the host. */
     pending,
-    /** False while the session is loading, sending or running. */
-    canSend: !pending && !running && (!sessionId || !!session),
+    /** False while the session is loading or sending, and while it runs unless the run takes input. */
+    canSend: !pending && (!running || steering) && (!sessionId || !!session),
     error: error || loadError,
     /** Tool calls of the active run that wait for the user's answer. */
     approvals: run?.approvals ?? NO_APPROVALS,
     send,
+    resume,
     decide,
     cancel,
   };

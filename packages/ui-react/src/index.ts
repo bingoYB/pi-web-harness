@@ -8,7 +8,12 @@ export {
   ChatView,
 } from "./chat.js";
 export { chatStyles } from "./chat-styles.js";
-export { Composer, type ComposerProps } from "./composer.js";
+export {
+  Composer,
+  type ComposerProps,
+  type DraftImage,
+  readImage,
+} from "./composer.js";
 export {
   browserLocale,
   catalogs,
@@ -43,6 +48,7 @@ export type {
   ToolProps,
   ToolResultPart,
 } from "./renderers.js";
+export { ResumeRun, type ResumeRunProps } from "./resume.js";
 export { SessionList, type SessionListProps } from "./session-list.js";
 export { SessionPanel } from "./session-panel.js";
 export { adoptChatStyles, chatRoot } from "./shadow.js";

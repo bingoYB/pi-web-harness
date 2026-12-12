@@ -29,11 +29,22 @@ function text(content: UserMessage["content"] | ToolResultMessage["content"]) {
     .join("");
 }
 
-/** The model-facing form of an input, as pi-agent-core builds it for a string prompt. */
-export function userEntry(input: string, time: number): UserMessage {
+/** The model-facing form of an input, as pi-agent-core builds it for a prompt with images. */
+export function userEntry(
+  input: string,
+  time: number,
+  images: { mediaType: string; data: string }[] = [],
+): UserMessage {
   return {
     role: "user",
-    content: [{ type: "text", text: input }],
+    content: [
+      { type: "text", text: input },
+      ...images.map(({ data, mediaType }) => ({
+        type: "image" as const,
+        data,
+        mimeType: mediaType,
+      })),
+    ],
     timestamp: time,
   };
 }

@@ -229,6 +229,10 @@ export async function checkEmbed(page, url) {
     .filter({ hasText: "再读一次" })
     .waitFor();
   await page.getByTestId("document-card").nth(1).waitFor();
+  // While a run is going the field invites more input for it. Wait for the end.
+  await page
+    .locator('[data-testid="run-status"][data-status="completed"]')
+    .waitFor({ state: "attached" });
 
   // Every label comes from the catalog: another language, then one label of the application's own.
   assert.equal(

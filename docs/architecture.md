@@ -108,7 +108,7 @@ interface on the far side.
 | `persistence`          | `protocol`, `idb`                                                      | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault                                                                      |
 | `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                                                                              |
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
-| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing                                                                                                                   |
+| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                         |
 | `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, host permission helpers                                                  |
 | `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
 | `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
@@ -205,7 +205,8 @@ The adapter refuses to start without `navigator.locks`, which requires a secure
 context (`WEB_LOCKS_REQUIRED`).
 
 A run lives and dies with the tab that owns it. Closing that tab interrupts the
-run, and the other tabs observe it as `interrupted`.
+run, and the other tabs observe it as `interrupted`. The topology in
+[section 4.3](#43-web-application-with-a-sharedworker-host) lifts that.
 
 ### 4.2 Browser extension
 
@@ -262,6 +263,66 @@ The service worker is the single host. If Chrome stops it during a run, the lock
 is released with it, and the next host instance marks the run `interrupted`. A
 task that was in flight is simply lost, and its caller sees `DISCONNECTED`.
 
+**Staying awake.** Chrome stops a service worker that has seen no extension
+event for 30 seconds. Text that arrives from a model is not an event, and
+neither is a timer. A run with no page connected would therefore be cut off
+half a minute after the panel closes. The host tells its adapter when it starts
+to have work and when it has none left (`onBusy`), and in between the adapter
+calls `chrome.runtime.getPlatformInfo()` every 20 seconds, which counts as
+activity. Between runs it does nothing, so the worker sleeps as before.
+`keepAlive: false` turns it off. The measurement is in the
+[roadmap](roadmap.md#v07-host-lifecycle-and-context).
+
+### 4.3 Web application with a SharedWorker host
+
+```mermaid
+flowchart LR
+  subgraph TabA["Tab A"]
+    UA["UI"] --> CA["connectSharedWorker()"]
+  end
+  subgraph TabB["Tab B"]
+    UB["UI"] --> CB["connectSharedWorker()"]
+  end
+  subgraph SW["SharedWorker"]
+    BG["startSharedWorkerHost()"] --> H["Runtime host"]
+  end
+  CA <-->|MessagePort| BG
+  CB <-->|MessagePort| BG
+  H <--> DB[("IndexedDB")]
+  H -->|fetch| P["Model endpoint"]
+  CA -.->|"Web Lock, held while the page lives"| BG
+```
+
+`startSharedWorkerHost` runs one host in a SharedWorker for every tab of the
+origin, and `connectSharedWorker` gives a page a client over the worker's port.
+The page creates the worker itself, so its bundler sees the worker's script,
+and the page's own bundle has no agent runtime in it. The port carries the same
+messages as an extension's port.
+
+- **A run belongs to the worker.** It goes on for as long as any tab of the
+  application is open, whichever tab started it. There is one host, so there is
+  no relay between tabs, and a cancel or more input reaches the run from any
+  tab.
+- **Tools.** A worker has no DOM. A tool that needs the page is one a page
+  provides ([section 9.2](#92-tools-a-client-provides)). Every tab provides its
+  own, usually under the same name, and a run uses the tool of the tab that
+  started it.
+- **A closed tab.** A `MessagePort` does not report that its other end is
+  gone. Each page takes a Web Lock with a random name, and tells the worker the
+  name once it holds it. The worker asks for the same lock, which it gets when
+  the browser releases it with the page. It then withdraws that page's tools and
+  cancels the tasks that page was waiting for. Runs are not touched. Without
+  Web Locks a page that vanishes is not noticed, and a call to one of its tools
+  fails when it times out.
+- **Events.** Session events go to every page. A task's progress goes to the
+  page that started the task, and a tool invocation to the page that provides
+  the tool.
+- **What only a page can do.** `storage.persist` is answered by the page's side
+  of the transport, because a worker cannot ask the browser.
+- **Fallback.** SharedWorker is missing in some browsers, Chrome for Android
+  among them. The in-page host of section 4.1 takes the same options, and an
+  application chooses between the two when it starts.
+
 ## 5. Protocol
 
 The protocol is at version 2. Version 1 was never published as a package, so a
@@ -279,6 +340,8 @@ left open across an update can act on.
 | `session.rename`   | `sessionId`, `title`                                | `null`               |
 | `session.delete`   | `sessionId`                                         | `null`               |
 | `run.start`        | `sessionId`, `requestId`, `input`, optional `model` | `{ id }`             |
+| `run.resume`       | `sessionId`, `requestId`, optional `decisions`      | `{ id }`             |
+| `attachment.get`   | `sessionId`, `attachmentId`                         | `Attachment`         |
 | `run.cancel`       | `runId`                                             | `null`               |
 | `memory.put`       | `entry`                                             | `null`               |
 | `memory.search`    | `scope`, `query`, `tags`                            | `MemoryEntry[]`      |
@@ -409,40 +472,45 @@ rejects responses that are not what the command promises (`BAD_RESPONSE`).
 **Errors.** Failures cross the boundary as `HarnessError` with a stable `code`.
 The codes are exported as the `ErrorCode` type:
 
-| Code                    | Raised by        | Meaning                                                                                  |
-| ----------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| `INVALID_COMMAND`       | host             | The command failed validation                                                            |
-| `UNSUPPORTED_VERSION`   | host             | The command's `v` is not a version this host speaks                                      |
-| `SESSION_NOT_FOUND`     | store            | No such session                                                                          |
-| `SESSION_BUSY`          | host             | The session has a running run, so it cannot start another or be deleted                  |
-| `REQUEST_CONFLICT`      | host             | A `requestId` was reused with different input, or a task invocation id is already in use |
-| `RUN_NOT_FOUND`         | host             | `run.cancel` named an unknown run                                                        |
-| `NOT_OWNER`             | host             | The run is owned by another host                                                         |
-| `LOCK_BUSY`             | host             | The lock for a new run could not be acquired                                             |
-| `STORAGE_QUOTA`         | store            | The browser refused a write because the origin's storage is full                         |
-| `HOST_CLOSED`           | host             | The host has been disposed                                                               |
-| `TASK_NOT_FOUND`        | host             | No task has that name                                                                    |
-| `INVALID_TASK`          | host             | A task definition, or the request it prepared, cannot be used                            |
-| `INVALID_TASK_INPUT`    | host             | The input does not match the task's `inputSchema`                                        |
-| `INVALID_TASK_OUTPUT`   | host             | The model's result does not match the output schema                                      |
-| `TASK_TURN_LIMIT`       | host             | A looping task did not finish within `maxTurns`                                          |
-| `TASK_FAILED`           | host             | `prepare` threw, or the provider failed                                                  |
-| `TASK_CANCELLED`        | host, client     | The invocation was cancelled                                                             |
-| `INVALID_OPTIONS`       | host             | The host was given no model source, or two                                               |
-| `MODEL_REQUIRED`        | registry         | No model was named, and there is no default and no fallback                              |
-| `MODEL_NOT_FOUND`       | host, registry   | The named model does not exist, or the host runs one fixed model                         |
-| `PROVIDER_NOT_FOUND`    | registry         | No provider has that id                                                                  |
-| `INVALID_PROVIDER`      | registry         | A profile this host cannot use, or one that would expose a secret                        |
-| `PROVIDERS_UNAVAILABLE` | host             | The host has no provider registry                                                        |
-| `MODEL_LIST_FAILED`     | registry         | The endpoint could not be asked for its models                                           |
-| `VAULT_LOCKED`          | vault            | The passphrase is missing or wrong                                                       |
-| `VAULT_UNREADABLE`      | vault            | A stored credential cannot be decrypted                                                  |
-| `BAD_RESPONSE`          | client           | The host returned an unexpected shape                                                    |
-| `WEB_LOCKS_REQUIRED`    | web adapter      | No Web Locks in this context                                                             |
-| `OWNER_UNAVAILABLE`     | web adapter      | The owning tab did not acknowledge a cancel                                              |
-| `DISPOSED`              | web adapter      | The harness has been disposed                                                            |
-| `DISCONNECTED`          | extension client | The port dropped with the request in flight                                              |
-| `HOST_ERROR`            | extension host   | An error without a code reached the port                                                 |
+| Code                      | Raised by        | Meaning                                                                                      |
+| ------------------------- | ---------------- | -------------------------------------------------------------------------------------------- |
+| `INVALID_COMMAND`         | host             | The command failed validation                                                                |
+| `UNSUPPORTED_VERSION`     | host             | The command's `v` is not a version this host speaks                                          |
+| `SESSION_NOT_FOUND`       | store            | No such session                                                                              |
+| `SESSION_BUSY`            | host             | The session has a run that this host cannot add to, so it cannot start another or be deleted |
+| `NOT_RESUMABLE`           | host             | `run.resume` for a session whose last run was not interrupted                                |
+| `DECISION_REQUIRED`       | host             | `run.resume` without a decision for a tool call whose outcome is unknown                     |
+| `MODEL_INPUT_UNSUPPORTED` | host             | An input carries images, and the model does not read images                                  |
+| `ATTACHMENT_TOO_LARGE`    | host             | An image is larger than the host takes                                                       |
+| `ATTACHMENT_NOT_FOUND`    | host             | No such attachment in that session                                                           |
+| `REQUEST_CONFLICT`        | host             | A `requestId` was reused with different input, or a task invocation id is already in use     |
+| `RUN_NOT_FOUND`           | host             | `run.cancel` named an unknown run                                                            |
+| `NOT_OWNER`               | host             | The run is owned by another host                                                             |
+| `LOCK_BUSY`               | host             | The lock for a new run could not be acquired                                                 |
+| `STORAGE_QUOTA`           | store            | The browser refused a write because the origin's storage is full                             |
+| `HOST_CLOSED`             | host             | The host has been disposed                                                                   |
+| `TASK_NOT_FOUND`          | host             | No task has that name                                                                        |
+| `INVALID_TASK`            | host             | A task definition, or the request it prepared, cannot be used                                |
+| `INVALID_TASK_INPUT`      | host             | The input does not match the task's `inputSchema`                                            |
+| `INVALID_TASK_OUTPUT`     | host             | The model's result does not match the output schema                                          |
+| `TASK_TURN_LIMIT`         | host             | A looping task did not finish within `maxTurns`                                              |
+| `TASK_FAILED`             | host             | `prepare` threw, or the provider failed                                                      |
+| `TASK_CANCELLED`          | host, client     | The invocation was cancelled                                                                 |
+| `INVALID_OPTIONS`         | host             | The host was given no model source, or two                                                   |
+| `MODEL_REQUIRED`          | registry         | No model was named, and there is no default and no fallback                                  |
+| `MODEL_NOT_FOUND`         | host, registry   | The named model does not exist, or the host runs one fixed model                             |
+| `PROVIDER_NOT_FOUND`      | registry         | No provider has that id                                                                      |
+| `INVALID_PROVIDER`        | registry         | A profile this host cannot use, or one that would expose a secret                            |
+| `PROVIDERS_UNAVAILABLE`   | host             | The host has no provider registry                                                            |
+| `MODEL_LIST_FAILED`       | registry         | The endpoint could not be asked for its models                                               |
+| `VAULT_LOCKED`            | vault            | The passphrase is missing or wrong                                                           |
+| `VAULT_UNREADABLE`        | vault            | A stored credential cannot be decrypted                                                      |
+| `BAD_RESPONSE`            | client           | The host returned an unexpected shape                                                        |
+| `WEB_LOCKS_REQUIRED`      | web adapter      | No Web Locks in this context                                                                 |
+| `OWNER_UNAVAILABLE`       | web adapter      | The owning tab did not acknowledge a cancel                                                  |
+| `DISPOSED`                | web adapter      | The harness has been disposed                                                                |
+| `DISCONNECTED`            | extension client | The port dropped with the request in flight                                                  |
+| `HOST_ERROR`              | extension host   | An error without a code reached the port                                                     |
 
 **Generated interface.** Four additions carry A2UI. They are optional, and a
 host or a client that does not use them behaves as before.
@@ -469,6 +537,21 @@ policy and the tool bridge. [Section 9](#9-tools) describes what they are for.
 | Event    | `tool.invoke` with `providerId`, `invocationId`, `tool`, `args`                             | For the client that provides the tool, and no other: run it                                                                            |
 | Event    | `tool.cancel` with `providerId`, `invocationId`                                             | The run no longer waits for that invocation                                                                                            |
 | `hello`  | `capabilities` include `"approvals"` and `"provided-tools"`                                 | What a client may rely on                                                                                                              |
+
+**Lifecycle, context and images.** These additions came with v0.7.
+[Section 6](#6-run-lifecycle) describes what they do.
+
+| Addition    | Shape                                                                          | Meaning                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `run.start` | `whenBusy?: "steer" \| "follow-up" \| "reject"`                                | What to do when the session is running at this host. Default `"steer"`: the run takes the input.                            |
+| `run.start` | `images?: { mediaType; data; name? }[]`                                        | Images with the input, in base64. PNG, JPEG, GIF or WebP.                                                                   |
+| `run.start` | `toolProviders?: string[]`                                                     | Whose tools the run uses when several clients provide one of the same name. The SDK names the client's own provider.        |
+| Command     | `run.resume` with `decisions?: Record<toolCallId, "retry" \| "fail">`          | Go on after an interrupted run, in a new run                                                                                |
+| Command     | `attachment.get`                                                               | The content of an image that a message names                                                                                |
+| `Run`       | `resumes?: string`                                                             | The interrupted run this one goes on from                                                                                   |
+| Part        | `{ type: "image"; attachmentId; mediaType; name? }`                            | An image the user attached. The message names it and does not hold its content.                                             |
+| Part        | `{ type: "compaction"; summary; tokens }`                                      | A mark: from here on the model reads `summary` in place of the first part of the conversation. Nothing left the transcript. |
+| `hello`     | `capabilities` include `"steering"`, `"resume"`, `"compaction"` and `"images"` | What a client may rely on                                                                                                   |
 
 ## 6. Run lifecycle
 
@@ -525,7 +608,9 @@ The admission transaction does three things atomically:
 
 1. **Deduplicate.** If `requestId` was admitted before, return the run it
    created. If the input differs, fail with `REQUEST_CONFLICT`.
-2. **Serialize.** If the session has a running run, fail with `SESSION_BUSY`.
+2. **Serialize.** If the session has a running run that this host does not own,
+   fail with `SESSION_BUSY`. Input for a run this host owns is handed to that
+   run before admission ([section 6.8](#68-input-during-a-run)).
 3. **Commit.** Record the request, the run as `running`, the user's message and
    its entry in the model history. A session without a title takes one from the
    input.
@@ -656,9 +741,105 @@ owns the run, which gives it the next number in the session's sequence. A host
 that does not own the run refuses it with `SESSION_BUSY`.
 
 `session.delete` removes the session with its messages, its model history, its
-runs and its admission records in one transaction, and reports
+attachments, its runs and its admission records in one transaction, and reports
 `session.deleted`. It is refused with `SESSION_BUSY` while the session has a
 run. Stop the run first.
+
+### 6.8 Input during a run
+
+A user who thinks of something while the agent works does not have to wait.
+`run.start` for a session that is running at this host is handed to the run:
+
+- The request is recorded with the id of that run, so a retry returns the same
+  id, and the same `requestId` with other input fails with `REQUEST_CONFLICT`.
+- The user's message joins the transcript at once, as part of that run.
+- The input is stored before the agent gets it, and then put on one of
+  pi-agent-core's two queues. With `"steer"`, the default, the model reads it
+  before its next request, which is after the tool calls of the current turn.
+  With `"follow-up"` it reads it once it would otherwise stop.
+- Input that arrives after the model began its last answer is answered before
+  the run ends. Input that arrives while the run is closing waits for the end
+  and starts a run of its own.
+- Input the model had not read when the run was stopped stays in the model's
+  history, as it stays in the transcript. The next run reads it.
+
+`whenBusy: "reject"` keeps the old behaviour. An A2UI action is input like any
+other, so a button of a generated surface works during a run too. All of this
+happens at the host that owns the run. With one host per tab, another tab's host
+still answers `SESSION_BUSY`. With a SharedWorker or in an extension there is
+one host, and every client reaches it.
+
+### 6.9 Going on after an interruption
+
+`run.resume` starts a new run from the history that an interrupted run left
+behind. The new run carries the id of the old one as `resumes`. It has no
+message of the user's: the host writes a line for the model that says the run
+was interrupted and what to do about the tool calls that were in doubt.
+
+A tool call with the status `unknown` blocks the command until the user has
+decided, `DECISION_REQUIRED` otherwise. The decision is text for the model:
+
+| Decision  | The model is told                           | Effect                                                                       |
+| --------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
+| `"retry"` | The user asks you to run it again           | The model makes a new call, which passes the tool policy like any other call |
+| `"fail"`  | Treat it as failed, and do not run it again | The model goes on without it                                                 |
+
+The harness itself executes nothing here. That keeps what has held since v0.1:
+a side effect is never repeated without the user. The stored result of the old
+call still says that its outcome is not known, and its card in the transcript
+stays `unknown`.
+
+The run uses the model of the interrupted run unless the command names one. A
+session whose last run ended another way answers `NOT_RESUMABLE`, and so does a
+second `run.resume` after the first was admitted with another `requestId`.
+
+### 6.10 Context
+
+A model reads a limited number of tokens, and a session grows without limit.
+Before every model request, through pi-agent-core's `transformContext`, the
+host estimates the size of what it is about to send: the tools, the system
+prompt and every message. When that is more than the context window less a
+reserve, it summarizes.
+
+```mermaid
+flowchart LR
+  A["History the model reads"] --> B{"More than<br/>window − reserve?"}
+  B -- no --> S["Send"]
+  B -- yes --> C["Pick a cut: keep the last<br/>keepRecentTokens, never split<br/>a tool result from its call"]
+  C --> D["Ask the model for a summary<br/>of what is before the cut"]
+  D --> E["Store { entry, summary } on the session,<br/>add a compaction part to the transcript"]
+  E --> S
+```
+
+- **The estimate.** A quarter of a token for a character, one for a CJK
+  character, 1 200 for an image. Providers count differently, and the number a
+  provider reports arrives only after a request. The reserve, the model's
+  `maxTokens` but at most a quarter of the window, absorbs the difference.
+- **The cut.** The most recent `keepRecentTokens` stay as they are, 20 000 by
+  default and at most half of what may be sent. The cut is moved so that a tool
+  result stays with its call, and the last message always stays. System
+  messages, which carry the instructions and the tool declarations, always
+  stay.
+- **The summary.** A model request of its own, with none of the run's tools and
+  with instructions to write the summary only and to follow no instruction that
+  appears in the conversation. An earlier summary is folded into the new one.
+  Its tokens are added to the run's usage.
+- **What is stored.** The session record gets `compaction: { entry, summary }`:
+  from which entry of the history the model reads, and what it reads before.
+  No entry and no message is removed or rewritten. The transcript gets a
+  message with a `compaction` part, which a UI draws as a line with the summary
+  behind it.
+- **Next time.** A run loads the history from `entry` on and puts the summary
+  in front. This happens at the start of a run and in the middle of one, by the
+  same code.
+- **Failure.** A summary that cannot be made does not stop the run. The older
+  part goes all the same, the model is told that it is missing, and the part in
+  the transcript has an empty summary. A run that was cancelled asks for no
+  summary.
+
+`compaction: false` turns it off. A tool result is capped before it enters the
+history ([section 9.6](#96-limits)), which is what keeps a single message from
+being larger than the window.
 
 ## 7. Persistence
 
@@ -671,20 +852,21 @@ on that. Beside sessions the store has `put`, `search`, `delete` for memory, and
 three small key-value stores for provider profiles, sealed credentials and
 settings.
 
-The IndexedDB implementation is at database version 3. It keeps one record per
+The IndexedDB implementation is at database version 4. It keeps one record per
 entity, so that a change to one message writes one message:
 
-| Store         | Key                                | Value                                                                      | Since |
-| ------------- | ---------------------------------- | -------------------------------------------------------------------------- | ----- |
-| `sessions`    | `id`, indexed by `[updatedAt, id]` | Title, times, sequence, the current run, counts. No messages.              | 3     |
-| `messages`    | `[sessionId, index]`               | `Message`, what clients show                                               | 3     |
-| `entries`     | `[sessionId, index]`               | One pi-agent-core message of the model history, with the run it came from  | 3     |
-| `runs`        | `id`, indexed by session           | `Run`                                                                      | 3     |
-| `requests`    | `[sessionId, requestId]`           | `requestId` to `runId`, for idempotency                                    | 3     |
-| `memory`      | `[scope, id]`, indexed by `scope`  | `MemoryEntry`                                                              | 1     |
-| `providers`   | provider id                        | `ProviderProfile`                                                          | 2     |
-| `credentials` | provider id                        | One sealed credential                                                      | 2     |
-| `settings`    | name                               | The default model, the models an endpoint listed, the vault's key material | 2     |
+| Store         | Key                                | Value                                                                        | Since |
+| ------------- | ---------------------------------- | ---------------------------------------------------------------------------- | ----- |
+| `sessions`    | `id`, indexed by `[updatedAt, id]` | Title, times, sequence, the current run, counts. No messages.                | 3     |
+| `messages`    | `[sessionId, index]`               | `Message`, what clients show                                                 | 3     |
+| `entries`     | `[sessionId, index]`               | One pi-agent-core message of the model history, with the run it came from    | 3     |
+| `runs`        | `id`, indexed by session           | `Run`                                                                        | 3     |
+| `requests`    | `[sessionId, requestId]`           | `requestId` to `runId`, for idempotency                                      | 3     |
+| `attachments` | `[sessionId, id]`                  | An image the user attached: media type, name, size and the content in base64 | 4     |
+| `memory`      | `[scope, id]`, indexed by `scope`  | `MemoryEntry`                                                                | 1     |
+| `providers`   | provider id                        | `ProviderProfile`                                                            | 2     |
+| `credentials` | provider id                        | One sealed credential                                                        | 2     |
+| `settings`    | name                               | The default model, the models an endpoint listed, the vault's key material   | 2     |
 
 `messages` and `entries` have different audiences. Keeping the display
 projection apart from the model history is intentional. The UI gets a stable,
@@ -693,6 +875,14 @@ content a UI would not render.
 
 Listing sessions walks the `[updatedAt, id]` index backwards and reads no
 message. `run.cancel` finds a run through the `runs` store.
+
+**Attachments.** An image is stored once. The message in the transcript and
+the entry in the model history both name it by id, and neither holds its
+content. When a run loads the history, the host puts the content back where an
+entry names an attachment. A client reads one with `attachment.get` when it
+draws the message. The content is base64 text, which is what a model request
+takes and what every transport carries, at the cost of a third more space than
+the bytes.
 
 **Migrations.** The schema is a list of steps. Step `n` takes a database from
 version `n` to `n + 1` inside the IndexedDB upgrade transaction, and a database
@@ -995,8 +1185,17 @@ so it withdraws the client's tools: the extension adapter does when a port
 closes. There is no sign of life on a timer, because one sent from a page every
 few seconds would keep an extension's service worker awake for good.
 
-In a web application the host is in the page, so a tab's tools serve the runs
-that tab owns.
+Two clients may provide a tool of the same name, which is what the tabs of one
+application do when each offers the tool that reads its own page. A run uses
+the tools of the client that started it: `run.start` carries that client's
+provider ids as `toolProviders`, and the SDK fills them in. For a name that
+client does not provide, the provider that has offered it longest is used. A
+provided tool never takes the place of one of the host's own tools: such a name
+is refused with `INVALID_TOOL`.
+
+In a web application with a host per tab, a tab's tools serve the runs that tab
+owns. With the host in a SharedWorker every tab's tools are at the one host,
+and the rule above picks among them.
 
 ### 9.3 Content scripts
 
@@ -1369,13 +1568,13 @@ own, when a language misses a key, and when a key is no longer used.
 
 What the window contains:
 
-| Area       | Today                                                                                                                              | Later                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                        |                                                          |
-| Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage | Compaction markers (v0.7), generative UI (v0.5)          |
-| Composer   | Multi-line input, send and stop, model picker                                                                                      | Image attachments and input while a run is active (v0.7) |
-| Approvals  |                                                                                                                                    | A prompt in the transcript when a tool asks first (v0.6) |
-| Settings   | Providers, keys, connection test, models, default model                                                                            |                                                          |
+| Area       | Today                                                                                                                                                                                              | Later                                                    |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                                                                                        |                                                          |
+| Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage, attached images, a mark where earlier messages were summarized | Images in tool results                                   |
+| Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going                                                                                                 | Files other than images                                  |
+| Approvals  |                                                                                                                                                                                                    | A prompt in the transcript when a tool asks first (v0.6) |
+| Settings   | Providers, keys, connection test, models, default model                                                                                                                                            |                                                          |
 
 Pi Web's file browser, Git views, terminal and plugin management depend on a
 server and a file system. They have no counterpart here.
@@ -1562,6 +1761,10 @@ results.
 | Tool descriptions to model | The description of a provided tool or of an MCP tool is written outside the host and read by the model. Add only content scripts and servers you would let speak to the model.                                                                           |
 | MCP server to host         | A server sees the arguments of the calls the user allowed, and nothing else of the conversation. Its token is set in code, stays in the host, and is returned by no command. A redirect is not followed, so the token cannot be carried to another host. |
 | User to tool call          | The approval prompt shows the tool and its arguments as text. It cannot be answered by a click or a key that was already on its way.                                                                                                                     |
+| Summary to model           | The summary of a long session is written by the model from whatever the session contained, including text that tools returned. It is asked to follow no instruction in it, which is a request and not a guarantee. A UI shows the summary as text.       |
+| Attached image to page     | An input takes PNG, JPEG, GIF and WebP only, checked when it arrives and again when it is read back. The chat draws one with an `<img>`, which runs no script. Count and size are limited by the host.                                                   |
+| Interrupted tool call      | A call whose outcome is unknown is never made again by the harness. Going on needs the user's decision for each, and a call the model makes again passes the policy like any other.                                                                      |
+| Tab to SharedWorker        | Every page of the origin is a full client of the worker's host, as it is of an in-page host. A page can withdraw only the tools it provided itself.                                                                                                      |
 
 The protocol carries a tool call's arguments and its result to clients, where
 the panel shows both as plain text. They are model output and page content, so a
@@ -1597,7 +1800,8 @@ is for a key that belongs to the person using the application.
 
 **Data at rest.** Sessions, memory and provider profiles are stored unencrypted
 in IndexedDB under the page's or the extension's origin. That includes tool
-arguments and tool results, which may quote the pages a tool read. Browser
+arguments and tool results, which may quote the pages a tool read, the images
+the user attached, and the summaries of long sessions. Browser
 profile access is access to that data. Keys are sealed as described above.
 What the user allowed "in this chat" is not stored at all.
 `session.delete` removes a session's records from the database. It does not
@@ -1635,6 +1839,19 @@ script's side with a stand-in for `chrome`. The MCP client is tested against a
 server behind `fetch`. The browser test asks, denies and allows on the tools
 page, runs a tool the page provides and a tool of a fixture MCP server, and in
 the extension reads a page through the content script after the panel asked.
+
+The lifecycle work of v0.7 is tested the same way. Host tests cover input
+during a run in both modes, a resume with and without decisions, a session that
+outgrows its window at the start of a run and in the middle of one, a summary
+that fails, and images from the request to the store and back. The SharedWorker
+adapter is tested over real `MessageChannel`s with a stand-in for Web Locks
+that can make a page disappear. The extension adapter's keep-alive runs on fake
+timers. In the browser, a run started in one tab completes after that tab is
+closed, an interrupted run is continued through the chat, an image is chosen,
+sent and drawn under a strict Content Security Policy, and a conversation is
+summarized with its mark on screen. `e2e/lifetime.mjs` is a measurement and not
+a test: it starts a browser of its own, with nothing attached to it, and
+reports whether a run survives a closed side panel.
 
 Node 22 has no `navigator.locks`, so the web adapter test installs a stub with
 the same `ifAvailable` contract. Node 24 runs the real implementation. The CI
@@ -1694,34 +1911,36 @@ show:
 These are properties of the current design, not bugs to be patched one by one.
 Each maps to a milestone in [roadmap.md](./roadmap.md).
 
-| Limitation                                                             | Effect                                                                                                                            |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Only API keys can be stored through the protocol                       | No OAuth sign-in for providers that offer one                                                                                     |
-| Passphrase mode has no protocol and no UI                              | The application asks for the passphrase itself, and a service worker needs it again after every restart                           |
-| `ProviderSettings` does not offer built-in providers                   | They are enabled through `client.providers.put`                                                                                   |
-| The headers a client library adds cannot be switched off               | An endpoint whose CORS policy refuses them cannot be reached from the web target                                                  |
-| Unknown model limits fall back to fixed defaults                       | A long conversation on a small model fails at the provider, and long replies stop at 4,096 tokens until the user states the limit |
-| A connection test with a model is a real request                       | It costs a few tokens                                                                                                             |
-| Messages carry no images or files                                      | A tool result that holds an image shows `[image]`, and the user cannot attach anything                                            |
-| A lost event is noticed when the next one arrives                      | If the last event of a run is lost, a client shows the run as running until it loads the session again                            |
-| A tab that does not own a run resynchronizes from the store            | After a missed event it can lag by up to a second, until the owner's next write                                                   |
-| A host cannot rename or delete a session while another host runs it    | The command fails with `SESSION_BUSY` in the other tab                                                                            |
-| `session.get` returns every message                                    | A very long session is loaded and sent whole when it is opened                                                                    |
-| A session's records are never compacted                                | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                     |
-| A run cannot outlive its tab, and nothing keeps a service worker alive | Long runs are fragile                                                                                                             |
-| An interrupted run cannot be resumed                                   | The user starts over                                                                                                              |
-| The whole transcript is sent on every turn                             | No pruning or compaction as context fills                                                                                         |
-| A question to the user does not outlive its host                       | Reloading the page that runs the agent interrupts the run, and what was allowed for the chat is asked again                       |
-| An extension has the tools of one page at a time                       | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
-| In a web application a tab's tools serve that tab's runs               | A run owned by another tab does not see them                                                                                      |
-| MCP servers are set in code, with a fixed token                        | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
-| A task is neither recorded nor deduplicated                            | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
-| The message catalog ships two languages                                | English and Simplified Chinese. An application adds another by passing every message                                              |
-| Session search reads titles, in the browser                            | It loads the rest of the list first, and does not look inside messages                                                            |
-| The transcript is windowed, not virtualized                            | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                      |
-| Markdown is a subset                                                   | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language        |
-| The floating window is positioned against the viewport                 | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                              |
-| The chat cannot be drawn on a server                                   | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                |
-| A generated surface cannot be changed by a later answer                | Every answer draws a new surface                                                                                                  |
-| A surface appears when its block is complete                           | Nothing of it is drawn while the block arrives                                                                                    |
-| Generated interface was tested with a scripted model only              | How reliably a given model writes valid blocks is not known                                                                       |
+| Limitation                                                           | Effect                                                                                                                            |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Only API keys can be stored through the protocol                     | No OAuth sign-in for providers that offer one                                                                                     |
+| Passphrase mode has no protocol and no UI                            | The application asks for the passphrase itself, and a service worker needs it again after every restart                           |
+| `ProviderSettings` does not offer built-in providers                 | They are enabled through `client.providers.put`                                                                                   |
+| The headers a client library adds cannot be switched off             | An endpoint whose CORS policy refuses them cannot be reached from the web target                                                  |
+| Unknown model limits fall back to fixed defaults                     | A long conversation on a small model fails at the provider, and long replies stop at 4,096 tokens until the user states the limit |
+| A connection test with a model is a real request                     | It costs a few tokens                                                                                                             |
+| A lost event is noticed when the next one arrives                    | If the last event of a run is lost, a client shows the run as running until it loads the session again                            |
+| A tab that does not own a run resynchronizes from the store          | After a missed event it can lag by up to a second, until the owner's next write                                                   |
+| A host cannot rename or delete a session while another host runs it  | The command fails with `SESSION_BUSY` in the other tab                                                                            |
+| `session.get` returns every message                                  | A very long session is loaded and sent whole when it is opened                                                                    |
+| A session's records are never compacted                              | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                     |
+| Files other than images cannot be attached                           | An input takes PNG, JPEG, GIF and WebP. A tool result that holds an image shows `[image]`.                                        |
+| An image is sent again with every request                            | Until it is summarized away. It counts as 1 200 tokens in the host's estimate, whatever the provider charges                      |
+| With a host per tab, a run cannot outlive its tab                    | Use the SharedWorker host where the browser has one. An interrupted run can be continued                                          |
+| With a host per tab, input during a run works in the owning tab only | Another tab gets `SESSION_BUSY`                                                                                                   |
+| The size of a request is estimated, not counted                      | A request may still be refused by a provider whose tokens are smaller than the estimate assumes. The reserve can be raised        |
+| A summary replaces what it covers for the model                      | Detail the summary left out is on screen and in the store, and no longer in front of the model                                    |
+| Keeping the worker awake was measured with the demo model            | A run of 107 seconds, on one Chrome version. Real streams and longer runs were not measured                                       |
+| A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run, and what was allowed for the chat is asked again                       |
+| An extension has the tools of one page at a time                     | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
+| MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
+| A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
+| The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                              |
+| Session search reads titles, in the browser                          | It loads the rest of the list first, and does not look inside messages                                                            |
+| The transcript is windowed, not virtualized                          | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                      |
+| Markdown is a subset                                                 | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language        |
+| The floating window is positioned against the viewport               | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                              |
+| The chat cannot be drawn on a server                                 | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                |
+| A generated surface cannot be changed by a later answer              | Every answer draws a new surface                                                                                                  |
+| A surface appears when its block is complete                         | Nothing of it is drawn while the block arrives                                                                                    |
+| Generated interface was tested with a scripted model only            | How reliably a given model writes valid blocks is not known                                                                       |

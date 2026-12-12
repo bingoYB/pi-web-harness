@@ -20,8 +20,12 @@ const hostRequest = vi.hoisted(() =>
 const hostListeners = vi.hoisted(
   () => new Set<(event: HarnessEvent) => void>(),
 );
+const hostOptions = vi.hoisted(
+  () => ({}) as { onBusy?: (busy: boolean) => void },
+);
 vi.mock("@pi-web/runtime-host", () => ({
-  createRuntimeHost: () => ({
+  createRuntimeHost: (options: { onBusy?: (busy: boolean) => void }) => ({
+    options: Object.assign(hostOptions, options),
     subscribe: (listener: (event: HarnessEvent) => void) => {
       hostListeners.add(listener);
       return () => hostListeners.delete(listener);
@@ -86,6 +90,50 @@ it("admits extension pages and rejects content-script ports before attaching han
   expect(hostRequest).toHaveBeenCalledWith(stale);
   await host.dispose();
   expect(onConnect.listeners.size).toBe(0);
+});
+
+it("keeps the worker awake while the host has work, and not a moment longer", async () => {
+  vi.useFakeTimers();
+  const getPlatformInfo = vi.fn(async () => ({}));
+  const chromeWith = (extra: object) => ({
+    runtime: {
+      id: "demo",
+      getURL: () => "chrome-extension://demo/",
+      onConnect: new Signal<ReturnType<typeof port>>(),
+      getPlatformInfo,
+      ...extra,
+    },
+  });
+  vi.stubGlobal("chrome", chromeWith({}));
+  const heard: boolean[] = [];
+  const host = startExtensionHost({
+    store: {},
+    onBusy(busy: boolean) {
+      heard.push(busy);
+    },
+  } as unknown as ExtensionHostOptions);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(getPlatformInfo).not.toHaveBeenCalled();
+  hostOptions.onBusy?.(true);
+  await vi.advanceTimersByTimeAsync(65_000);
+  // Often enough to stay under the 30 seconds after which Chrome stops an idle worker.
+  expect(getPlatformInfo).toHaveBeenCalledTimes(3);
+  hostOptions.onBusy?.(false);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(getPlatformInfo).toHaveBeenCalledTimes(3);
+  // The application's own hook still hears of it.
+  expect(heard).toEqual([true, false]);
+  await host.dispose();
+
+  // An extension can turn it off.
+  const quiet = startExtensionHost({
+    store: {},
+    keepAlive: false,
+  } as ExtensionHostOptions);
+  hostOptions.onBusy?.(true);
+  await vi.advanceTimersByTimeAsync(65_000);
+  expect(getPlatformInfo).toHaveBeenCalledTimes(3);
+  await quiet.dispose();
 });
 
 it("restores the newest subscribed snapshot after the worker connection drops", async () => {

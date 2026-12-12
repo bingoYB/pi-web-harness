@@ -1,8 +1,37 @@
-import type { ModelInfo, ModelRef } from "@pi-web/protocol";
-import { type FormEvent, type RefObject, useLayoutEffect } from "react";
+import type { ImageInput, ModelInfo, ModelRef } from "@pi-web/protocol";
+import { type FormEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { useText } from "./i18n.js";
-import { SendIcon, StopIcon } from "./icons.js";
+import { CloseIcon, ImageIcon, SendIcon, StopIcon } from "./icons.js";
 import { modelKey } from "./use-models.js";
+
+/**
+ * An image the user chose and has not sent yet. `url` shows it: a `data:`
+ * address, which a Content Security Policy with `img-src data:` allows.
+ */
+export interface DraftImage extends ImageInput {
+  url: string;
+}
+
+/** The kinds of image a run takes. */
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/** Read a file the user chose. Undefined for anything that is not one of the images a run takes. */
+export async function readImage(file: File): Promise<DraftImage | undefined> {
+  if (!IMAGE_TYPES.includes(file.type)) return undefined;
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  return {
+    mediaType: file.type as ImageInput["mediaType"],
+    // A data URL is "data:<type>;base64,<content>".
+    data: url.replace(/^[^,]*,/, ""),
+    ...(file.name ? { name: file.name } : {}),
+    url,
+  };
+}
 
 export interface ComposerProps {
   value: string;
@@ -12,7 +41,12 @@ export interface ComposerProps {
   onCancel: () => void;
   /** Nothing can be sent right now. */
   disabled: boolean;
+  /** A run is going. It can be stopped, and unless `disabled`, be given more input. */
   running: boolean;
+  /** The images that go with the message. */
+  images?: readonly DraftImage[];
+  /** Called with the new list when the user adds or removes one. Without it there is no button to attach. */
+  onImages?: (images: DraftImage[]) => void;
   /** The models to offer. An empty list hides the picker. */
   models: ModelInfo[];
   defaultModel: ModelRef | null;
@@ -30,6 +64,8 @@ export function Composer({
   onCancel,
   disabled,
   running,
+  images = [],
+  onImages,
   models,
   defaultModel,
   model,
@@ -45,21 +81,69 @@ export function Composer({
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight + 2}px`;
   }, [inputRef, value]);
+  const file = useRef<HTMLInputElement>(null);
+  const latest = useRef(images);
+  latest.current = images;
   const blocked = disabled || !value.trim();
+  async function attach(files: File[]) {
+    const read = await Promise.all(
+      files.map((one) => readImage(one).catch(() => undefined)),
+    );
+    onImages?.([...latest.current, ...read.filter((one) => !!one)]);
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!blocked) onSend();
   }
   return (
     <form className="pi-composer" part="composer" onSubmit={submit}>
+      {images.length > 0 && (
+        <ul className="pi-attachments" aria-label={t("composer.attached")}>
+          {images.map((image, at) => {
+            const name = image.name ?? t("image.alt");
+            return (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: images have no identity but their place
+                key={at}
+                data-testid="attached"
+              >
+                <img src={image.url} alt={name} />
+                <button
+                  type="button"
+                  className="pi-icon"
+                  aria-label={t("composer.removeImage", { name })}
+                  title={t("composer.removeImage", { name })}
+                  onClick={() =>
+                    onImages?.(images.filter((one) => one !== image))
+                  }
+                >
+                  <CloseIcon />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <textarea
         ref={inputRef}
         data-testid="prompt"
         aria-label={t("composer.label")}
-        placeholder={t("composer.placeholder")}
+        placeholder={t(
+          running && !disabled
+            ? "composer.placeholderRunning"
+            : "composer.placeholder",
+        )}
         rows={1}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        onPaste={(event) => {
+          const pasted = [...event.clipboardData.files].filter((one) =>
+            IMAGE_TYPES.includes(one.type),
+          );
+          if (!onImages || !pasted.length) return;
+          event.preventDefault();
+          void attach(pasted);
+        }}
         onKeyDown={(event) => {
           // Enter sends. Shift+Enter, and Enter that confirms an input method's choice, do not.
           if (
@@ -103,7 +187,35 @@ export function Composer({
         ) : (
           <span className="pi-spacer" />
         )}
-        {running ? (
+        {onImages && (
+          <>
+            <input
+              ref={file}
+              type="file"
+              accept={IMAGE_TYPES.join(",")}
+              multiple
+              hidden
+              data-testid="attach-input"
+              onChange={(event) => {
+                const chosen = [...(event.target.files ?? [])];
+                // The same file can be chosen again after it was removed.
+                event.target.value = "";
+                void attach(chosen);
+              }}
+            />
+            <button
+              type="button"
+              className="pi-icon"
+              data-testid="attach"
+              aria-label={t("composer.attach")}
+              title={t("composer.attach")}
+              onClick={() => file.current?.click()}
+            >
+              <ImageIcon />
+            </button>
+          </>
+        )}
+        {running && (
           <button
             type="button"
             className="pi-button"
@@ -114,7 +226,8 @@ export function Composer({
             <StopIcon />
             {t("composer.stop")}
           </button>
-        ) : (
+        )}
+        {(!running || !disabled) && (
           <button
             type="submit"
             className="pi-button"

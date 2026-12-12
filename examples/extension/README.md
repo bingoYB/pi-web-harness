@@ -36,6 +36,17 @@ offers `read_page_text` and `read_selection`, and the panel asks before either
 runs. The script's connection can provide tools and do nothing else: it cannot
 list sessions or read provider settings.
 
+## With the panel closed
+
+Send "慢慢数到 600" and close the side panel. The offline demo model counts for
+a little under a minute, in the service worker, with no page connected. Open the
+panel again and the run has completed. Chrome would have stopped the idle worker
+on the way: the adapter keeps it awake while a run is going, and only then.
+
+`node e2e/lifetime.mjs`, from the repository's root after `pnpm build`, measures
+it without and with that, in a browser nothing is attached to. It takes about
+five minutes.
+
 ## Generated interface
 
 The default build has no A2UI code. To try the extension with it:

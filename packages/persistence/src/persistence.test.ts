@@ -32,6 +32,7 @@ function createV2(db: IDBPDatabase) {
   db.createObjectStore("settings");
 }
 const STORES = [
+  "attachments",
   "credentials",
   "entries",
   "memory",
@@ -418,7 +419,23 @@ describe.each([
           createdAt: 90,
         });
         tx.putRun({ id: `run-${session}`, status: "completed", startedAt: 1 });
+        tx.putAttachment({
+          id: "picture",
+          mediaType: "image/png",
+          name: "a.png",
+          size: 3,
+          data: "AAEC",
+        });
       });
+    // An attachment is read by its id, within its session.
+    expect(await store.read(id, (tx) => tx.attachment("picture"))).toEqual({
+      id: "picture",
+      mediaType: "image/png",
+      name: "a.png",
+      size: 3,
+      data: "AAEC",
+    });
+    expect(await store.read(id, (tx) => tx.attachment("none"))).toBeUndefined();
     await store.write(id, (tx) => tx.expireRequests(50));
     expect(await store.read(id, (tx) => tx.request("old"))).toBeUndefined();
     expect(await store.read(id, (tx) => tx.request("new"))).toBeDefined();
@@ -431,6 +448,12 @@ describe.each([
     expect(await store.read(id, (tx) => tx.messages())).toEqual([]);
     expect(await store.read(id, (tx) => tx.entries())).toEqual([]);
     expect(await store.read(id, (tx) => tx.request("new"))).toBeUndefined();
+    expect(
+      await store.read(id, (tx) => tx.attachment("picture")),
+    ).toBeUndefined();
+    expect(
+      await store.read(other.id, (tx) => tx.attachment("picture")),
+    ).toBeDefined();
     expect(await store.findRun(`run-${id}`)).toBeUndefined();
     // The other session is untouched.
     expect(await store.read(other.id, (tx) => tx.messages())).toHaveLength(1);

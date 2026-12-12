@@ -163,7 +163,14 @@ export function connectExtensionClient() {
         provisions.delete(stop);
         stop();
       },
-      { ready: stop.ready, announce: stop.announce },
+      {
+        ready: stop.ready,
+        announce: stop.announce,
+        providerId: stop.providerId,
+        get active() {
+          return stop.active;
+        },
+      },
     );
   };
   open();

@@ -32,6 +32,12 @@ export interface SessionRecord {
   entryCount: number;
   /** Where the records of `run` begin, so that closing it reads only its own. */
   runStart?: { message: number; entry: number };
+  /**
+   * Set once the first part of the history was summarized for the model. The
+   * model reads `summary` and then the history from `entry` on. The transcript
+   * and the stored history keep everything.
+   */
+  compaction?: { entry: number; summary: string; createdAt: number };
 }
 
 /** One message of the model-facing history. Append-only. */
@@ -42,6 +48,16 @@ export interface HistoryEntry {
 }
 
 /** An admitted `run.start`, kept so that a retried request maps to its run. */
+/** A file the user attached to an input. `data` is its content in base64. */
+export interface AttachmentRecord {
+  id: string;
+  mediaType: string;
+  name?: string;
+  /** The size of the content in bytes. */
+  size: number;
+  data: string;
+}
+
 export interface RequestRecord {
   requestId: string;
   runId: string;
@@ -57,6 +73,7 @@ export interface SessionReader {
   /** Model history in order, from index `from` on. */
   entries(from?: number): Promise<HistoryEntry[]>;
   request(requestId: string): Promise<RequestRecord | undefined>;
+  attachment(id: string): Promise<AttachmentRecord | undefined>;
 }
 
 export interface SessionWriter extends SessionReader {
@@ -64,6 +81,7 @@ export interface SessionWriter extends SessionReader {
   putMessage(index: number, message: Message): void;
   putEntry(index: number, entry: HistoryEntry): void;
   putRequest(record: RequestRecord): void;
+  putAttachment(record: AttachmentRecord): void;
   /** Forget the admission records created before `time`. */
   expireRequests(time: number): Promise<void>;
   /** Record a run so that it can be found by its id. */

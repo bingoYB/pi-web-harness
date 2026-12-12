@@ -88,20 +88,15 @@ export function createToolBridge(
         );
       if (new Set(tools.map((tool) => tool.name)).size !== tools.length)
         throw new HarnessError("INVALID_TOOL", "Two tools have the same name");
-      for (const tool of tools) {
-        const taken =
-          reserved.has(tool.name) ||
-          [...providers].some(
-            ([id, other]) =>
-              id !== providerId &&
-              other.tools.some((one) => one.name === tool.name),
-          );
-        if (taken)
+      // A provided tool never takes the place of one of the host's own. Two
+      // clients may provide a tool of the same name, as two tabs of one
+      // application do: a run then uses the one of the client that started it.
+      for (const tool of tools)
+        if (reserved.has(tool.name))
           throw new HarnessError(
             "INVALID_TOOL",
             `A tool named "${tool.name}" already exists`,
           );
-      }
       providers.set(providerId, { tools });
     },
     result(invocationId: string, text: string, isError: boolean) {
@@ -115,21 +110,35 @@ export function createToolBridge(
         provider.tools.some((tool) => tool.name === name),
       );
     },
-    /** The provided tools as the agent uses them, from the clients that provide some now. */
-    tools(): HostTool[] {
-      return [...providers].flatMap(([providerId, provider]) =>
-        provider.tools.map(
-          (spec): HostTool => ({
-            name: spec.name,
-            label: spec.name,
-            description: spec.description,
-            parameters: spec.parameters as HostTool["parameters"],
-            async execute(_callId, args, signal) {
-              const text = await invoke(providerId, spec.name, args, signal);
-              return { content: [{ type: "text", text }], details: null };
-            },
-          }),
-        ),
+    /**
+     * The provided tools as the agent uses them, from the clients that provide
+     * some now. Where several provide a tool of one name, the providers in
+     * `prefer` come first, and after them the one that has provided longest.
+     */
+    tools(prefer: readonly string[] = []): HostTool[] {
+      const ordered = [
+        ...prefer.flatMap((id) => {
+          const provider = providers.get(id);
+          return provider ? [[id, provider] as const] : [];
+        }),
+        ...[...providers].filter(([id]) => !prefer.includes(id)),
+      ];
+      const taken = new Set<string>();
+      return ordered.flatMap(([providerId, provider]) =>
+        provider.tools
+          .filter((spec) => !taken.has(spec.name) && taken.add(spec.name))
+          .map(
+            (spec): HostTool => ({
+              name: spec.name,
+              label: spec.name,
+              description: spec.description,
+              parameters: spec.parameters as HostTool["parameters"],
+              async execute(_callId, args, signal) {
+                const text = await invoke(providerId, spec.name, args, signal);
+                return { content: [{ type: "text", text }], details: null };
+              },
+            }),
+          ),
       );
     },
     dispose() {

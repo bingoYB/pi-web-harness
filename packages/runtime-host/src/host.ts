@@ -33,6 +33,24 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     }
   }
   const bridge = createToolBridge(options, publish);
+  /** Runs and tasks in progress. The adapter hears of the first and of the last. */
+  let working = 0;
+  function work() {
+    if (working++ === 0) notify(true);
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      if (--working === 0) notify(false);
+    };
+  }
+  function notify(busy: boolean) {
+    try {
+      options.onBusy?.(busy);
+    } catch (e) {
+      console.error("onBusy failed", e);
+    }
+  }
   const runs = createRuns(
     options,
     store,
@@ -40,6 +58,7 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     publish,
     lifetime.signal,
     bridge,
+    work,
   );
   const tasks = createTaskRunner(options, resolver, publish);
   function providers() {
@@ -61,6 +80,10 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       "task-progress",
       "approvals",
       "provided-tools",
+      "steering",
+      "resume",
+      "compaction",
+      "images",
       ...(registry ? ["providers"] : []),
       ...(options.tasks?.length ? ["tasks"] : []),
     ],
@@ -105,7 +128,10 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
           await runs.remove(c.sessionId);
           return null;
         case "run.start":
+        case "run.resume":
           return runs.start(c);
+        case "attachment.get":
+          return runs.attachment(c.sessionId, c.attachmentId);
         case "run.cancel":
           await runs.cancel(c.runId);
           return null;
@@ -119,8 +145,14 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
           return null;
         case "task.list":
           return tasks.list();
-        case "task.run":
-          return tasks.run(c);
+        case "task.run": {
+          const done = work();
+          try {
+            return await tasks.run(c);
+          } finally {
+            done();
+          }
+        }
         case "task.cancel":
           tasks.cancel(c.id);
           return null;

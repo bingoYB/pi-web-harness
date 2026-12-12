@@ -9,6 +9,27 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- `run.start` for a session that is running no longer fails with
+  `SESSION_BUSY` at the host that owns the run. The run takes the input, and
+  the command returns that run's id. `whenBusy: "reject"` restores the old
+  behaviour.
+- Two clients may provide a tool of the same name. `tools.provide` no longer
+  refuses a name another client has taken, only the name of one of the host's
+  own tools. A run uses the tools of the client that started it.
+- A long session is summarized for the model once it no longer fits the
+  model's context window. This is on by default. `compaction: false` on the
+  host turns it off.
+- The IndexedDB database is at version 4, with a store for attachments. An
+  older database is converted when it is opened, and a build from before this
+  change cannot open the converted database.
+- `Part` has two more kinds, `image` and `compaction`. A client that draws
+  parts has two more cases.
+- An extension's service worker stays awake while a run or a task is in
+  progress. `keepAlive: false` on `startExtensionHost` turns that off.
+- `createDemoModel`'s `reply` may return `{ text, tokensPerSecond }`.
+- `Store` implementations need `attachment` and `putAttachment` in their
+  session transactions, and `remove` deletes a session's attachments.
+
 - The extension example reads the page through a content script that is put
   into the tab when a run starts, and asks before it does. Its `read_document`
   tool, which ran a script from the background, is gone.
@@ -80,6 +101,37 @@ then, anything may change between minor versions.
   Both are removed in v1.0.
 
 ### Added
+
+- The host in a SharedWorker for web applications:
+  `startSharedWorkerHost(options)` from `@pi-web/adapter-web/shared-worker` in
+  the worker's script, and `connectSharedWorker(worker)` from
+  `@pi-web/adapter-web/shared-worker-client` in the page. A run goes on while
+  any tab of the application is open.
+- Input during a run. `run.start` has `whenBusy`: `"steer"`, the default,
+  hands the input to the run before the model's next request, `"follow-up"`
+  once the run would end, and `"reject"` fails as before.
+- `run.resume` and `client.runs.resume({ sessionId, decisions })`: go on after
+  an interrupted run, in a new run that carries `resumes`. A tool call whose
+  outcome is unknown needs a decision, `"retry"` or `"fail"`, or the command
+  fails with `DECISION_REQUIRED`. The harness never repeats such a call itself.
+- Context budgeting and compaction: the `compaction` option of the host, with
+  `contextWindow`, `reserveTokens` and `keepRecentTokens`, and the
+  `compaction` part that marks the place in the transcript.
+- Images with an input: `images` on `run.start`, the `image` part,
+  `attachment.get` and `client.attachments.get`, the `imageLimits` option, and
+  the errors `MODEL_INPUT_UNSUPPORTED`, `ATTACHMENT_TOO_LARGE` and
+  `ATTACHMENT_NOT_FOUND`.
+- `onBusy` on the host, which says when work starts and when none is left.
+- `toolProviders` on `run.start` and `run.resume`, filled in by the SDK.
+- In the chat: the composer stays open during a run on a host that takes
+  input then, images can be chosen or pasted, an interrupted run can be
+  continued, and a summarized conversation shows where. `ResumeRun`,
+  `readImage` and `DraftImage` are exported, and `Chat` has
+  `features.attachments`.
+- The capabilities `steering`, `resume`, `compaction` and `images` in `hello`.
+- The web example has `/shared.html`, and `?context=<tokens>` to see a
+  conversation being summarized. `e2e/lifetime.mjs` measures how long a run in
+  the extension's service worker survives a closed side panel.
 
 - Tool policy and approvals. A tool can say `policy: "auto"`, `"ask"` or
   `"deny"`, and the host's `toolPolicy(call)` decides call by call before

@@ -29,7 +29,17 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
    * extension does not have to ask for every site in its manifest.
    */
   contentTools?: boolean | { inject: string };
+  /**
+   * Keep the service worker awake while a run or a task is in progress, and
+   * only then. Chrome stops a worker that has seen no extension event for 30
+   * seconds, and a model that streams for longer than that, with no page
+   * connected, is such a worker. Default true.
+   */
+  keepAlive?: boolean;
 };
+
+/** How often the worker makes a call to the extension API while it has work, in milliseconds. */
+const KEEP_ALIVE = 20_000;
 
 /** How long the content script of a tab may take to offer its tools when a run starts. */
 const INVITE_TIMEOUT = 1000;
@@ -44,12 +54,30 @@ export function hasEndpointPermission(url: string): Promise<boolean> {
 
 /** Register synchronously at the service worker's top level so Chrome can wake it. */
 export function startExtensionHost(options: ExtensionHostOptions) {
-  const { databaseName, contentTools = false, ...hostOptions } = options;
+  const {
+    databaseName,
+    contentTools = false,
+    keepAlive = true,
+    ...hostOptions
+  } = options;
+  let awake: ReturnType<typeof setInterval> | undefined;
   const inject =
     typeof contentTools === "object" ? contentTools.inject : undefined;
   const host = createRuntimeHost({
     ...hostOptions,
     store: options.store ?? createIndexedDBStore(databaseName),
+    onBusy(busy) {
+      hostOptions.onBusy?.(busy);
+      if (!keepAlive) return;
+      clearInterval(awake);
+      awake = undefined;
+      // Any call to an extension API counts as activity. This one does nothing else.
+      if (busy)
+        awake = setInterval(
+          () => void chrome.runtime.getPlatformInfo().catch(() => undefined),
+          KEEP_ALIVE,
+        );
+    },
   });
   const ports = new Set<chrome.runtime.Port>();
   const extensionRoot = chrome.runtime.getURL("");
@@ -241,6 +269,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     client: createClient(host),
     async dispose() {
       chrome.runtime.onConnect.removeListener(attach);
+      clearInterval(awake);
       for (const port of ports) port.disconnect();
       ports.clear();
       owners.clear();

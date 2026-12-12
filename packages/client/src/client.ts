@@ -1,10 +1,13 @@
 import {
   type A2uiCapabilities,
+  type Attachment,
   type ClientTransport,
   type Command,
   HarnessError,
   type HarnessEvent,
   type HostInfo,
+  type ImageInput,
+  isAttachment,
   isHostInfo,
   isMemoryEntry,
   isModelInfo,
@@ -34,7 +37,7 @@ import {
   type TaskResult,
 } from "@pi-web/protocol";
 import { applyEvent } from "./session-state.js";
-import { type ClientTool, provideTools } from "./tools.js";
+import { type ClientTool, provideTools, type StopProviding } from "./tools.js";
 
 /** Progress of a running task: text appended to the reply, or a tool changing state. */
 export type TaskProgress =
@@ -79,11 +82,31 @@ function session(value: unknown) {
     throw new HarnessError("BAD_RESPONSE", "Invalid session snapshot");
   return value;
 }
+function runId(result: unknown) {
+  if (
+    !result ||
+    typeof result !== "object" ||
+    !("id" in result) ||
+    typeof result.id !== "string"
+  )
+    throw new HarnessError("BAD_RESPONSE", "Expected run id");
+  return { id: result.id };
+}
+
 export function createClient(transport: ClientTransport) {
   const send = (command: Unversioned) =>
     transport.request({ v: PROTOCOL_VERSION, ...command } as Command);
   const get = async (sessionId: string) =>
     session(await send({ type: "session.get", sessionId }));
+  /** What this client provides in tools. A run it starts uses these before another client's of the same name. */
+  const provisions = new Set<StopProviding>();
+  const own = () => {
+    for (const provision of provisions)
+      if (!provision.active) provisions.delete(provision);
+    return provisions.size
+      ? { toolProviders: [...provisions].map((one) => one.providerId) }
+      : {};
+  };
   /**
    * Run a task registered at the host. Pass its name, or its definition to get
    * typed input and output. Only the name is sent.
@@ -291,7 +314,9 @@ export function createClient(transport: ClientTransport) {
        * the host accepted them.
        */
       provide(tools: ClientTool[]) {
-        return provideTools(transport, tools);
+        const provision = provideTools(transport, tools);
+        provisions.add(provision);
+        return provision;
       },
     },
     runs: {
@@ -304,23 +329,65 @@ export function createClient(transport: ClientTransport) {
         model?: ModelRef;
         /** What this client can draw of A2UI. Omit, and the answer is text. */
         a2ui?: A2uiCapabilities;
+        /** Images that go with the input, for a model that reads images. */
+        images?: ImageInput[];
+        /** Whose tools the run uses when several clients provide one of the same name. Default: this client's. */
+        toolProviders?: string[];
+        /**
+         * When the session is running: `"steer"` (default) hands the input to
+         * that run, `"follow-up"` hands it over once the run would end, and
+         * `"reject"` fails with `SESSION_BUSY`. The id returned is then the id
+         * of the run that took the input.
+         */
+        whenBusy?: "steer" | "follow-up" | "reject";
       }) {
-        const result = await send({
-          type: "run.start",
-          ...input,
-          requestId: input.requestId ?? crypto.randomUUID(),
-        });
-        if (
-          !result ||
-          typeof result !== "object" ||
-          !("id" in result) ||
-          typeof result.id !== "string"
-        )
-          throw new HarnessError("BAD_RESPONSE", "Expected run id");
-        return { id: result.id };
+        return runId(
+          await send({
+            type: "run.start",
+            ...own(),
+            ...input,
+            requestId: input.requestId ?? crypto.randomUUID(),
+          }),
+        );
+      },
+      /**
+       * Go on after an interrupted run, in a new run. `decisions` says, for
+       * each tool call of that run whose status is `"unknown"`, whether the
+       * model is asked to run it again (`"retry"`) or to treat it as failed
+       * (`"fail"`). The harness never repeats such a call by itself.
+       */
+      async resume(input: {
+        sessionId: string;
+        decisions?: Record<string, "retry" | "fail">;
+        requestId?: string;
+        model?: ModelRef;
+        a2ui?: A2uiCapabilities;
+        toolProviders?: string[];
+      }) {
+        return runId(
+          await send({
+            type: "run.resume",
+            ...own(),
+            ...input,
+            requestId: input.requestId ?? crypto.randomUUID(),
+          }),
+        );
       },
       async cancel(runId: string) {
         await send({ type: "run.cancel", runId });
+      },
+    },
+    attachments: {
+      /** The content of an image that a message names, in base64. */
+      async get(sessionId: string, attachmentId: string): Promise<Attachment> {
+        const file = await send({
+          type: "attachment.get",
+          sessionId,
+          attachmentId,
+        });
+        if (!isAttachment(file))
+          throw new HarnessError("BAD_RESPONSE", "Invalid attachment");
+        return file;
       },
     },
     tasks: {

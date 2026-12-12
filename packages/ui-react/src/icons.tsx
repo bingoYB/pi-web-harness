@@ -31,6 +31,9 @@ export const BackIcon = path("M15 5l-7 7 7 7");
 export const DownIcon = path("M12 5v14M5 12l7 7 7-7");
 export const SendIcon = path("M5 12h14M13 6l6 6-6 6");
 export const StopIcon = path("M7 7h10v10H7z");
+export const ImageIcon = path(
+  "M4 5h16v14H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15 9.5h.01",
+);
 export const EditIcon = path("M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4");
 export const TrashIcon = path(
   "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",

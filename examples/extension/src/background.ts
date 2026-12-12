@@ -7,6 +7,20 @@ import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import { demoReply, responseFormats } from "./a2ui-host";
 
+/**
+ * What the offline demo model answers. "慢慢数到 600" makes it count that far
+ * at twenty tokens a second, which is a run long enough to close the panel on.
+ */
+function reply(input: string) {
+  const own = demoReply?.(input);
+  if (own !== undefined || !input.includes("慢慢数")) return own;
+  const to = Math.min(Number(/\d+/.exec(input)?.[0] ?? 300), 3000);
+  return {
+    text: `${Array.from({ length: to }, (_, i) => i + 1).join(" ")} 数完了。`,
+    tokensPerSecond: 20,
+  };
+}
+
 const store = createIndexedDBStore("pi-extension-document-demo");
 startExtensionHost({
   store,
@@ -16,13 +30,17 @@ startExtensionHost({
     // A service worker cannot load code on demand, so every kind listed here is in its bundle.
     kinds: [openAICompatible],
     // Runs until the user picks a model, so the example works offline.
-    fallback: createDemoModel({ reply: demoReply }),
+    fallback: createDemoModel({ reply }),
     canReach: hasEndpointPermission,
   }),
   // The page is read by a content script, which is put into the tab in front
   // when a run starts. The user is asked before each of its tools runs.
   contentTools: { inject: "content.js" },
   responseFormats,
+  // On by default: while a run is going the worker stays awake, and only then.
+  // The measurement in `e2e/lifetime.mjs` turns it off through its copy of
+  // the manifest, to show what happens without it.
+  keepAlive: chrome.runtime.getManifest().version_name !== "no-keep-alive",
 });
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });

@@ -10,7 +10,7 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.6，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
+> **状态：v0.7，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
 > 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -66,11 +66,13 @@ flowchart LR
 | 能说明端点为什么不能用的连接测试                                     | 可用：CORS、CSP、扩展权限、密钥、模型、限流                                                                                               |
 | 可嵌入的对话应用：会话、Markdown、工具调用、设置                     | 可用，形式为 React 组件、函数调用或自定义元素，有英文和简体中文                                                                           |
 | 样式隔离、严格 CSP、键盘操作、无障碍检查                             | 可用，每一项都有浏览器测试                                                                                                                |
-| 结构化消息（思考过程、工具参数、图片、用量）                         | 思考过程、带参数的工具调用、工具结果和用量可用，图片尚未支持                                                                              |
+| 结构化消息（思考过程、工具参数、图片、用量）                         | 可用：思考过程、带参数的工具调用、工具结果、用量，以及用户附带的图片                                                                      |
 | 增量事件，漏掉事件后自动重新同步                                     | 可用                                                                                                                                      |
 | 运行失败或取消后保留模型历史                                         | 可用，保留到最后一条完成的消息                                                                                                            |
 | 先询问再执行的工具、由页面或内容脚本提供的工具、HTTP 上的 MCP 服务器 | 支持。每次调用都有策略，对话里有确认提示，单条结果可增加的内容有上限。用脚本化的模型和 MCP 测试替身验证过，尚未用真实的模型和服务器验证。 |
 | 基于 A2UI 的生成式 UI（可选开启）                                    | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                                                        |
+| 比标签页活得更久的运行、运行期间的输入、中断之后继续                 | 可用：SharedWorker 中的 Host、工作期间保持唤醒的 Service Worker，以及 `run.resume`。用离线演示模型做过测量。                              |
+| 长会话与图片                                                         | 可用：超出模型上下文窗口的会话会被摘要，输入可以带图片。用脚本化的模型验证过，尚未用真实模型验证。                                        |
 | npm 包                                                               | 尚未发布                                                                                                                                  |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
@@ -323,6 +325,52 @@ createWebHarness({ toolSources: [mcp] /* ... */ });
 
 向 Host 传入 `beforeToolCall`，可以在这一切之前检查或拦截一次调用。
 
+### 长时间的运行与长会话
+
+页面里的运行属于它的标签页。想让运行在应用还有任何标签页开着时都能继续，就把 Host 放进 SharedWorker，
+页面只持有一个客户端：
+
+```ts
+// agent-worker.ts
+import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
+
+startSharedWorkerHost({ store, models });
+```
+
+```ts
+// 页面中
+import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
+
+const client = connectSharedWorker(
+  new SharedWorker(new URL("./agent-worker.ts", import.meta.url), {
+    type: "module",
+  }),
+);
+```
+
+在扩展中，Service Worker 会在运行进行期间保持唤醒，也只在这期间，所以关闭侧边栏不会打断运行。
+
+Agent 工作时用户可以继续发消息，当前运行会接收它。被中断的运行可以继续。
+中断那一刻正在执行的工具调用可能已经生效，也可能没有，所以要先由用户逐个决定：
+
+```ts
+await client.runs.start({ sessionId, input: "顺便检查一下脚注" }); // 并入当前运行
+await client.runs.resume({ sessionId, decisions: { [toolCallId]: "fail" } });
+```
+
+超出模型上下文窗口的会话会为模型做摘要，消息记录保留每一条消息，并标出摘要发生的位置。
+输入可以带图片，前提是模型能读图片：
+
+```ts
+await client.runs.start({
+  sessionId,
+  input: "这张图表说明了什么？",
+  images: [{ mediaType: "image/png", data: base64 }],
+});
+```
+
+对话应用自己就能完成这一切：运行期间输入框保持可用，可以添加图片，并提供继续被中断运行的入口。
+
 ### 任务
 
 不是每次模型调用都是对话。任务（Task）是提示词由你写好的单项调用：分析一个书签、生成一套分类、翻译一段选中的文字。
@@ -512,7 +560,7 @@ const entries = await client.memory.search("user", "简短", ["style"]);
 | [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                          |
 | [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                          |
 | [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型              |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调                                            |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调，也可以把 Host 放进 SharedWorker           |
 | [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及一个只能提供工具的内容脚本入口 |
 | [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                |
 | [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React    |

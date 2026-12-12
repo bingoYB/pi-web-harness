@@ -45,8 +45,12 @@ export async function startHarness(
       return { content: [{ type: "text", text: readText() }], details: null };
     },
   };
+  const query = new URLSearchParams(location.search);
   // `?model=` switches to gateway mode: one fixed model behind the application's own backend.
-  const gatewayModel = new URLSearchParams(location.search).get("model");
+  const gatewayModel = query.get("model");
+  // `?context=400` pretends the model reads that many tokens, to see a long
+  // conversation being summarized without writing a long conversation.
+  const contextWindow = Number(query.get("context")) || undefined;
   const store = createIndexedDBStore(
     gatewayModel
       ? `pi-web-gateway-${database === "document" ? "demo" : database}`
@@ -64,7 +68,14 @@ export async function startHarness(
             store,
             kinds: [openAICompatible, anthropicCompatible],
             // Runs until the user picks a model, so the example works offline.
-            fallback: createDemoModel({ reply: demoReply }),
+            fallback: createDemoModel({
+              reply: (input) =>
+                demoReply?.(input) ??
+                // The demo model also plays the model that summarizes a long conversation.
+                (input.includes("<conversation>")
+                  ? "演示摘要：用户此前提过问题，助手读取了当前文档并摘录了内容。"
+                  : undefined),
+            }),
           }),
         }),
     store,
@@ -72,6 +83,7 @@ export async function startHarness(
     responseFormats,
     toolPolicy,
     toolSources,
+    ...(contextWindow ? { compaction: { contextWindow } } : {}),
   });
   return { client, gatewayModel };
 }

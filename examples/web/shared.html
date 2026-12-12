@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SharedWorker 示例 · Pi Web Harness</title>
+    <link rel="stylesheet" href="/src/embed.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>SharedWorker 示例</h1>
+        <p>
+          这个页面里，助手的运行时在一个 SharedWorker
+          里，同一来源的所有标签页共用它。发起运行的标签页关掉之后，只要还有别的标签页开着，运行就会继续。试试：发送“慢慢数”，再打开这个页面的第二个标签页，然后关掉第一个。运行中也可以继续发消息，助手会在当前运行里读到它。<a
+            href="./"
+            >返回 React 示例</a
+          >
+        </p>
+      </header>
+      <article id="document" data-testid="shared-document">
+        SharedWorker
+        没有页面，所以“读取文档”这个工具由打开的标签页提供：哪个标签页提供，助手就读哪个标签页的文档。
+      </article>
+      <div id="assistant" class="assistant"></div>
+    </main>
+    <script type="module" src="/src/shared.tsx"></script>
+  </body>
+</html>

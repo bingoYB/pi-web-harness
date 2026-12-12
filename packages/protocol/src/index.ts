@@ -1,5 +1,6 @@
 export { type ErrorCode, HarnessError } from "./errors.js";
 export {
+  isAttachment,
   isCommand,
   isHarnessEvent,
   isHostInfo,
@@ -23,11 +24,14 @@ export {
 export {
   type A2uiCapabilities,
   type Approval,
+  type Attachment,
   type ClientTransport,
   type Command,
   type HarnessEvent,
   type HostEvent,
   type HostInfo,
+  type ImageInput,
+  type ImageMediaType,
   type MemoryEntry,
   type Message,
   type ModelInfo,

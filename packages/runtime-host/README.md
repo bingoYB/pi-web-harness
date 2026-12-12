@@ -34,6 +34,9 @@ Most applications use an adapter, which builds the host and its transport.
 | `systemPrompt`      | Leading instructions for every run                                                           |
 | `tasks`             | Single-purpose model calls that clients invoke by name                                       |
 | `store`             | Defaults to an in-memory store                                                               |
+| `compaction`        | Limits for summarizing a long session, or `false`. See [Context](#context).                  |
+| `imageLimits`       | `{ maxCount, maxBytes }` for the images of one input. Default 8 images of 5 MiB.             |
+| `onBusy`            | Called with `true` at the first run or task in progress, and with `false` after the last     |
 
 ## Tasks
 
@@ -87,6 +90,51 @@ which is how the tools of an MCP server arrive
 For `"ask"` the run waits with the call in `run.approvals`, until a client
 answers with `approval.resolve`. A no, and a `"deny"`, reach the model as a
 tool error, and the run goes on. Cancelling the run answers no.
+
+## Input during a run
+
+`run.start` for a session that is running at this host does not fail. The run
+takes the input: the transcript shows it at once, and the model reads it before
+its next request. `whenBusy: "follow-up"` holds it until the run would end, and
+`"reject"` restores `SESSION_BUSY`. The command returns the id of the run that
+took the input.
+
+## Going on after an interruption
+
+A run whose host disappeared is `interrupted`. `run.resume` starts a new run
+from what that run had finished. The model is told that it was interrupted, and
+the transcript gets no message of the user's. A tool call that was running at
+the time has the status `unknown`: nobody knows whether it took effect. For
+each of them the command needs a decision, or it fails with
+`DECISION_REQUIRED`:
+
+- `"retry"`: the model is asked to run it again. That is a new call, which
+  passes the tool policy like any other.
+- `"fail"`: the model is told to treat it as failed.
+
+The host never repeats such a call by itself.
+
+## Context
+
+Before every model request the host estimates what it is about to send. When
+that is more than the model's context window less a reserve, the model first
+writes a summary of the older part of the session. From then on the host sends
+the summary in place of that part. Nothing is removed: the transcript and the
+stored history keep every message, and the transcript gets a `compaction` part
+where it happened.
+
+| `compaction` option | Default                                                  |
+| ------------------- | -------------------------------------------------------- |
+| `contextWindow`     | The model's `contextWindow`                              |
+| `reserveTokens`     | The model's `maxTokens`, at most a quarter of the window |
+| `keepRecentTokens`  | 20 000, at most half of what may be sent                 |
+
+The estimate is a quarter of a token for a character, one token for a CJK
+character and 1 200 for an image. It is not the provider's count, which is why
+there is a reserve. A cut never separates a tool result from its call. A
+summary that cannot be made does not stop the run: the older part goes anyway,
+and the model is told that it is missing. The summary is model output about
+whatever the session contained, including text from tools.
 
 ## Response formats
 

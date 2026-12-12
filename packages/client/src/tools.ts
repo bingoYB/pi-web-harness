@@ -20,11 +20,15 @@ export interface ClientTool extends ToolSpec {
 /**
  * Stops providing. `ready` settles once the host has the tools, or rejects
  * with its reason. `announce` tells the host again, for a transport that has
- * connected to a host that started anew.
+ * connected to a host that started anew. `providerId` is the name the host
+ * knows these tools' provider by.
  */
 export type StopProviding = (() => void) & {
   ready: Promise<void>;
   announce(): Promise<void>;
+  providerId: string;
+  /** False once it was stopped, or the host refused the tools. */
+  readonly active: boolean;
 };
 
 type Body = Command extends infer C
@@ -104,5 +108,9 @@ export function provideTools(
   return Object.assign(stop, {
     ready,
     announce: () => (stopped ? Promise.resolve() : announce()),
+    providerId,
+    get active() {
+      return !stopped;
+    },
   });
 }

@@ -8,6 +8,7 @@ import {
   requireRecord,
 } from "./shared.js";
 import type {
+  AttachmentRecord,
   HistoryEntry,
   KeyValueStore,
   RequestRecord,
@@ -41,6 +42,7 @@ interface Data {
   messages: Message[];
   entries: HistoryEntry[];
   requests: Map<string, RequestRecord>;
+  attachments: Map<string, AttachmentRecord>;
 }
 
 /** A process-local store for tests and hosts that do not need durability. */
@@ -66,6 +68,7 @@ export function createMemoryStore(): Store {
       messages: new Map<number, Message>(),
       entries: new Map<number, HistoryEntry>(),
       requests: new Map<string, RequestRecord | undefined>(),
+      attachments: new Map<string, AttachmentRecord>(),
       runs: [] as Run[],
       removed: false,
     };
@@ -97,6 +100,14 @@ export function createMemoryStore(): Store {
             ? pending.requests.get(requestId)
             : data?.requests.get(requestId),
         );
+      },
+      async attachment(id) {
+        return structuredClone(
+          pending.attachments.get(id) ?? data?.attachments.get(id),
+        );
+      },
+      putAttachment(record) {
+        pending.attachments.set(record.id, structuredClone(record));
       },
       putSession(record) {
         pending.session = structuredClone(record);
@@ -136,6 +147,8 @@ export function createMemoryStore(): Store {
       if (record) data.requests.set(id, record);
       else data.requests.delete(id);
     }
+    for (const [id, record] of pending.attachments)
+      data.attachments.set(id, record);
     for (const run of pending.runs) runs.set(run.id, { sessionId, run });
     return result;
   }
@@ -149,6 +162,7 @@ export function createMemoryStore(): Store {
           messages: [],
           entries: [],
           requests: new Map(),
+          attachments: new Map(),
         });
         return structuredClone(session);
       });

@@ -14,7 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Approvals } from "./approvals.js";
-import { Composer } from "./composer.js";
+import { Composer, type DraftImage } from "./composer.js";
 import {
   browserLocale,
   createTranslator,
@@ -32,6 +32,7 @@ import {
 } from "./icons.js";
 import type { EndpointKind } from "./provider-settings.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
+import { ResumeRun } from "./resume.js";
 import { SessionList } from "./session-list.js";
 import { chatRoot } from "./shadow.js";
 import { Transcript } from "./transcript.js";
@@ -49,6 +50,11 @@ export interface ChatFeatures {
   settings?: boolean;
   /** The model choice next to the send button. Default true. */
   modelPicker?: boolean;
+  /**
+   * Images with a message, chosen or pasted. Shown on a host that takes
+   * images, for a model that reads them. Default true.
+   */
+  attachments?: boolean;
 }
 
 export interface ChatOptions {
@@ -144,6 +150,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   const [view, setView] = useState<"chat" | "settings">("chat");
   const [sidebar, setSidebar] = useState(false);
   const [draft, setDraft] = useState("");
+  const [images, setImages] = useState<DraftImage[]>([]);
   // What the user picked for the session on screen. Null follows the session's last model.
   const [choice, setChoice] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -163,8 +170,17 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     setView("chat");
     setSidebar(false);
   }, []);
-  const chat = useChat(client, selected, setSelected, a2ui?.capabilities);
+  const can = (capability: string) =>
+    info?.capabilities.includes(capability) ?? false;
+  const chat = useChat(client, selected, setSelected, a2ui?.capabilities, {
+    steering: can("steering"),
+  });
   const { session, running } = chat;
+  const sessionId = session?.id;
+  const attachment = useCallback(
+    (id: string) => client.attachments.get(sessionId ?? "", id),
+    [client, sessionId],
+  );
 
   // The newest session opens first, as the place the user most likely left off.
   const opened = useRef(false);
@@ -229,10 +245,21 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   );
   const model = choice === "" ? "" : (known ?? "");
 
+  // The model the next message goes to, when the host says what it reads.
+  const target = models.find((item) =>
+    model
+      ? modelKey({ providerId: item.providerId, modelId: item.id }) === model
+      : item.isDefault,
+  );
+  const attaching =
+    features.attachments !== false &&
+    can("images") &&
+    (target?.input.includes("image") ?? true);
+
   const { send: start } = chat;
   const send = useCallback(
-    async (text: RunInput) => {
-      const accepted = await start(text, parseModelKey(model));
+    async (text: RunInput, attached?: readonly DraftImage[]) => {
+      const accepted = await start(text, parseModelKey(model), attached);
       return accepted;
     },
     [start, model],
@@ -443,7 +470,18 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     a2ui={a2ui}
                     interactive={chat.canSend}
                     onAction={act}
+                    attachment={attachment}
                   />
+                  {can("resume") && (
+                    <ResumeRun
+                      key={chat.run?.id}
+                      run={chat.run}
+                      disabled={chat.pending}
+                      onResume={(decisions) => {
+                        void chat.resume(decisions);
+                      }}
+                    />
+                  )}
                   <Approvals
                     approvals={chat.approvals}
                     onDecide={(approval, decision, remember) =>
@@ -455,12 +493,19 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     onChange={setDraft}
                     onSend={() => {
                       const text = draft;
+                      const attached = attaching ? images : [];
                       setDraft("");
-                      void send(text).then((accepted) => {
+                      setImages([]);
+                      void send(text, attached).then((accepted) => {
                         // What could not be sent goes back into the field.
-                        if (!accepted) setDraft((now) => now || text);
+                        if (!accepted) {
+                          setDraft((now) => now || text);
+                          setImages((now) => (now.length ? now : attached));
+                        }
                       });
                     }}
+                    images={attaching ? images : undefined}
+                    onImages={attaching ? setImages : undefined}
                     onCancel={chat.cancel}
                     disabled={!chat.canSend}
                     running={running}

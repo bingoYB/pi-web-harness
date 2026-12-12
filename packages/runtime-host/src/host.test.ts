@@ -132,7 +132,8 @@ describe("runs", () => {
     ]);
     expect(first.id).toBe(second.id);
     await expect(
-      client.runs.start({ ...command, requestId: "r2" }),
+      // Input for a session that is running is handed to that run, unless the caller says no.
+      client.runs.start({ ...command, requestId: "r2", whenBusy: "reject" }),
     ).rejects.toMatchObject({ code: "SESSION_BUSY" });
     await expect(
       client.runs.start({ ...command, input: "different" }),
@@ -712,11 +713,49 @@ describe("sessions", () => {
 });
 
 describe("the host", () => {
+  it("says when it starts to have work and when it has none left", async () => {
+    const busy: boolean[] = [];
+    const model = createScriptedModel([
+      fauxAssistantMessage("One"),
+      fauxAssistantMessage("Two"),
+    ]);
+    const host = createRuntimeHost({
+      model: model.model,
+      streamFn: model.streamFn,
+      store: createMemoryStore(),
+      onBusy: (value) => busy.push(value),
+    });
+    const client = createClient(host);
+    const [a, b] = await Promise.all([
+      client.sessions.create(),
+      client.sessions.create(),
+    ]);
+    expect(busy).toEqual([]);
+    // Two runs at once are one stretch of work.
+    await Promise.all([
+      client.runs.start({ sessionId: a.id, input: "Hi" }),
+      client.runs.start({ sessionId: b.id, input: "Hi" }),
+    ]);
+    expect(busy).toEqual([true]);
+    await expect.poll(() => busy).toEqual([true, false]);
+    for (const { id } of [a, b])
+      expect((await client.sessions.get(id)).run?.status).toBe("completed");
+    await host.dispose();
+  });
+
   it("says what it speaks, and tells a client of another version so", async () => {
     const { host, client } = setup(createDemoModel(), createMemoryStore());
     expect(await client.hello()).toEqual({
       protocol: [2],
-      capabilities: ["task-progress", "approvals", "provided-tools"],
+      capabilities: [
+        "task-progress",
+        "approvals",
+        "provided-tools",
+        "steering",
+        "resume",
+        "compaction",
+        "images",
+      ],
     });
     // A client asks before it knows the version, so `hello` is answered at any.
     await expect(

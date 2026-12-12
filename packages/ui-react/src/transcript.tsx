@@ -1,10 +1,19 @@
-import type { Message, Session, Usage } from "@pi-web/protocol";
+import type {
+  Attachment,
+  Message,
+  Part,
+  Session,
+  Usage,
+} from "@pi-web/protocol";
 import {
   Component,
+  createContext,
   lazy,
   memo,
   type ReactNode,
   Suspense,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -103,6 +112,54 @@ interface Generated {
   labels: A2uiLabels;
   interactive: boolean;
   onAction(message: unknown): void;
+}
+
+/** Reads the content of an attached image. Null where nothing can. */
+const AttachmentContext = createContext<TranscriptProps["attachment"] | null>(
+  null,
+);
+
+/** An image the user attached. Its content is asked for when it is first drawn. */
+function AttachedImage({ part }: { part: Extract<Part, { type: "image" }> }) {
+  const t = useText();
+  const load = useContext(AttachmentContext);
+  const [state, setState] = useState<{ url?: string; failed?: boolean }>({});
+  useEffect(() => {
+    if (!load) return;
+    let active = true;
+    load(part.attachmentId).then(
+      (file) => {
+        // One of four image types, checked on arrival, none of which can run
+        // script. A `data:` address is what a strict policy for images allows.
+        if (active)
+          setState({ url: `data:${file.mediaType};base64,${file.data}` });
+      },
+      () => {
+        if (active) setState({ failed: true });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [load, part.attachmentId]);
+  const name = part.name ?? t("image.alt");
+  if (!load || state.failed)
+    return (
+      <p className="pi-note" data-part="image-unavailable">
+        {t("image.failed")}
+      </p>
+    );
+  return state.url ? (
+    <img className="pi-image" data-part="image" src={state.url} alt={name} />
+  ) : (
+    <span
+      className="pi-image"
+      data-part="image"
+      data-loading=""
+      role="img"
+      aria-label={name}
+    />
+  );
 }
 
 interface MessageProps {
@@ -215,18 +272,30 @@ const MessageView = memo(
             </section>
           );
         }
+        case "image":
+          return <AttachedImage key={key} part={part} />;
+        case "compaction":
+          // The summary is model output: text, never markup.
+          return (
+            <details key={key} className="pi-compaction" data-part="compaction">
+              <summary>{t("compaction.label")}</summary>
+              <p className="pi-text">{part.summary || t("compaction.none")}</p>
+            </details>
+          );
         default:
           return null;
       }
     });
     if (parts.every((part) => part === null)) return null;
+    // A mark in the conversation is nobody's message.
+    const note = message.parts.every((part) => part.type === "compaction");
     return (
       <article
         className="pi-message"
-        data-role={message.role}
+        data-role={note ? "note" : message.role}
         data-message-id={message.id}
       >
-        <span className="pi-sr">{t(`role.${message.role}`)}</span>
+        {!note && <span className="pi-sr">{t(`role.${message.role}`)}</span>}
         {parts}
         {message.usage && (
           <small className="pi-meta" data-testid="usage">
@@ -261,6 +330,12 @@ export interface TranscriptProps {
   interactive?: boolean;
   /** The user pressed something in generated interface. */
   onAction?: (message: unknown) => void;
+  /**
+   * Reads the content of an image a message names: `(id) =>
+   * client.attachments.get(session.id, id)`. Without it such an image is
+   * shown as missing.
+   */
+  attachment?: (attachmentId: string) => Promise<Attachment>;
 }
 
 /**
@@ -276,6 +351,7 @@ export function Transcript({
   a2ui,
   interactive = false,
   onAction,
+  attachment,
 }: TranscriptProps) {
   const t = useText();
   const act = useRef(onAction);
@@ -375,19 +451,21 @@ export function Transcript({
           <p className="pi-note">{t("chat.empty")}</p>
         )}
         {!session && !error && <p className="pi-note">{t("chat.empty")}</p>}
-        {messages.map((message) => (
-          <MessageView
-            key={message.id}
-            message={message}
-            results={message.parts.flatMap((part) =>
-              part.type === "tool-call" ? [resultOf.get(part.id)] : [],
-            )}
-            paired={paired}
-            renderers={renderers}
-            allowedOrigins={allowedOrigins}
-            generated={generated}
-          />
-        ))}
+        <AttachmentContext.Provider value={attachment ?? null}>
+          {messages.map((message) => (
+            <MessageView
+              key={message.id}
+              message={message}
+              results={message.parts.flatMap((part) =>
+                part.type === "tool-call" ? [resultOf.get(part.id)] : [],
+              )}
+              paired={paired}
+              renderers={renderers}
+              allowedOrigins={allowedOrigins}
+              generated={generated}
+            />
+          ))}
+        </AttachmentContext.Provider>
         {run?.status === "interrupted" && (
           <p className="pi-alert" role="alert">
             {t("error.interrupted")}

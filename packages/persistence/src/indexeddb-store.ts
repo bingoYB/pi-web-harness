@@ -22,6 +22,7 @@ import {
   storageError,
 } from "./shared.js";
 import type {
+  AttachmentRecord,
   HistoryEntry,
   KeyValueStore,
   RequestRecord,
@@ -52,6 +53,10 @@ export interface Database extends DBSchema {
   requests: {
     key: [string, string];
     value: RequestRecord & { sessionId: string };
+  };
+  attachments: {
+    key: [string, string];
+    value: AttachmentRecord & { sessionId: string };
   };
   memory: {
     key: [string, string];
@@ -93,6 +98,10 @@ const migrations: ((
     db.createObjectStore("settings");
   },
   migrateSessions,
+  (db) => {
+    // v0.7. Files the user attached, apart from the history that names them.
+    db.createObjectStore("attachments", { keyPath: ["sessionId", "id"] });
+  },
 ];
 
 /** The schema version this build reads and writes. */
@@ -104,6 +113,7 @@ const SESSION_STORES = [
   "entries",
   "runs",
   "requests",
+  "attachments",
 ] as const;
 
 /** Every key of one session in a store keyed by `[sessionId, x]`, from `x = from` on. */
@@ -170,6 +180,7 @@ export function createIndexedDBStore(name = "pi-web-harness"): Store {
     const entries = tx.objectStore("entries");
     const requests = tx.objectStore("requests");
     const runs = tx.objectStore("runs");
+    const attachments = tx.objectStore("attachments");
     try {
       const result = await work({
         async session() {
@@ -193,6 +204,15 @@ export function createIndexedDBStore(name = "pi-web-harness"): Store {
           if (!record) return undefined;
           const { sessionId: _owner, ...rest } = record;
           return rest;
+        },
+        async attachment(id) {
+          const record = await attachments.get([sessionId, id]);
+          if (!record) return undefined;
+          const { sessionId: _owner, ...rest } = record;
+          return rest;
+        },
+        putAttachment(record) {
+          queue(attachments.put({ ...record, sessionId }));
         },
         putSession(record) {
           queue(sessions.put(record));
@@ -221,6 +241,7 @@ export function createIndexedDBStore(name = "pi-web-harness"): Store {
           queue(messages.delete(owned(sessionId, 0)));
           queue(entries.delete(owned(sessionId, 0)));
           queue(requests.delete(owned(sessionId, "")));
+          queue(attachments.delete(owned(sessionId, "")));
           queue(
             (async () => {
               let cursor = await runs.index("session").openCursor(sessionId);

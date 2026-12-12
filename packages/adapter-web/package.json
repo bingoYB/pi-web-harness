@@ -22,7 +22,9 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./shared-worker": "./src/shared-worker.ts",
+    "./shared-worker-client": "./src/shared-worker-client.ts"
   },
   "files": [
     "dist"
@@ -37,6 +39,7 @@
     "@pi-web/runtime-host": "workspace:*"
   },
   "devDependencies": {
+    "@earendil-works/pi-ai": "catalog:",
     "@pi-web/model-pi-ai": "workspace:*"
   },
   "publishConfig": {
@@ -44,6 +47,14 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./shared-worker": {
+        "types": "./dist/shared-worker.d.ts",
+        "import": "./dist/shared-worker.js"
+      },
+      "./shared-worker-client": {
+        "types": "./dist/shared-worker-client.d.ts",
+        "import": "./dist/shared-worker-client.js"
       }
     }
   }

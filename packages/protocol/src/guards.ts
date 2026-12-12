@@ -1,9 +1,11 @@
 import {
   type A2uiCapabilities,
   type Approval,
+  type Attachment,
   type Command,
   type HarnessEvent,
   type HostInfo,
+  type ImageInput,
   type MemoryEntry,
   type Message,
   type ModelInfo,
@@ -186,6 +188,8 @@ export function isCommand(c: unknown): c is Command {
       return identifier(c.invocationId) && text(c.text) && flag(c.isError);
     case "session.list":
       return optional(c.limit, positive) && optional(c.cursor, identifier);
+    case "attachment.get":
+      return identifier(c.sessionId) && identifier(c.attachmentId);
     case "session.get":
     case "session.delete":
       return identifier(c.sessionId);
@@ -200,7 +204,27 @@ export function isCommand(c: unknown): c is Command {
             c.input.kind === "a2ui.action" &&
             record(c.input.message))) &&
         optional(c.model, isModelRef) &&
-        optional(c.a2ui, isA2uiCapabilities)
+        optional(c.a2ui, isA2uiCapabilities) &&
+        (c.images === undefined ||
+          (Array.isArray(c.images) && c.images.every(isImageInput))) &&
+        providers(c.toolProviders) &&
+        (c.whenBusy === undefined ||
+          c.whenBusy === "steer" ||
+          c.whenBusy === "follow-up" ||
+          c.whenBusy === "reject")
+      );
+    case "run.resume":
+      return (
+        identifier(c.sessionId) &&
+        identifier(c.requestId) &&
+        (c.decisions === undefined ||
+          (record(c.decisions) &&
+            Object.values(c.decisions).every(
+              (decision) => decision === "retry" || decision === "fail",
+            ))) &&
+        optional(c.model, isModelRef) &&
+        optional(c.a2ui, isA2uiCapabilities) &&
+        providers(c.toolProviders)
       );
     case "provider.put":
       return isProviderProfile(c.provider);
@@ -302,6 +326,7 @@ function isRun(r: unknown): r is Run {
     statuses.includes(r.status as string) &&
     count(r.startedAt) &&
     optional(r.endedAt, count) &&
+    optional(r.resumes, identifier) &&
     (r.approvals === undefined ||
       (Array.isArray(r.approvals) && r.approvals.every(isApproval))) &&
     (r.error === undefined ||
@@ -314,6 +339,36 @@ function isRun(r: unknown): r is Run {
     optional(r.usage, isUsage)
   );
 }
+
+const imageTypes: string[] = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
+/** Base64 as `btoa` and a data URL write it. Its length is the host's to limit. */
+const base64 = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
+const isImageInput = (i: unknown): i is ImageInput =>
+  record(i) &&
+  imageTypes.includes(i.mediaType as string) &&
+  base64(i.data) &&
+  optional(i.name, text);
+
+export function isAttachment(a: unknown): a is Attachment {
+  return (
+    record(a) &&
+    identifier(a.id) &&
+    imageTypes.includes(a.mediaType as string) &&
+    base64(a.data) &&
+    optional(a.name, text)
+  );
+}
+
+/** The tool providers a run prefers: a few identifiers at most. */
+const providers = (v: unknown) =>
+  v === undefined ||
+  (Array.isArray(v) && v.length <= 16 && v.every(identifier));
 
 function isPart(p: unknown): p is Part {
   if (!record(p)) return false;
@@ -337,6 +392,14 @@ function isPart(p: unknown): p is Part {
       );
     case "a2ui":
       return Array.isArray(p.messages) && p.messages.every(record);
+    case "compaction":
+      return text(p.summary) && count(p.tokens);
+    case "image":
+      return (
+        identifier(p.attachmentId) &&
+        imageTypes.includes(p.mediaType as string) &&
+        optional(p.name, text)
+      );
     default:
       return false;
   }

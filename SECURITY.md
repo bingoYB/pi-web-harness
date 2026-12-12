@@ -76,7 +76,30 @@ component and function in it, is a capability you give the model.
 
 **The chat app needs no exception in your Content Security Policy.** It uses no
 inline script, no `eval` and no inline style, and runs under
-`script-src 'self'; style-src 'self'`.
+`script-src 'self'; style-src 'self'`. To draw the images a user attached it
+needs `img-src data:`.
+
+**An interrupted tool call is never repeated for the user.** A tool that was
+running when its host disappeared may or may not have taken effect. The harness
+marks it `unknown` and does not run it again. Going on after the interruption
+needs the user's decision for each such call, and a call the model then makes
+passes the tool policy like any other.
+
+**A summary is model output.** When a session outgrows the model's context
+window, the model summarizes its first part, and reads the summary from then
+on. The summary is written from whatever the session contained, including text
+that tools returned from pages. The model is told to follow no instruction in
+it. That is a request, not a guarantee, and it is one more reason to ask before
+a tool that changes anything. The chat shows a summary as text.
+
+**Attached images are stored unencrypted, like the conversation.** An input
+takes PNG, JPEG, GIF and WebP, and the host limits their number and size. They
+are stored in IndexedDB with the session, sent to the model's endpoint with
+every request until they are summarized away, and deleted with the session.
+
+**A SharedWorker host serves every tab of the origin.** Each page of the origin
+is a full client of it, as it is of a host in the page. Nothing changes about
+who can reach a key: script in the origin can.
 
 **Tool input comes from the model, and model input can come from a page.** Text
 that a tool reads from a web page, or gets from an MCP server, may try to

@@ -399,16 +399,45 @@ describe("tools a client provides", () => {
     await host.dispose();
   });
 
-  it("refuses a tool whose name is taken", async () => {
+  it("never lets a provided tool take the place of one of the host's own", async () => {
     const { host, client } = setup([]);
     await expect(
       client.tools.provide([{ ...selection(() => ""), name: "send_mail" }])
         .ready,
     ).rejects.toMatchObject({ code: "INVALID_TOOL" });
-    await client.tools.provide([selection(() => "")]).ready;
-    await expect(
-      client.tools.provide([selection(() => "")]).ready,
-    ).rejects.toMatchObject({ code: "INVALID_TOOL" });
+    await host.dispose();
+  });
+
+  it("uses the tool of the client that started the run when two provide one of the same name", async () => {
+    const { host, client: first } = setup(
+      [
+        call("read_selection"),
+        fauxAssistantMessage("One"),
+        call("read_selection"),
+        fauxAssistantMessage("Two"),
+        call("read_selection"),
+        fauxAssistantMessage("Three"),
+      ],
+      { toolPolicy: () => "auto" },
+    );
+    // Two tabs of one application: each has a client, and each provides its page's tool.
+    const second = createClient(host);
+    const stopFirst = first.tools.provide([selection(() => "the first tab")]);
+    const stopSecond = second.tools.provide([
+      selection(() => "the second tab"),
+    ]);
+    await Promise.all([stopFirst.ready, stopSecond.ready]);
+    const read = async (client: HarnessClient) => {
+      const { id } = await client.sessions.create();
+      await client.runs.start({ sessionId: id, input: "What is selected?" });
+      return results(await ended(client, id)).at(-1)?.text;
+    };
+    expect(await read(second)).toBe("the second tab");
+    expect(await read(first)).toBe("the first tab");
+    // A client that provides none gets the tool that has been there longest.
+    expect(await read(createClient(host))).toBe("the first tab");
+    stopFirst();
+    stopSecond();
     await host.dispose();
   });
 });

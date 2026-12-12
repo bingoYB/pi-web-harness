@@ -51,6 +51,24 @@ type UserMessage = Extract<AgentMessage, { role: "user" }>;
 /** A pi-ai model object. */
 export type HostModel = Parameters<StreamFn>[0];
 
+/**
+ * How the host keeps what it sends the model within the model's context
+ * window. When the history no longer fits, the host has the model summarize
+ * its first part, and from then on sends the summary in place of that part.
+ * The transcript keeps every message.
+ */
+export interface CompactionOptions {
+  /** Tokens the model can read. Default: the `contextWindow` of the model. */
+  contextWindow?: number;
+  /**
+   * Tokens kept free for the answer, and for the error of the host's
+   * estimate. Default: the model's `maxTokens`, at most a quarter of the window.
+   */
+  reserveTokens?: number;
+  /** Tokens at the end of the history that are never summarized. Default 20 000, at most half of what may be sent. */
+  keepRecentTokens?: number;
+}
+
 /** A model and the function that streams from it. */
 export interface ModelBinding {
   model: HostModel;
@@ -212,6 +230,24 @@ export interface RuntimeOptions {
   systemPrompt?: string;
   tools?: HostTool[];
   beforeToolCall?: AgentOptions["beforeToolCall"];
+  /**
+   * Called with `true` when the host starts its first run or task, and with
+   * `false` when the last one has ended. An adapter uses it to keep the host's
+   * context alive for exactly as long as there is work.
+   */
+  onBusy?: (busy: boolean) => void;
+  /**
+   * Keeps a long session within the model's context window. On by default,
+   * with the limits of the model. `false` turns it off: the host then sends
+   * the whole history, and the provider refuses it once it is too long.
+   */
+  compaction?: CompactionOptions | false;
+  /**
+   * What an input may carry in images. Default: 8 images of 5 MiB each. An
+   * image is stored with the session and sent to the model again with every
+   * request that follows, until it is summarized away.
+   */
+  imageLimits?: { maxCount?: number; maxBytes?: number };
   /** Tools found at run time, asked for when a run starts. A tool of `tools` wins over one of the same name. */
   toolSources?: ToolSource[];
   /** How long the tool sources may take when a run starts, in milliseconds. Default 5 000. */

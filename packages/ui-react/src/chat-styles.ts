@@ -153,6 +153,12 @@ export const chatStyles = `
 .pi-message[data-role="user"] {
   margin-inline-start: 12%; padding: 8px 12px; border-radius: var(--_radius); background: var(--_user);
 }
+.pi-message[data-role="note"] { color: var(--_muted); font-size: 0.9em; }
+.pi-compaction { padding: 4px 0; border-block: 1px dashed var(--_border); }
+.pi-compaction > summary { cursor: pointer; width: fit-content; border-radius: 4px; }
+.pi-compaction > .pi-text { margin-top: 4px; padding-inline-start: 10px; border-inline-start: 2px solid var(--_border); }
+.pi-image { display: block; max-width: min(100%, 320px); max-height: 240px; margin-top: 6px; border-radius: 8px; }
+.pi-image[data-loading] { width: 96px; height: 72px; background: var(--_surface); }
 .pi-role { display: block; font-size: 0.8em; font-weight: 600; color: var(--_muted); margin-bottom: 2px; }
 .pi-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pi-meta { display: block; margin-top: 4px; font-size: 0.8em; color: var(--_muted); }
@@ -270,6 +276,16 @@ export const chatStyles = `
   background: var(--_code); font-family: var(--_mono); font-size: 0.88em; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .pi-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pi-resume-call { margin-top: 6px; }
+.pi-resume-call label { display: inline-flex; align-items: center; gap: 4px; margin: 4px 14px 0 0; }
+.pi-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; padding: 0; list-style: none; }
+.pi-attachments li { position: relative; }
+.pi-attachments img { display: block; width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--_border); }
+.pi-attachments .pi-icon {
+  position: absolute; top: -7px; inset-inline-end: -7px; width: 20px; height: 20px; border-radius: 50%;
+  border: 1px solid var(--_border); background: var(--_bg);
+}
+.pi-attachments .pi-icon svg { width: 12px; height: 12px; }
 
 .pi-composer { flex: none; padding: 8px 10px 10px; border-top: 1px solid var(--_border); }
 .pi-composer textarea {

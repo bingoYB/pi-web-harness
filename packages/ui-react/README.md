@@ -28,7 +28,7 @@ application's React. For an application without React, see
 | `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                     |
 | `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                           |
 | `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                    |
-| `features`      | all on     | `{ sessions, settings, modelPicker }`. Set one to `false` to hide it.                                                    |
+| `features`      | all on     | `{ sessions, settings, modelPicker, attachments }`. Set one to `false` to hide it.                                       |
 | `renderers`     |            | Your own drawing of a kind of part, or of one tool's calls                                                               |
 | `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                         |
 | `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.     |
@@ -119,31 +119,52 @@ A reply is untrusted. So is a tool result, which may quote a web page.
   arguments as text. The buttons work a moment after the question appears, and
   the question does not take the focus, so a click or a key that was already
   on its way cannot answer it.
+- An image the user attached is one of four image types, checked when it is
+  sent and again when it is read back, and drawn by an `<img>` from a `data:`
+  address. A Content Security Policy has to allow `img-src data:` for it.
+- The summary of a long conversation is shown as text.
 - Generated interface is drawn only with the `a2ui` option, by a renderer that
   has rules of its own for media and links. Without the option a part that
   holds interface is replaced by a line saying so.
 
 ## Parts and hooks
 
-| Export                                                     | Purpose                                                                                                         |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `Chat`                                                     | The whole chat app, in a shadow root                                                                            |
-| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.    |
-| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.         |
-| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.   |
-| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                     |
-| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `cancel`, `error`, `approvals`, `decide`   |
-| `Approvals`                                                | The questions a run asks before it uses a tool. `Chat` shows it above the composer.                             |
-| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.              |
-| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                  |
-| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                   |
-| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                   |
-| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                   |
-| `SessionPanel`, `styles.css`                               | Deprecated. The panel of v0.1, removed in v1.0. `styles.css` also styles a `ProviderSettings` outside the chat. |
+| Export                                                     | Purpose                                                                                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `Chat`                                                     | The whole chat app, in a shadow root                                                                                    |
+| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.            |
+| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.                 |
+| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.           |
+| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                             |
+| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `resume`, `cancel`, `error`, `approvals`, `decide` |
+| `Approvals`                                                | The questions a run asks before it uses a tool. `Chat` shows it above the composer.                                     |
+| `ResumeRun`                                                | The offer to go on after an interrupted run, with a choice for each tool call whose outcome is unknown                  |
+| `readImage(file)`, `DraftImage`                            | Turn a chosen file into an image for `Composer` and `send`                                                              |
+| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.                      |
+| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                          |
+| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                           |
+| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                           |
+| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                           |
+| `SessionPanel`, `styles.css`                               | Deprecated. The panel of v0.1, removed in v1.0. `styles.css` also styles a `ProviderSettings` outside the chat.         |
 
 The model picker appears when the host has models to choose from. It follows
 the model of the session's last run until the user picks another. The settings
 appear when the host has a provider registry.
+
+What the chat offers follows what the host can do, which it reads from
+`hello`:
+
+- **During a run** the composer stays open on a host with `steering`. What the
+  user sends joins the run. The stop button is next to the send button.
+- **After an interruption**, on a host with `resume`, the chat offers to go on.
+  A tool call that was running when the run stopped gets two choices, run it
+  again or treat it as failed. Neither is chosen in advance, and the button
+  works once each call has one.
+- **Images** can be chosen or pasted on a host with `images`, when the model of
+  the next message reads images. They are shown before they are sent and can be
+  taken away again. A message needs text as well.
+- **A long conversation** that was summarized for the model shows a line where
+  that happened, with the summary behind it. Every message stays on screen.
 
 ## Limits
 

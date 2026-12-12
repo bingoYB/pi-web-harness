@@ -12,7 +12,7 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.6, experimental.** The runtime, both adapters and the examples
+> **Status: v0.7, experimental.** The runtime, both adapters and the examples
 > work and are covered by tests. Packages are not published to npm yet and the
 > API will change. See [what works today](#what-works-today).
 
@@ -74,11 +74,13 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Connection test that says why an endpoint cannot be used                               | Yes: CORS, CSP, extension permission, key, model, rate limit                                                                                                        |
 | Chat app to embed: sessions, Markdown, tool calls, settings                            | Yes, as a React component, a function call or a custom element, in English and Simplified Chinese                                                                   |
 | Style isolation, strict CSP, keyboard use, accessibility check                         | Yes, each with a browser test                                                                                                                                       |
-| Structured messages (thinking, tool arguments, images, usage)                          | Yes for thinking, tool calls with arguments, tool results and usage. Images not yet.                                                                                |
+| Structured messages (thinking, tool arguments, images, usage)                          | Yes: thinking, tool calls with arguments, tool results, usage, and images the user attaches.                                                                        |
 | Incremental events, with resynchronization after a missed one                          | Yes                                                                                                                                                                 |
 | Model history kept when a run fails or is cancelled                                    | Yes, up to the last finished message                                                                                                                                |
 | Tools that ask first, tools a page or a content script provides, MCP servers over HTTP | Yes. A policy for every call, a prompt in the chat, a cap on what a result may add. Checked with a scripted model and a fixture MCP server, not yet with real ones. |
 | Generative UI through A2UI, opt-in                                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                                                |
+| Runs that outlive a tab, input during a run, going on after an interruption            | Yes: a host in a SharedWorker, a service worker kept awake while it works, and `run.resume`. Measured with the offline demo model.                                  |
+| Long sessions and images                                                               | Yes: a session that outgrows the model's context window is summarized, and an input can carry images. Checked with a scripted model, not yet with real ones.        |
 | npm packages                                                                           | Not yet                                                                                                                                                             |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
@@ -354,6 +356,57 @@ is the reason to ask before a tool that changes anything.
 Pass `beforeToolCall` to the host to inspect or block a call before any of
 this.
 
+### Long runs and long sessions
+
+A run in a page belongs to its tab. To let it go on while any tab of your
+application is open, run the host in a SharedWorker. The page then holds only a
+client:
+
+```ts
+// agent-worker.ts
+import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
+
+startSharedWorkerHost({ store, models });
+```
+
+```ts
+// in the page
+import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
+
+const client = connectSharedWorker(
+  new SharedWorker(new URL("./agent-worker.ts", import.meta.url), {
+    type: "module",
+  }),
+);
+```
+
+In an extension the service worker is kept awake while a run is going, and only
+then, so a run survives a closed side panel.
+
+A user can send more while the agent works, and the run takes it. A run that
+was interrupted can be continued. A tool call that was running at that moment
+may or may not have taken effect, so the user decides about each one first:
+
+```ts
+await client.runs.start({ sessionId, input: "Also check the footnotes" }); // joins the run
+await client.runs.resume({ sessionId, decisions: { [toolCallId]: "fail" } });
+```
+
+A session that no longer fits the model's context window is summarized for the
+model, and the transcript keeps every message and shows where. An input can
+carry images, for a model that reads them:
+
+```ts
+await client.runs.start({
+  sessionId,
+  input: "What does this chart show?",
+  images: [{ mediaType: "image/png", data: base64 }],
+});
+```
+
+The chat app does all of this by itself: the composer stays open during a run,
+takes images, and offers to continue an interrupted run.
+
 ### Tasks
 
 Not every model call is a conversation. A task is a single-purpose call with a
@@ -559,7 +612,7 @@ const entries = await client.memory.search("user", "short", ["style"]);
 | [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                 |
 | [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                             |
 | [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model             |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination                                                        |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination, or with the host in a SharedWorker                    |
 | [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry that can only provide tools        |
 | [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                              |
 | [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                     |

@@ -1,4 +1,4 @@
-export { createDemoModel } from "./demo-model.js";
+export { createDemoModel, type DemoReply } from "./demo-model.js";
 export type { EndpointKind, ListModelsRequest } from "./endpoint.js";
 export { createPiModel } from "./pi-model.js";
 export {

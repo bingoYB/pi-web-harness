@@ -4,15 +4,20 @@ import {
   type AgentMessage,
 } from "@earendil-works/pi-agent-core";
 import {
+  type AttachmentRecord,
   type HistoryEntry,
+  type RequestRecord,
+  type SessionReader,
   type SessionRecord,
   type Store,
   sessionTitle,
 } from "@pi-web/persistence";
 import {
   type Approval,
+  type Attachment,
   type Command,
   HarnessError,
+  type ImageInput,
   type Message,
   type Part,
   type Run,
@@ -24,6 +29,15 @@ import {
   type SessionSummary,
   type ToolStatus,
 } from "@pi-web/protocol";
+import {
+  chooseCut,
+  limitsOf,
+  SUMMARY_SYSTEM,
+  summaryMessage,
+  summaryRequest,
+  textTokens,
+  tokensOf,
+} from "./context.js";
 import { acquire } from "./locks.js";
 import { publicError } from "./models.js";
 import {
@@ -64,6 +78,10 @@ const REQUEST_TTL = 7 * 24 * 60 * 60 * 1000;
 /** How often one run may send the model back to correct blocks a response format refused. */
 const MAX_CORRECTIONS = 2;
 
+/** Images one input may carry, and the bytes of each, unless the host says otherwise. */
+const IMAGE_COUNT = 8;
+const IMAGE_BYTES = 5 * 1024 * 1024;
+
 /** Characters of text one tool result may add to the conversation, unless the host says otherwise. */
 const RESULT_LIMIT = 40_000;
 
@@ -100,6 +118,22 @@ interface Live {
   blocks: Map<number, { fed: number; parts: Part[]; closed: boolean }>;
   /** Messages this host sent the model to have a refused block corrected. */
   corrections: Set<unknown>;
+  /** The index in the stored history of the first message the agent was given. */
+  base: number;
+  /** How many of the agent's messages, from its first, the model no longer reads. */
+  cut: number;
+  /** What the system prompt and the tools cost, estimated once. */
+  fixed?: number;
+  /** Input the user sent while the run was in progress, handed to the agent. */
+  steered: Set<unknown>;
+  /** Requests admitted into this run after it started, not yet in the store. */
+  requests: RequestRecord[];
+  /** Images that came with such input, not yet in the store. */
+  files: AttachmentRecord[];
+  /** For a message the agent holds with its images, the form that is stored, which only names them. */
+  stored: Map<unknown, unknown>;
+  /** Set once the agent has stopped. Input that comes now is for a run of its own. */
+  closing?: boolean;
   /** Work on this session, one piece at a time and in order. */
   queue: Promise<unknown>;
   done: Promise<void>;
@@ -132,6 +166,22 @@ function session(record: SessionRecord, messages: Message[]): Session {
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+/** An input as the model reads it, as the transcript shows it, and as a retry is recognized. */
+interface Described {
+  model: string;
+  /** Undefined when the user wrote nothing, as for a run that goes on after another. */
+  shown: string | undefined;
+  key: string;
+}
+
+/** The bytes that a base64 text stands for. */
+const bytes = (data: string) =>
+  Math.floor((data.length * 3) / 4) -
+  (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
+
+type StartCommand = Extract<Command, { type: "run.start" | "run.resume" }>;
+type ResumeCommand = Extract<Command, { type: "run.resume" }>;
 
 /** A run that ended waits for nobody. */
 function settled<R extends Run>(run: R): R {
@@ -173,6 +223,8 @@ export function createRuns(
   publish: (event: SessionEvent) => void,
   lifetime: AbortSignal,
   bridge: ToolBridge,
+  /** Says that work begins. Call what it returns when the work has ended. */
+  work: () => () => void,
 ) {
   /** Tool calls that wait for the user, by approval id. */
   const waiting = new Map<
@@ -215,6 +267,8 @@ export function createRuns(
       (at) => [live.first + at, live.messages[at]] as const,
     );
     const entries = live.entries.splice(0);
+    const requests = live.requests.splice(0);
+    const files = live.files.splice(0);
     const written = [...live.dirty];
     live.dirty.clear();
     try {
@@ -226,6 +280,8 @@ export function createRuns(
         entries.forEach((entry, i) => {
           tx.putEntry(record.entryCount - entries.length + i, entry);
         });
+        for (const request of requests) tx.putRequest(request);
+        for (const file of files) tx.putAttachment(file);
         tx.putSession(record);
         if (record.run) tx.putRun(record.run);
       });
@@ -233,6 +289,8 @@ export function createRuns(
       // Nothing was written, so all of it is still owed to the store.
       for (const at of written) live.dirty.add(at);
       live.entries.unshift(...entries);
+      live.requests.unshift(...requests);
+      live.files.unshift(...files);
       throw error;
     }
     live.reserved = record.reserved;
@@ -342,13 +400,16 @@ export function createRuns(
           }
           if (usage)
             setRun(live, { ...run, usage: addUsage(run.usage, usage) });
-        } else if (!live.corrections.has(source)) {
+        } else if (!live.corrections.has(source) && !live.steered.has(source)) {
           // The input was stored when the run was admitted.
           return;
         }
         // The model history grows with every finished message, so a run that
         // fails later keeps the turns it completed.
-        live.entries.push({ runId: live.runId, message: source });
+        live.entries.push({
+          runId: live.runId,
+          message: live.stored.get(source) ?? source,
+        });
         live.recorded.push(source);
         live.record.entryCount++;
         await save(live);
@@ -423,6 +484,17 @@ export function createRuns(
     for (const result of unanswered)
       live.entries.push({ runId: live.runId, message: result });
     live.record.entryCount += unanswered.length;
+    // Input the user sent that the model never got to read, because the run
+    // was stopped first. The transcript shows it, so the history keeps it too.
+    for (const entry of live.steered as Set<AgentMessage>)
+      if (!live.recorded.includes(entry)) {
+        live.entries.push({
+          runId: live.runId,
+          message: live.stored.get(entry) ?? entry,
+        });
+        live.recorded.push(entry);
+        live.record.entryCount++;
+      }
     setRun(live, {
       ...settled(run),
       status: cancelled ? "cancelled" : error ? "failed" : "completed",
@@ -469,6 +541,18 @@ export function createRuns(
     let cancelled = false;
     try {
       await live.agent.prompt(input);
+      // Input that came after the model began its last answer is answered
+      // before the run ends.
+      while (!lifetime.aborted && live.agent.hasQueuedMessages()) {
+        const stopped = live.agent.state.messages.at(-1);
+        if (
+          stopped?.role === "assistant" &&
+          (stopped.stopReason === "aborted" || stopped.stopReason === "error")
+        )
+          break;
+        await live.agent.continue();
+      }
+      live.closing = true;
       const last = live.agent.state.messages.at(-1);
       cancelled = last?.role === "assistant" && last.stopReason === "aborted";
       const reported =
@@ -484,6 +568,7 @@ export function createRuns(
     } catch (error) {
       fault ??= error;
     } finally {
+      live.closing = true;
       off();
       clearInterval(checkpoint);
     }
@@ -602,9 +687,13 @@ export function createRuns(
   }
 
   /** The text the model gets for an input, the text the transcript shows, and what a retry is compared by. */
-  function describe(input: RunInput) {
+  function describe(input: RunInput, images: ImageInput[] = []): Described {
+    // The same text with other images is another request.
+    const signature = images
+      .map((image) => `\n${image.mediaType}:${image.data.length}`)
+      .join("");
     if (typeof input === "string")
-      return { model: input, shown: input, key: input };
+      return { model: input, shown: input, key: input + signature };
     for (const format of options.responseFormats ?? []) {
       let described: InputDescription | undefined;
       try {
@@ -612,7 +701,8 @@ export function createRuns(
       } catch (error) {
         throw new HarnessError("INVALID_INPUT", message(error));
       }
-      if (described) return { ...described, key: JSON.stringify(input) };
+      if (described)
+        return { ...described, key: JSON.stringify(input) + signature };
     }
     throw new HarnessError(
       "INVALID_INPUT",
@@ -620,8 +710,344 @@ export function createRuns(
     );
   }
 
+  /**
+   * What the model is sent of the history. While it fits, that is all of it,
+   * after the summary of whatever was summarized before. Once it no longer
+   * fits, the model first summarizes the older part, the transcript gets a
+   * mark, and the store remembers where the model's reading starts from now on.
+   * A summary that cannot be made does not stop the run: the older part goes
+   * all the same, and the model is told that it is missing.
+   */
+  async function fit(
+    live: Live,
+    binding: ModelBinding,
+    messages: AgentMessage[],
+    signal?: AbortSignal,
+  ): Promise<AgentMessage[]> {
+    // System messages carry the instructions and the tools. They always stay.
+    const system = (one: AgentMessage) => one.role === "system";
+    const shown = () => {
+      const { compaction } = live.record;
+      if (!compaction) return messages;
+      let lead = 0;
+      while (lead < messages.length && system(messages[lead])) lead++;
+      lead = Math.max(lead, live.cut);
+      return [
+        ...messages.slice(0, lead).filter(system),
+        summaryMessage(compaction),
+        ...messages.slice(lead),
+      ];
+    };
+    const limits = limitsOf(binding.model, options.compaction);
+    if (!limits) return shown();
+    live.fixed ??= textTokens(
+      JSON.stringify(
+        live.agent.state.tools.map(({ name, description, parameters }) => ({
+          name,
+          description,
+          parameters,
+        })),
+      ),
+    );
+    const tokens = shown().reduce(
+      (sum, one) => sum + tokensOf(one),
+      live.fixed,
+    );
+    if (tokens <= limits.budget) return shown();
+    let from = live.cut;
+    while (from < messages.length && system(messages[from])) from++;
+    const cut = chooseCut(messages, from, limits.keep);
+    if (cut === undefined) return shown();
+    let summary = "";
+    let usage: ReturnType<typeof usageOf>;
+    // A model call of its own, with none of the run's tools and instructions.
+    const writer = new Agent({
+      initialState: {
+        model: binding.model,
+        systemPrompt: SUMMARY_SYSTEM,
+        tools: [],
+      },
+      streamFn: binding.streamFn,
+    });
+    const stop = () => writer.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      await writer.prompt(
+        summaryRequest(
+          live.record.compaction?.summary,
+          messages.slice(live.cut, cut).filter((one) => !system(one)),
+          limits.budget,
+        ),
+      );
+      const reply = writer.state.messages.at(-1);
+      if (
+        reply?.role !== "assistant" ||
+        reply.stopReason === "error" ||
+        reply.stopReason === "aborted"
+      )
+        throw new Error(
+          (reply?.role === "assistant" && reply.errorMessage) ||
+            "The model gave no summary",
+        );
+      summary = reply.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("")
+        .trim();
+      usage = usageOf(reply);
+    } catch (error) {
+      // A cancelled run asks nothing more of the model.
+      if (signal?.aborted) return shown();
+      const reason = message(error);
+      console.error(
+        "The conversation could not be summarized:",
+        (await binding.redact?.(reason)) ?? reason,
+      );
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+    if (signal?.aborted) return shown();
+    await enqueue(live, async () => {
+      const run = live.record.run;
+      if (run?.status !== "running") return;
+      const now = Date.now();
+      await room(live, 2);
+      live.cut = cut;
+      live.record.compaction = {
+        // The stored history has no system messages.
+        entry:
+          live.base +
+          messages.slice(0, cut).filter((one) => !system(one)).length,
+        summary,
+        createdAt: now,
+      };
+      const mark: Message = {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        parts: [{ type: "compaction", summary, tokens }],
+        createdAt: now,
+        runId: live.runId,
+      };
+      live.dirty.add(live.messages.length);
+      live.messages.push(mark);
+      live.record.messageCount++;
+      emit(live, { kind: "message.added", message: mark });
+      if (usage) setRun(live, { ...run, usage: addUsage(run.usage, usage) });
+      await save(live);
+    });
+    return shown();
+  }
+
+  /**
+   * What the model is told when a run goes on after an interrupted one. The
+   * harness repeats no tool call by itself: the model is told what the user
+   * decided, and a call it makes again passes the policy like any other.
+   */
+  function resumption(c: ResumeCommand, record: SessionRecord) {
+    const run = record.run;
+    if (run?.status !== "interrupted")
+      throw new HarnessError(
+        "NOT_RESUMABLE",
+        "The last run of this session was not interrupted",
+      );
+    const unknown = (run.tools ?? []).filter(
+      (call) => call.status === "unknown",
+    );
+    const open = unknown.filter((call) => !c.decisions?.[call.id]);
+    if (open.length)
+      throw new HarnessError(
+        "DECISION_REQUIRED",
+        `Say whether to run again or to treat as failed: ${open.map((call) => call.name).join(", ")}`,
+      );
+    return [
+      "The run before this one was interrupted before it finished. Go on where it stopped.",
+      ...(unknown.length
+        ? [
+            "It was interrupted while these tool calls were running, so whether they took effect is not known:",
+          ]
+        : []),
+      ...unknown.map((call) =>
+        c.decisions?.[call.id] === "retry"
+          ? `- ${call.name} (${call.id}): the user asks you to run it again.`
+          : `- ${call.name} (${call.id}): the user says to treat it as failed. Do not run it again unless the user asks.`,
+      ),
+    ].join("\n");
+  }
+
+  /** Refuse images the model cannot read, and more of them than the host takes. */
+  function checkImages(images: ImageInput[], model: { input?: string[] }) {
+    if (!images.length) return;
+    if (!model.input?.includes("image"))
+      throw new HarnessError(
+        "MODEL_INPUT_UNSUPPORTED",
+        "This model cannot read images",
+      );
+    const { maxCount = IMAGE_COUNT, maxBytes = IMAGE_BYTES } =
+      options.imageLimits ?? {};
+    if (images.length > maxCount)
+      throw new HarnessError(
+        "INVALID_INPUT",
+        `An input may carry ${maxCount} images at most`,
+      );
+    if (images.some((image) => bytes(image.data) > maxBytes))
+      throw new HarnessError(
+        "ATTACHMENT_TOO_LARGE",
+        `An image may be ${Math.floor(maxBytes / 1024)} KiB at most`,
+      );
+  }
+
+  /**
+   * What one input becomes: the message the transcript shows, the entry the
+   * model reads, the entry that is stored, and the files to store. The stored
+   * entry names its images, so that the content of each is kept once.
+   */
+  function intake(
+    described: Described,
+    images: ImageInput[],
+    runId: string,
+    now: number,
+  ) {
+    const files: AttachmentRecord[] = images.map((image) => ({
+      id: crypto.randomUUID(),
+      mediaType: image.mediaType,
+      ...(image.name ? { name: image.name.slice(0, 255) } : {}),
+      size: bytes(image.data),
+      data: image.data,
+    }));
+    const entry = userEntry(described.model, now, images);
+    const stored = files.length
+      ? {
+          ...entry,
+          content: [
+            { type: "text", text: described.model },
+            ...files.map((file) => ({
+              type: "image",
+              attachmentId: file.id,
+              mimeType: file.mediaType,
+            })),
+          ],
+        }
+      : entry;
+    const { shown } = described;
+    const asked: Message | undefined =
+      shown === undefined
+        ? undefined
+        : {
+            id: crypto.randomUUID(),
+            role: "user",
+            parts: [
+              { type: "text", text: shown },
+              ...files.map(
+                (file): Part => ({
+                  type: "image",
+                  attachmentId: file.id,
+                  mediaType: file.mediaType as ImageInput["mediaType"],
+                  ...(file.name ? { name: file.name } : {}),
+                }),
+              ),
+            ],
+            createdAt: now,
+            runId,
+          };
+    return { entry, stored, asked, files };
+  }
+
+  /** Put the content of attached images back where the stored history names them. */
+  async function withImages(tx: SessionReader, entries: HistoryEntry[]) {
+    const read: HistoryEntry[] = [];
+    for (const entry of entries) {
+      const { role, content } = entry.message as {
+        role?: string;
+        content?: unknown;
+      };
+      if (role !== "user" || !Array.isArray(content)) {
+        read.push(entry);
+        continue;
+      }
+      const blocks: unknown[] = [];
+      for (const block of content) {
+        const id = block?.type === "image" ? block.attachmentId : undefined;
+        if (typeof id !== "string") {
+          blocks.push(block);
+          continue;
+        }
+        const file = await tx.attachment(id);
+        blocks.push(
+          file
+            ? { type: "image", data: file.data, mimeType: file.mediaType }
+            : { type: "text", text: "[An image that is no longer stored.]" },
+        );
+      }
+      read.push({
+        ...entry,
+        message: { ...(entry.message as object), content: blocks },
+      });
+    }
+    return read;
+  }
+
+  /**
+   * Hand input to the run in progress. The transcript shows it at once, and
+   * the model reads it before its next request, or once it would stop.
+   * Resolves to nothing when the run can take no more input.
+   */
+  async function steer(
+    live: Live,
+    c: Extract<Command, { type: "run.start" }>,
+    described: Described,
+  ) {
+    const previous = await store.read(c.sessionId, (tx) =>
+      tx.request(c.requestId),
+    );
+    return enqueue(live, async () => {
+      const waiting = live.requests.find(
+        (request) => request.requestId === c.requestId,
+      );
+      const known = previous ?? waiting;
+      if (known) {
+        if (known.input !== described.key)
+          throw new HarnessError(
+            "REQUEST_CONFLICT",
+            "Request id reused with different input",
+          );
+        return { id: known.runId };
+      }
+      if (live.closing || live.record.run?.status !== "running")
+        return undefined;
+      const now = Date.now();
+      const images = c.images ?? [];
+      checkImages(images, live.agent.state.model);
+      const { entry, stored, asked, files } = intake(
+        described,
+        images,
+        live.runId,
+        now,
+      );
+      if (!asked) return undefined;
+      await room(live, 1);
+      live.dirty.add(live.messages.length);
+      live.messages.push(asked);
+      live.record.messageCount++;
+      live.record.updatedAt = now;
+      live.requests.push({
+        requestId: c.requestId,
+        runId: live.runId,
+        input: described.key,
+        createdAt: now,
+      });
+      live.files.push(...files);
+      live.stored.set(entry, stored);
+      emit(live, { kind: "message.added", message: asked });
+      // Stored before the agent has it, so that an admitted request is never lost.
+      await save(live);
+      live.steered.add(entry);
+      if (c.whenBusy === "follow-up") live.agent.followUp(entry);
+      else live.agent.steer(entry);
+      return { id: live.runId };
+    });
+  }
+
   /** The first response format the client of this request can draw. */
-  function beginFormat(c: Extract<Command, { type: "run.start" }>) {
+  function beginFormat(c: StartCommand) {
     for (const format of options.responseFormats ?? []) {
       const run = format.begin(format.id === "a2ui" ? c.a2ui : undefined);
       if (run) return run;
@@ -753,18 +1179,39 @@ export function createRuns(
     return lists.flat();
   }
 
-  async function start(c: Extract<Command, { type: "run.start" }>) {
-    const described = describe(c.input);
+  async function start(c: StartCommand): Promise<{ id: string }> {
+    const images = c.type === "run.start" ? (c.images ?? []) : [];
+    const typed =
+      c.type === "run.start" ? describe(c.input, images) : undefined;
+    if (c.type === "run.start" && typed && c.whenBusy !== "reject") {
+      const running = lives.get(c.sessionId);
+      const taken = running && (await steer(running, c, typed));
+      if (taken) return taken;
+      // The run was ending. What comes now starts once it has.
+      if (running) await running.done;
+    }
     const current = await store.read(c.sessionId, async (tx) => ({
       record: await tx.session(),
       admitted: await tx.request(c.requestId),
     }));
-    await recover(current.record);
+    const stored = (await recover(current.record))
+      ? await store.read(c.sessionId, (tx) => tx.session())
+      : current.record;
+    // A run that goes on has no input of the user's: the host writes what the model reads.
+    const described = typed ?? {
+      model: current.admitted ? "" : resumption(c as ResumeCommand, stored),
+      shown: undefined,
+      key: `resume ${JSON.stringify((c as ResumeCommand).decisions ?? {})}`,
+    };
+    const resumes = c.type === "run.resume" ? stored.run?.id : undefined;
     // A model that cannot be resolved rejects the request before anything is recorded.
     // A retried request already has its run, and that run keeps the model it started with.
     const binding = current.admitted
       ? undefined
-      : await resolver.resolve(c.model, lifetime);
+      : await resolver.resolve(
+          c.model ?? (resumes ? stored.run?.model : undefined),
+          lifetime,
+        );
     const format = binding ? beginFormat(c) : undefined;
     const found = binding ? await sourced() : [];
     const id = crypto.randomUUID();
@@ -774,14 +1221,16 @@ export function createRuns(
     let owned = false;
     try {
       const now = Date.now();
-      const input = userEntry(described.model, now);
-      const asked: Message = {
-        id: crypto.randomUUID(),
-        role: "user",
-        parts: [{ type: "text", text: described.shown }],
-        createdAt: now,
-        runId: id,
-      };
+      if (binding) checkImages(images, binding.model);
+      const {
+        entry: input,
+        stored,
+        asked,
+        files,
+      } = intake(described, images, id, now);
+      const { shown } = described;
+      // The session, the input when there is one, and the run.
+      const events = asked ? 3 : 2;
       // One transaction: the request is admitted with its run and its input, or not at all.
       const admitted = await store.write(c.sessionId, async (tx) => {
         const record = await tx.session();
@@ -799,12 +1248,22 @@ export function createRuns(
             "SESSION_BUSY",
             "Session already has an active run",
           );
+        // Someone else may have gone on from the interrupted run in the meantime.
+        if (c.type === "run.resume" && record.run?.id !== resumes)
+          throw new HarnessError(
+            "NOT_RESUMABLE",
+            "The last run of this session was not interrupted",
+          );
         if (!binding)
           throw new HarnessError(
             "REQUEST_CONFLICT",
             "The request changed while it was being admitted. Send it again.",
           );
-        const history = await tx.entries();
+        // What was summarized is not read again.
+        const history = await withImages(
+          tx,
+          await tx.entries(record.compaction?.entry ?? 0),
+        );
         await tx.expireRequests(now - REQUEST_TTL);
         tx.putRequest({
           requestId: c.requestId,
@@ -818,23 +1277,24 @@ export function createRuns(
           status: "running",
           startedAt: now,
           ...modelOf(binding.ref),
+          ...(resumes ? { resumes } : {}),
         };
         const next: SessionRecord = {
           ...record,
-          title: record.title || sessionTitle(described.shown),
+          title: record.title || (shown ? sessionTitle(shown) : ""),
           updatedAt: now,
-          // Three events follow: the session, the input and the run.
-          sequence: first + 3,
-          reserved: first + 3 + RESERVE,
+          sequence: first + events,
+          reserved: first + events + RESERVE,
           run,
-          messageCount: record.messageCount + 1,
+          messageCount: record.messageCount + (asked ? 1 : 0),
           entryCount: record.entryCount + 1,
           runStart: { message: record.messageCount, entry: record.entryCount },
         };
         if (binding.ref) next.model = binding.ref;
         else delete next.model;
-        tx.putMessage(record.messageCount, asked);
-        tx.putEntry(record.entryCount, { runId: id, message: input });
+        if (asked) tx.putMessage(record.messageCount, asked);
+        tx.putEntry(record.entryCount, { runId: id, message: stored });
+        for (const file of files) tx.putAttachment(file);
         tx.putSession(next);
         tx.putRun(run);
         return { runId: id, admitted: { record: next, history, first } };
@@ -847,7 +1307,7 @@ export function createRuns(
       for (const tool of [
         ...(options.tools ?? []),
         ...found,
-        ...bridge.tools(),
+        ...bridge.tools(c.toolProviders),
       ])
         if (!tools.some((one) => one.name === tool.name)) tools.push(tool);
       const agent = new Agent({
@@ -871,31 +1331,45 @@ export function createRuns(
         // Applied before the result enters the history, so one large page cannot fill the context.
         afterToolCall: async ({ result }) =>
           capped(result.content, options.toolResultLimit ?? RESULT_LIMIT),
+        // What the model is sent of the history, decided before every request.
+        transformContext: (messages, signal) =>
+          fit(live, binding, messages, signal),
         sessionId: c.sessionId,
       });
-      agent.state.messages = [
-        ...agent.state.messages,
-        ...(history.map((entry) => entry.message) as AgentMessage[]),
-      ];
+      const earlier = history.map((entry) => entry.message) as AgentMessage[];
+      let base = record.compaction?.entry ?? 0;
+      // A result whose call was summarized away means nothing to a provider.
+      while (base > 0 && earlier[0]?.role === "toolResult") {
+        earlier.shift();
+        base++;
+      }
+      agent.state.messages = [...agent.state.messages, ...earlier];
       const live: Live = {
         runId: id,
         agent,
         record,
         reserved: record.reserved,
-        first: record.messageCount - 1,
-        messages: [asked],
+        first: record.messageCount - (asked ? 1 : 0),
+        messages: asked ? [asked] : [],
         dirty: new Set(),
         entries: [],
         recorded: [input],
         format,
         blocks: new Map(),
         corrections: new Set(),
+        base,
+        cut: 0,
+        steered: new Set(),
+        requests: [],
+        files: [],
+        stored: new Map(),
         queue: Promise.resolve(),
         done: Promise.resolve(),
       };
       lives.set(c.sessionId, live);
       active.set(id, live);
       owned = true;
+      const worked = work();
       const numbered = (change: Change, offset: number) =>
         publish({
           ...change,
@@ -911,9 +1385,9 @@ export function createRuns(
         },
         1,
       );
-      numbered({ kind: "message.added", message: asked }, 2);
+      if (asked) numbered({ kind: "message.added", message: asked }, 2);
       // biome-ignore lint/style/noNonNullAssertion: the transaction above set the run
-      numbered({ kind: "run.updated", run: record.run! }, 3);
+      numbered({ kind: "run.updated", run: record.run! }, events);
       live.done = execute(live, input, binding)
         .catch((error) => console.error("Run could not be persisted", error))
         .finally(() => {
@@ -921,6 +1395,7 @@ export function createRuns(
           if (lives.get(c.sessionId) === live) lives.delete(c.sessionId);
           active.delete(id);
           release();
+          worked();
         });
       if (lifetime.aborted) agent.abort();
       return { id };
@@ -931,6 +1406,18 @@ export function createRuns(
 
   return {
     start,
+    /** An image of a session, with its content. Any host of the store can answer. */
+    async attachment(sessionId: string, id: string): Promise<Attachment> {
+      const file = await store.read(sessionId, (tx) => tx.attachment(id));
+      if (!file)
+        throw new HarnessError("ATTACHMENT_NOT_FOUND", "No such attachment");
+      return {
+        id: file.id,
+        mediaType: file.mediaType as Attachment["mediaType"],
+        ...(file.name ? { name: file.name } : {}),
+        data: file.data,
+      };
+    },
     async create(): Promise<Session> {
       return session(await store.create(), []);
     },

@@ -1,6 +1,7 @@
 export { createRuntimeHost } from "./host.js";
 export { defineTask } from "./tasks.js";
 export type {
+  CompactionOptions,
   HostModel,
   HostTool,
   InputDescription,

@@ -11,15 +11,16 @@ pnpm dev:web
 Open the URL that Vite prints, and open the assistant with the button in the
 corner.
 
-| Page            | File                   | Shows                                                                                         |
-| --------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
-| `/`             | `src/main.tsx`         | A React application that renders `Chat` as a floating window, on its own React                |
-| `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own  |
-| `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                              |
-| `/a2ui.html`    | `src/a2ui.tsx`         | Generated interface: A2UI turned on in the host and in the chat. The demo model writes a form |
-| `/tools.html`   | `src/tools.tsx`        | Tools that ask first: a host tool, a tool the page provides, and optionally an MCP server     |
-| all pages       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                          |
-| `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                  |
+| Page            | File                   | Shows                                                                                          |
+| --------------- | ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `/`             | `src/main.tsx`         | A React application that renders `Chat` as a floating window, on its own React                 |
+| `/embed.html`   | `src/embed.ts`         | A page without a framework: `mountChat()`, an inline layout, theming, a tool card of its own   |
+| `/element.html` | `src/element.ts`       | The same with the `<pi-web-chat>` custom element                                               |
+| `/a2ui.html`    | `src/a2ui.tsx`         | Generated interface: A2UI turned on in the host and in the chat. The demo model writes a form  |
+| `/tools.html`   | `src/tools.tsx`        | Tools that ask first: a host tool, a tool the page provides, and optionally an MCP server      |
+| `/shared.html`  | `src/shared.tsx`       | The host in a SharedWorker, `src/agent-worker.ts`. The page holds a client and provides a tool |
+| all pages       | `src/harness.ts`       | Creating the harness with a provider registry and registering a tool                           |
+| `/?model=<id>`  | `src/gateway-model.ts` | A pi-ai provider that fetches a short-lived token from the app's own backend                   |
 
 ## Models
 
@@ -78,7 +79,32 @@ something.
 page's own origin, through `@pi-web/mcp`. This is the only page that imports
 that package.
 
+## A run that outlives its tab
+
+On `/shared.html` the host runs in a SharedWorker, one for every tab of the
+page. Send "慢慢数" and the offline demo model counts for about ten seconds.
+Open the page in a second tab, close the first, and the run goes on to its end.
+On the other pages a run belongs to its tab and is interrupted when the tab
+closes.
+
+The worker has no page, so the tool that reads the document is provided by the
+page. Each tab provides its own, and a run uses the one of the tab that started
+it. Where the browser has no SharedWorker, the page runs the host itself with
+the same options.
+
 ## Things to try
+
+- Send a second message while the assistant is still writing. The run takes it,
+  and answers it when it gets there.
+- On `/`, attach an image with the button next to the model picker, or paste
+  one. The offline demo model accepts it and ignores it. A model of your own
+  that reads images describes it.
+- On `/tools.html`, send a message and reload the page while the question is
+  open. The run is interrupted, and the chat offers to go on. It asks what to
+  do about the tool call that was waiting, and then asks about the tool again.
+- Open `/?context=1200` and send two long messages. The host pretends the model
+  reads 1 200 tokens, summarizes the first part and marks the place in the
+  transcript.
 
 - Reload the page. The session and its transcript are still there.
 - Open the same session in two tabs. A run started in one shows up in the other,

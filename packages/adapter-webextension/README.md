@@ -34,6 +34,21 @@ const client = connectExtensionClient();
 client.disconnect();
 ```
 
+## While the panel is closed
+
+Chrome stops an extension's service worker after 30 seconds without an
+extension event, and text arriving from a model is not such an event. A run
+that streams with no page connected would be cut off. So while a run or a task
+is in progress, and only then, the host calls an extension API every 20 seconds,
+which counts as activity. Measured on Chrome 155 with the offline demo model: a
+run of 107 seconds with the panel closed was cut off after about 29 seconds
+without this, and completed with it
+([measurement](../../docs/roadmap.md#v07-host-lifecycle-and-context)). A real
+streaming request was not measured.
+
+`keepAlive: false` turns it off. `onBusy(busy)` tells your own code when the
+host starts to have work and when it has none left.
+
 ## Tools from a content script
 
 A page can only be read from a content script. Turn `contentTools` on and the

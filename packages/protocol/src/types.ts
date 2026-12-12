@@ -72,6 +72,8 @@ export interface Run {
   error?: RunError;
   /** Tool calls that wait for the user's decision. Answer with `approval.resolve`. */
   approvals?: Approval[];
+  /** The interrupted run this one goes on from. */
+  resumes?: string;
   tools?: ToolCallRecord[];
   /** The model the run uses. Absent when it runs on the host's own model. */
   model?: ModelRef;
@@ -107,7 +109,52 @@ export type Part =
        */
       type: "a2ui";
       messages: unknown[];
+    }
+  | {
+      /**
+       * A mark in the transcript: from here on the model reads `summary` in
+       * place of the first part of the conversation, because all of it no
+       * longer fits. Nothing was removed from the transcript. `summary` is
+       * model output, and empty when no summary could be made. `tokens` is the
+       * host's estimate of the size of what the model was about to be sent.
+       */
+      type: "compaction";
+      summary: string;
+      tokens: number;
+    }
+  | {
+      /**
+       * An image the user attached. The transcript names it. Its content is
+       * read with `attachment.get`, so that a session with images is as quick
+       * to load as one without.
+       */
+      type: "image";
+      attachmentId: string;
+      mediaType: ImageMediaType;
+      name?: string;
     };
+
+/** The kinds of image an input may carry. All are drawn by an `<img>` and none can run script. */
+export type ImageMediaType =
+  | "image/png"
+  | "image/jpeg"
+  | "image/gif"
+  | "image/webp";
+
+/** An image the user attaches to an input. `data` is the file in base64. */
+export interface ImageInput {
+  mediaType: ImageMediaType;
+  data: string;
+  name?: string;
+}
+
+/** A stored attachment with its content, in base64. */
+export interface Attachment {
+  id: string;
+  mediaType: ImageMediaType;
+  name?: string;
+  data: string;
+}
 
 /** What a client can draw of A2UI, sent with a run. */
 export interface A2uiCapabilities {
@@ -401,8 +448,41 @@ export type Command = {
       model?: ModelRef;
       /** What this client can draw of A2UI. Omit, and the run contains none. */
       a2ui?: A2uiCapabilities;
+      /**
+       * Images that go with the input. The model must be one that reads
+       * images, or the command fails with `MODEL_INPUT_UNSUPPORTED`.
+       */
+      images?: ImageInput[];
+      /**
+       * Clients whose tools this run uses when several provide a tool of the
+       * same name, as two tabs of one application do. The SDK names the
+       * provider of the client that starts the run.
+       */
+      toolProviders?: string[];
+      /**
+       * What to do when the session has a run in progress at this host.
+       * `"steer"`, the default, gives the input to that run: the model reads it
+       * before its next request. `"follow-up"` gives it once the run would
+       * otherwise end. `"reject"` fails with `SESSION_BUSY`.
+       */
+      whenBusy?: "steer" | "follow-up" | "reject";
+    }
+  // Go on after an interrupted run, in a new run. Every tool call of that run
+  // whose outcome is unknown needs a decision: ask the model to run it again,
+  // or have it treated as failed. Without one the command fails with `DECISION_REQUIRED`.
+  | {
+      type: "run.resume";
+      sessionId: string;
+      requestId: string;
+      decisions?: Record<string, "retry" | "fail">;
+      /** Omit to use the model of the interrupted run. */
+      model?: ModelRef;
+      a2ui?: A2uiCapabilities;
+      toolProviders?: string[];
     }
   | { type: "run.cancel"; runId: string }
+  // The content of an image that a message of the session names.
+  | { type: "attachment.get"; sessionId: string; attachmentId: string }
   | { type: "memory.put"; entry: MemoryEntry }
   | { type: "memory.search"; scope: string; query: string; tags: string[] }
   | { type: "memory.delete"; scope: string; id: string }

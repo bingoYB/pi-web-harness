@@ -31,6 +31,12 @@ import {
   STRICT_POLICY,
 } from "./chat-fixture.mjs";
 import { checkGateway } from "./gateway-fixture.mjs";
+import {
+  checkCompaction,
+  checkImages,
+  checkResume,
+  checkSharedWorker,
+} from "./lifecycle-fixture.mjs";
 import { startModelEndpoint } from "./model-endpoint.mjs";
 import {
   checkExtensionProviders,
@@ -167,6 +173,22 @@ try {
   await checkProvidedTools(page, url);
   console.log(
     "PASS a tool the page provides and a tool of an MCP server, each after an approval",
+  );
+  await checkResume(page, url);
+  console.log(
+    "PASS interrupted run: the chat offers to go on, asks about the call whose outcome is unknown, and runs nothing before a yes",
+  );
+  await checkImages(page, url, `${url}/csp`);
+  console.log(
+    "PASS image with a message: chosen, removed, sent, drawn from the store, same after reload, also under a strict Content Security Policy",
+  );
+  await checkCompaction(page, url);
+  console.log(
+    "PASS conversation longer than the context window: summarized, completed, marked in the transcript",
+  );
+  await checkSharedWorker(context, url);
+  console.log(
+    "PASS SharedWorker host: input during a run, the run survives the tab that started it, a page's tool runs in that page",
   );
   await checkKeyboard(page, url);
   console.log(

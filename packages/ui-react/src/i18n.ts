@@ -42,6 +42,26 @@ export const en = {
   "composer.model": "Model",
   "composer.defaultModel": "Default model",
   "composer.defaultModelNamed": "Default ({model})",
+  "composer.placeholderRunning": "Add something while it works",
+  "composer.attach": "Attach images",
+  "composer.attached": "Attached images",
+  "composer.removeImage": "Remove {name}",
+
+  "image.alt": "Attached image",
+  "image.failed": "This image could not be loaded.",
+
+  "compaction.label":
+    "Earlier messages were summarized to fit the model's context",
+  "compaction.none":
+    "No summary could be made. The model no longer reads the earlier messages.",
+
+  "resume.label": "Interrupted run",
+  "resume.question": "Continue where it stopped?",
+  "resume.unknown":
+    "{tool} was running when the run was interrupted. It may or may not have taken effect.",
+  "resume.retry": "Run it again",
+  "resume.fail": "Treat it as failed",
+  "resume.continue": "Continue",
 
   "status.idle": "Ready",
   "status.running": "Generating",
@@ -181,6 +201,23 @@ export const zhCN: Messages = {
   "composer.model": "模型",
   "composer.defaultModel": "默认模型",
   "composer.defaultModelNamed": "默认（{model}）",
+  "composer.placeholderRunning": "运行中也可以继续补充",
+  "composer.attach": "添加图片",
+  "composer.attached": "已添加的图片",
+  "composer.removeImage": "移除 {name}",
+
+  "image.alt": "附带的图片",
+  "image.failed": "图片无法加载。",
+
+  "compaction.label": "较早的消息已被摘要，以适应模型的上下文长度",
+  "compaction.none": "未能生成摘要，模型已不再读取更早的消息。",
+
+  "resume.label": "被中断的运行",
+  "resume.question": "从中断处继续吗？",
+  "resume.unknown": "中断时 {tool} 正在执行，无法确定它是否已经生效。",
+  "resume.retry": "重新执行",
+  "resume.fail": "视为失败",
+  "resume.continue": "继续",
 
   "status.idle": "就绪",
   "status.running": "生成中",

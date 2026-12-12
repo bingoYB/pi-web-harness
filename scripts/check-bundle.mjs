@@ -168,3 +168,27 @@ assert.equal(
 console.log(
   `MCP is only on the page that asked for it. The extension's content script is ${kB(contentSize)} gzip (budget ${kB(CONTENT_BUDGET)}).`,
 );
+
+// The SharedWorker page: the agent runtime is in the worker, and the page
+// holds a client. The host says this sentence about a tool call it did not run.
+const RUNTIME = "The run ended before this tool call was carried out";
+const runs = (file) => readFileSync(file, "utf8").includes(RUNTIME);
+const sharedPage = pageGraph(web, "shared.html");
+assert.equal(
+  sharedPage.some(runs),
+  false,
+  "examples/web shared.html loads no agent runtime",
+);
+const worker = readdirSync(assets).find((name) =>
+  /^agent-worker-.*\.js$/.test(name),
+);
+assert.ok(worker, "the SharedWorker is a file of its own");
+assert.ok(
+  [...staticGraph(join(assets, worker))].some(runs),
+  "the agent runtime is in the SharedWorker",
+);
+// The check can tell: a page that runs the host itself has it.
+assert.ok(pageGraph(web, "index.html").some(runs));
+console.log(
+  `The SharedWorker page loads ${total(sharedPage)} gzip and no agent runtime. Its worker is ${total([...staticGraph(join(assets, worker))])}.`,
+);
