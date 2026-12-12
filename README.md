@@ -12,9 +12,11 @@ on the user's device and the model is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
-> **Status: v0.7, experimental.** The runtime, both adapters and the examples
-> work and are covered by tests. Packages are not published to npm yet and the
-> API will change. See [what works today](#what-works-today).
+> **Status: v1.0 is built and not released.** The runtime, both adapters, the
+> chat app and the examples work and are covered by tests, in Chrome. The
+> packages are not published to npm yet. What stays the same from 1.0 on is in
+> [docs/versioning.md](./docs/versioning.md). See
+> [what works today](#what-works-today).
 
 ## Why
 
@@ -81,7 +83,10 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Generative UI through A2UI, opt-in                                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                                                |
 | Runs that outlive a tab, input during a run, going on after an interruption            | Yes: a host in a SharedWorker, a service worker kept awake while it works, and `run.resume`. Measured with the offline demo model.                                  |
 | Long sessions and images                                                               | Yes: a session that outgrows the model's context window is summarized, and an input can carry images. Checked with a scripted model, not yet with real ones.        |
-| npm packages                                                                           | Not yet                                                                                                                                                             |
+| A tracing hook for the application, and no telemetry                                   | Yes: `onTrace` reports times, outcomes and token counts, and no content                                                                                             |
+| A policy for what may change, an API reference, a threat model                         | Yes: [versioning](./docs/versioning.md), [docs/api](./docs/api), [threat model](./docs/threat-model.md)                                                             |
+| Browsers                                                                               | Chrome. Firefox and Safari were not run: [what is known](./docs/compatibility.md#browsers)                                                                          |
+| npm packages                                                                           | Not yet. The packages are checked as the archives that would be published, and the release workflow is written and has not been run                                 |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
 
@@ -603,6 +608,29 @@ await client.memory.put({
 const entries = await client.memory.search("user", "short", ["style"]);
 ```
 
+### Tracing
+
+The harness reports to nobody. To measure what the agent does, give the host
+`onTrace` and send the events where you like:
+
+```ts
+createWebHarness({
+  // ...
+  onTrace(event) {
+    if (event.type === "model.request")
+      console.debug(
+        event.model?.modelId,
+        event.endedAt - event.startedAt,
+        event.usage,
+      );
+  },
+});
+```
+
+There is an event when a run, a model request, a tool call, a summary or a task
+ends. It carries names, ids, times and token counts, and never what was said.
+The list is in [packages/runtime-host](./packages/runtime-host#tracing).
+
 ## Packages
 
 | Package                                                           | Role                                                                                                |
@@ -634,7 +662,9 @@ docs/        Architecture, roadmap and endpoint compatibility.
 ## Development
 
 ```sh
-pnpm check                    # lint, typecheck, unit tests, build, bundle check
+pnpm check                    # lint, typecheck, unit tests, build, bundle check, API check
+pnpm check:packages           # pack every package and use the archives outside the workspace
+pnpm docs:api                 # write docs/api again after a change to the public API
 pnpm test:browser             # smoke test in a real browser, after pnpm build
 pnpm test:browser --web-only  # skip the extension case
 pnpm format                   # apply formatting and safe lint fixes
@@ -650,13 +680,26 @@ conventions.
   `BroadcastChannel` for the web adapter.
 - Chrome or Edge 116 or newer for the extension example, which uses the side
   panel API.
+- Everything the code needs from a browser, and which browsers it was run in,
+  is in [docs/compatibility.md](./docs/compatibility.md#browsers).
 
 ## Documentation
 
+- Guides: [a React application](./docs/guides/react.md),
+  [plain TypeScript](./docs/guides/plain-typescript.md),
+  [a browser extension](./docs/guides/extension.md)
+- [API reference](./docs/api): every export of every package, generated from
+  the build
 - [Architecture](./docs/architecture.md): how the pieces fit and why
-- [Roadmap](./docs/roadmap.md): the technical plan from v0.1 to v1.0
-- [Endpoint compatibility](./docs/compatibility.md): which model endpoints were
-  checked from a browser, and when
+- [Versions and compatibility](./docs/versioning.md): what stays the same from
+  one release to the next
+- [Threat model](./docs/threat-model.md): what is protected, from whom, and
+  what is not
+- [Compatibility](./docs/compatibility.md): which model endpoints and which
+  browsers were checked, and when
+- [Roadmap](./docs/roadmap.md): the technical plan from v0.1 to v1.0, and where
+  it stands
+- [Releasing](./RELEASING.md): how a version is published
 - [Contributing](./CONTRIBUTING.md) · [Security](./SECURITY.md) · [Changelog](./CHANGELOG.md)
 
 ## Acknowledgements

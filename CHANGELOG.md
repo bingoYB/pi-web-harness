@@ -7,7 +7,54 @@ then, anything may change between minor versions.
 
 ## Unreleased
 
+### Removed
+
+- `SessionPanel` and `@pi-web/ui-react/styles.css`, as announced. `Chat`
+  replaces the panel. A `ProviderSettings` placed outside the chat takes its
+  styles from `@pi-web/ui-react/provider-settings.css`.
+
+### Fixed
+
+- Input that a run took but the model had not read yet was lost when the host
+  went away. It is stored with the session and is part of the history when the
+  run is continued.
+- A tool call that was still waiting for the user's answer when its host went
+  away was marked `unknown`, and the user was asked whether to repeat a call
+  that never ran. It is now `failed`, as not carried out, and going on asks
+  nothing about it.
+- The same input sent twice at the same moment, during a run, was given to the
+  model twice.
+- Input whose write failed could leave a run that the model had been given the
+  input for and the store had not. The model gets the input, the caller gets
+  the error, and sending again returns the same run.
+- Input sent after a run was told to stop was handed to that run and lost. It
+  starts a run of its own.
+- Two inputs sent to an idle session at the same moment: one of them failed
+  with `SESSION_BUSY`. The run that was admitted first takes the other.
+- `run.resume` sent twice at the same moment, before the run was found
+  interrupted, could start two runs.
+- A summary that could not be made replaced the earlier summary with nothing,
+  so the model lost what the earlier one said. The earlier summary stays, with
+  a note that a later part is missing.
+- A run that was told to stop still asked the model for a summary.
+- `client.tools.provide(...).active` was always `true`, so a client that
+  provided and withdrew tools more than sixteen times sent `run.start`
+  commands the host refused.
+- In an extension, input for a session that was already running disconnected
+  the content script the run was using.
+- A page whose host is in a SharedWorker could offer its tools before the
+  worker was able to tell that the page had gone.
+
 ### Changed
+
+- A run that was told to stop ends as `cancelled`, also when the provider
+  answered the stopped request with an error.
+- A client accepts a message with a part of a kind it does not know, and a
+  failed connection test with a reason it does not know, so that a newer host
+  can add either. `Part` and `ProbeFailure` are open unions: see
+  `docs/versioning.md`.
+- The packages depend on each other by a caret range instead of the exact
+  version.
 
 - `run.start` for a session that is running no longer fails with
   `SESSION_BUSY` at the host that owns the run. The run takes the input, and
@@ -95,12 +142,32 @@ then, anything may change between minor versions.
   public API.
 - Shared dependency versions moved to the pnpm catalog.
 
-### Deprecated
-
-- `SessionPanel` and `@pi-web/ui-react/styles.css`. `Chat` replaces the panel.
-  Both are removed in v1.0.
-
 ### Added
+
+- `onTrace` on the host: the times, outcomes and token counts of runs, model
+  requests, tool calls, summaries and tasks, for the application's own
+  tracing. No content, and nothing is sent anywhere by the harness.
+- A versioning and compatibility policy for the packages, the protocol and the
+  stored data, in `docs/versioning.md`.
+- A threat model, with a Content Security Policy and Trusted Types for pages
+  that hold keys, in `docs/threat-model.md`. The browser test requires Trusted
+  Types on its strict pages.
+- Guides for a React application, for plain TypeScript and for an extension, in
+  `docs/guides`.
+- An API reference generated from the build, in `docs/api`. `pnpm check:api`
+  fails when the public API and the reference differ.
+- `pnpm check:packages` packs every package, installs the archives into a
+  project outside the workspace, type-checks every entry point there and loads
+  it in Node.
+- A size budget for every package, checked with the bundle check.
+- A release pipeline: changesets with one version for all packages, and a
+  workflow that publishes only when it is started by hand with `publish` set.
+  It has not been run. See `RELEASING.md`.
+- A benchmark for long sessions, `e2e/bench-sessions.mjs`.
+- What is known about browsers other than Chrome, in `docs/compatibility.md`.
+- A license file in every package.
+- `?slow=<ms>` in the web example makes its tool slow, to try an interrupted
+  tool call.
 
 - The host in a SharedWorker for web applications:
   `startSharedWorkerHost(options)` from `@pi-web/adapter-web/shared-worker` in

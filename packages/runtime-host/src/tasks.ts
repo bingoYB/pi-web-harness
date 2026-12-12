@@ -11,6 +11,7 @@ import {
   type ToolCallRecord,
 } from "@pi-web/protocol";
 import { publicError } from "./models.js";
+import { tracer } from "./trace.js";
 import type {
   HostTool,
   ModelBinding,
@@ -104,6 +105,7 @@ export function createTaskRunner(
     string,
     { controller: AbortController; done: Promise<unknown> }
   >();
+  const trace = tracer(options);
 
   async function execute(
     id: string,
@@ -401,13 +403,39 @@ export function createTaskRunner(
           "Task invocation id is already in use",
         );
       const controller = new AbortController();
+      const startedAt = Date.now();
+      const about = { taskId: command.id, task: definition.name, startedAt };
       const done = execute(
         command.id,
         definition,
         command.input,
         controller.signal,
         command.progress === true,
-      ).finally(() => active.delete(command.id));
+      )
+        .then(
+          (result) => {
+            trace?.({
+              type: "task",
+              ...about,
+              status: "completed",
+              endedAt: Date.now(),
+              usage: result.usage,
+            });
+            return result;
+          },
+          (error) => {
+            const code = error instanceof HarnessError ? error.code : undefined;
+            trace?.({
+              type: "task",
+              ...about,
+              status: code === "TASK_CANCELLED" ? "cancelled" : "failed",
+              endedAt: Date.now(),
+              ...(code ? { error: code } : {}),
+            });
+            throw error;
+          },
+        )
+        .finally(() => active.delete(command.id));
       active.set(command.id, { controller, done });
       return done;
     },

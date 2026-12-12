@@ -16,6 +16,7 @@ import type {
   StructuredInput,
   TaskRef,
 } from "@pi-web/protocol";
+import type { TraceEvent } from "./trace.js";
 
 /** Whether a tool call runs at once, waits for the user's yes, or is refused. */
 export type ToolPolicy = "auto" | "ask" | "deny";
@@ -236,6 +237,12 @@ export interface RuntimeOptions {
    * context alive for exactly as long as there is work.
    */
   onBusy?: (busy: boolean) => void;
+  /**
+   * Hears of every run, model request, tool call, compaction and task once it
+   * has ended, with its times and token counts and nothing of its content. The
+   * harness itself reports to nobody: without this hook nothing is measured.
+   */
+  onTrace?: (event: TraceEvent) => void;
   /**
    * Keeps a long session within the model's context window. On by default,
    * with the limits of the model. `false` turns it off: the host then sends

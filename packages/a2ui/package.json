@@ -35,9 +35,9 @@
     "@a2ui/agent": "0.3.0",
     "@a2ui/react": "0.17.0",
     "@a2ui/web_core": "0.17.0",
-    "@pi-web/protocol": "workspace:*",
-    "@pi-web/runtime-host": "workspace:*",
-    "@pi-web/ui-react": "workspace:*"
+    "@pi-web/protocol": "workspace:^",
+    "@pi-web/runtime-host": "workspace:^",
+    "@pi-web/ui-react": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18 <20",

@@ -14,18 +14,22 @@ pnpm check
 
 ## Commands
 
-| Command                | What it does                                               |
-| ---------------------- | ---------------------------------------------------------- |
-| `pnpm dev:web`         | Run the web example with hot reload                        |
-| `pnpm build:extension` | Build the extension example into `examples/extension/dist` |
-| `pnpm lint`            | Check formatting and lint rules with Biome                 |
-| `pnpm format`          | Apply formatting and safe fixes                            |
-| `pnpm typecheck`       | Type-check the whole workspace                             |
-| `pnpm test`            | Run unit tests once                                        |
-| `pnpm test:watch`      | Run unit tests in watch mode                               |
-| `pnpm build`           | Build every package and example                            |
-| `pnpm test:browser`    | Run the browser smoke test against the built examples      |
-| `pnpm clean`           | Remove every `dist` directory                              |
+| Command                | What it does                                                               |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `pnpm dev:web`         | Run the web example with hot reload                                        |
+| `pnpm build:extension` | Build the extension example into `examples/extension/dist`                 |
+| `pnpm lint`            | Check formatting and lint rules with Biome                                 |
+| `pnpm format`          | Apply formatting and safe fixes                                            |
+| `pnpm typecheck`       | Type-check the whole workspace                                             |
+| `pnpm test`            | Run unit tests once                                                        |
+| `pnpm test:watch`      | Run unit tests in watch mode                                               |
+| `pnpm build`           | Build every package and example                                            |
+| `pnpm test:browser`    | Run the browser smoke test against the built examples                      |
+| `pnpm check`           | Lint, type-check, test, build, and check the bundles and the API reference |
+| `pnpm check:packages`  | Pack every package and use the archives outside the workspace              |
+| `pnpm docs:api`        | Write `docs/api` again from the build                                      |
+| `pnpm changeset`       | Describe a change for the next release                                     |
+| `pnpm clean`           | Remove every `dist` directory                                              |
 
 The browser smoke test needs `pnpm build` first and an installed Chromium,
 Chrome or Edge. Set `CHROMIUM_PATH` to choose the executable. Pass `--web-only`
@@ -71,8 +75,19 @@ Biome formats and lints. Run `pnpm format` before committing.
 Shared versions live in the `catalog` section of `pnpm-workspace.yaml`. The pi
 packages are pinned to an exact version there. Upgrading them is its own change.
 
+A version must have been public for a day before it can be installed
+(`minimumReleaseAge` in the same file). If an install is refused for that
+reason, use the release before it. Do not add an exception.
+
 ## Pull requests
 
 Keep a pull request to one concern. Say what changed and why, and how you
 checked it. If behaviour, a public API or the protocol changed, update the docs
 and add a line to [CHANGELOG.md](./CHANGELOG.md) in the same pull request.
+
+A change to what a package exports shows up in [docs/api](./docs/api): run
+`pnpm build:packages && pnpm docs:api` and commit the result, or CI fails.
+[docs/versioning.md](./docs/versioning.md) says which changes are breaking. A
+change that users of the packages will notice also needs a changeset
+(`pnpm changeset`), which becomes the version and the package changelogs at
+the next release.

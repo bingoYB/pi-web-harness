@@ -33,10 +33,9 @@ describe("the message catalog", () => {
   });
 
   it("is where every label of the components comes from", () => {
-    // The panel from v0.1 is kept as it was until it is removed.
-    const legacy = ["i18n.ts", "session-panel.tsx"];
     for (const { name, text } of sources) {
-      if (legacy.includes(name)) continue;
+      // The catalog itself is where the other language is written.
+      if (name === "i18n.ts") continue;
       // A label written into a component would show in one language only.
       expect(text.match(/[㐀-鿿]/g), name).toBeNull();
     }

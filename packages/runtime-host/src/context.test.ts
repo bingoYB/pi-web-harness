@@ -293,6 +293,87 @@ describe("a session longer than the context window", () => {
     await host.dispose();
   });
 
+  it("keeps the summary it has when a later one cannot be made", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { model, host, client } = setup([
+      fauxAssistantMessage(`Apples are red.${filler}`),
+      fauxAssistantMessage("FIRST-SUMMARY: the user asked about apples."),
+      fauxAssistantMessage(`Pears are green.${filler}`),
+      fauxAssistantMessage("", {
+        stopReason: "error",
+        errorMessage: "The provider is down",
+      }),
+      fauxAssistantMessage("Plums are purple."),
+    ]);
+    const { id } = await client.sessions.create();
+    for (const input of ["Tell me about apples.", "And pears?", "And plums?"]) {
+      await client.runs.start({ sessionId: id, input: `${input}${filler}` });
+      await ended(client, id);
+    }
+    const session = await client.sessions.get(id);
+    expect(session.run?.status).toBe("completed");
+    expect(model.requests).toHaveLength(5);
+    // What the first summary says is still in front of the model. Only the
+    // part after it went without one, and the model is told so.
+    const last = sent(model.requests[4]);
+    expect(last).toContain("FIRST-SUMMARY");
+    expect(last).toContain("could not be summarized and is missing here");
+    expect(last).not.toContain("Pears are green.");
+    expect(marks(session)).toHaveLength(2);
+    expect(marks(session)[1].summary).toContain("FIRST-SUMMARY");
+    logged.mockRestore();
+    await host.dispose();
+  });
+
+  it("asks for no summary once the run was told to stop", async () => {
+    const { model, host, client } = setup(
+      [
+        // The answer alone takes the session over what may be sent.
+        fauxAssistantMessage(
+          [
+            { type: "text", text: `Let me send it.${filler}${filler}` },
+            fauxToolCall("send_mail", {}),
+          ],
+          { stopReason: "toolUse" },
+        ),
+        fauxAssistantMessage("Never written."),
+        fauxAssistantMessage("Never written either."),
+      ],
+      {
+        tools: [
+          {
+            name: "send_mail",
+            label: "Send",
+            description: "Send a mail",
+            parameters: { type: "object", properties: {} },
+            policy: "ask",
+            async execute() {
+              return {
+                content: [{ type: "text", text: "Sent." }],
+                details: null,
+              };
+            },
+          },
+        ],
+      },
+    );
+    const { id } = await client.sessions.create();
+    const run = await client.runs.start({
+      sessionId: id,
+      input: `Send it.${filler}`,
+    });
+    await expect
+      .poll(async () => (await client.sessions.get(id)).run?.approvals?.length)
+      .toBe(1);
+    await client.runs.cancel(run.id);
+    const session = await ended(client, id);
+    expect(session.run?.status).toBe("cancelled");
+    for (const request of model.requests)
+      expect(sent(request)).not.toContain("<conversation>");
+    expect(marks(session)).toEqual([]);
+    await host.dispose();
+  });
+
   it("sends everything when the host turned it off", async () => {
     const { model, host, client } = setup(
       [

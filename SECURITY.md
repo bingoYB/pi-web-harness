@@ -33,7 +33,9 @@ the first.
 **Protect the page that holds the key.** Use a strict Content Security Policy,
 keep third-party scripts out of that page, and treat a cross-site scripting bug
 there as a credential leak. A strict `connect-src` must still allow the
-endpoints your users enter.
+endpoints your users enter. The chat app needs no exception in such a policy,
+and runs with Trusted Types required. The policy to start from is in the
+[threat model](./docs/threat-model.md#hardening-a-page-that-holds-a-key).
 
 **Extensions isolate better than pages.** In an extension the host runs in the
 service worker, and only the extension's own pages can connect to it. Content
@@ -124,5 +126,17 @@ Its token is set in your code, stays in the host, is returned by no command and
 is not carried over a redirect. Do not ship your own token to other people's
 browsers, for the same reason as a provider key.
 
-The trust boundaries are described in
-[docs/architecture.md](./docs/architecture.md#13-security-model).
+**The harness reports nothing.** It has no telemetry, and makes no request
+other than to the endpoints and servers you configured. The `onTrace` hook
+gives your own code times, outcomes and token counts, and no content.
+
+**One advisory is open in a dependency.** `zod` 3, which the A2UI packages
+need, has an advisory about memory use when a very large collection is
+validated
+([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+It is installed only with `@pi-web/a2ui`, and the host refuses an oversized
+block before it is validated. Whether that is enough was reasoned, not tested.
+
+What is protected, from whom, and what is not, is written out in the
+[threat model](./docs/threat-model.md). The trust boundaries in the code are
+described in [docs/architecture.md](./docs/architecture.md#13-security-model).

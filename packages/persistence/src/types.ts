@@ -38,6 +38,13 @@ export interface SessionRecord {
    * and the stored history keep everything.
    */
   compaction?: { entry: number; summary: string; createdAt: number };
+  /**
+   * Input that was admitted into the run in progress and that the model has
+   * not read yet, in the form the history stores. It is in the transcript
+   * already. It joins the history when the model reads it, or when the run
+   * ends or is found without an owner, so that it is never lost.
+   */
+  pending?: { id: string; message: unknown }[];
 }
 
 /** One message of the model-facing history. Append-only. */

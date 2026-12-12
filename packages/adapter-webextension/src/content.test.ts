@@ -244,6 +244,56 @@ it("invites the content script of the tab in front when a run starts, for a boun
   await host.dispose();
 });
 
+it("leaves the tabs as they are when input joins a run, and invites again when a run goes on", async () => {
+  vi.useFakeTimers();
+  const { host, onConnect, tabs } = background();
+  const reading = contentPort(5);
+  const panel = panelPort();
+  for (const one of [reading, panel]) onConnect.fire(one);
+  reading.onMessage.fire({ type: "request", id: "p", command: provide("a") });
+  await vi.advanceTimersByTimeAsync(0);
+  hostRequest.mockResolvedValue({ id: "run" });
+  const ask = (id: string, command: Record<string, unknown>) => {
+    panel.onMessage.fire({
+      type: "request",
+      id,
+      command: { v: 2, ...command },
+    });
+    return vi.advanceTimersByTimeAsync(0);
+  };
+  const more = {
+    type: "run.start",
+    sessionId: "s",
+    requestId: "more",
+    input: "Also check the footnotes",
+  };
+
+  // The session's run uses the tools of tab 5. The user is on tab 7 now.
+  emit({
+    kind: "run.updated",
+    sessionId: "s",
+    sequence: 3,
+    run: { id: "run", status: "running", startedAt: 1 },
+  });
+  await ask("m", more);
+  // The run keeps the tools it started with: nobody is invited, nothing is withdrawn.
+  expect(tabs.query).not.toHaveBeenCalled();
+  expect(reading.disconnect).not.toHaveBeenCalled();
+  expect(hostRequest).toHaveBeenCalledWith({ v: 2, ...more });
+
+  // Once the run has ended, what begins next has the page in front.
+  emit({
+    kind: "run.updated",
+    sessionId: "s",
+    sequence: 9,
+    run: { id: "run", status: "interrupted", startedAt: 1, endedAt: 2 },
+  });
+  await ask("r", { type: "run.resume", sessionId: "s", requestId: "go" });
+  expect(tabs.query).toHaveBeenCalledOnce();
+  expect(reading.disconnect).toHaveBeenCalledOnce();
+  await host.dispose();
+});
+
 it("puts the content script into a tab that lacks it, when told which file", async () => {
   const { host, onConnect, tabs } = background({
     contentTools: { inject: "content.js" },

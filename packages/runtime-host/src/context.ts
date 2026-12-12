@@ -189,6 +189,10 @@ export function summaryRequest(
 }
 
 /** What the model reads in place of the messages that were summarized. */
+/** Added to a summary when what came after it could not be summarized. */
+export const UNSUMMARIZED =
+  "A later part of the conversation could not be summarized and is missing here.";
+
 export function summaryMessage(compaction: {
   summary: string;
   createdAt: number;

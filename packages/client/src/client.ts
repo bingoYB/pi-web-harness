@@ -93,6 +93,9 @@ function runId(result: unknown) {
   return { id: result.id };
 }
 
+/** How many providers a command may name. The host's check allows as many. */
+const MAX_PROVIDERS = 16;
+
 export function createClient(transport: ClientTransport) {
   const send = (command: Unversioned) =>
     transport.request({ v: PROTOCOL_VERSION, ...command } as Command);
@@ -103,8 +106,14 @@ export function createClient(transport: ClientTransport) {
   const own = () => {
     for (const provision of provisions)
       if (!provision.active) provisions.delete(provision);
+    // The newest come first to mind when a page provides many. A command
+    // takes sixteen at most.
     return provisions.size
-      ? { toolProviders: [...provisions].map((one) => one.providerId) }
+      ? {
+          toolProviders: [...provisions]
+            .slice(-MAX_PROVIDERS)
+            .map((one) => one.providerId),
+        }
       : {};
   };
   /**

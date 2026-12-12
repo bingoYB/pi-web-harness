@@ -1,0 +1,59 @@
+name: Release
+
+# Publishing is a person's decision: this runs only when someone starts it, and
+# by default it stops before anything leaves the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to npm. Leave off to check everything and stop."
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Check, then publish if asked
+    runs-on: ubuntu-latest
+    permissions:
+      # For the release tags.
+      contents: write
+      # For npm provenance: the registry records which workflow run built the package.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      # A release is cut from versions that `pnpm version-packages` already
+      # wrote and a person reviewed. A changeset left over means that step was skipped.
+      - name: No changeset is waiting
+        run: |
+          if ls .changeset/*.md 2>/dev/null | grep -v README.md; then
+            echo "Run pnpm version-packages and commit the result first." >&2
+            exit 1
+          fi
+      - run: pnpm check
+      - run: pnpm check:packages
+      - run: pnpm test:browser --web-only
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+      - name: Publish
+        if: ${{ inputs.publish }}
+        run: pnpm exec changeset publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"
+      - name: Push the release tags
+        if: ${{ inputs.publish }}
+        run: git push --follow-tags

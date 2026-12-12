@@ -686,7 +686,8 @@ or `failed`.
 
 When `prompt` returns, the host writes the final status:
 
-- `cancelled` if the last assistant message was aborted,
+- `cancelled` if the run was told to stop, whatever the provider answered to
+  the request that was cut off,
 - `failed` if the agent or the provider reported an error, or a write failed,
 - `completed` otherwise.
 
@@ -714,10 +715,16 @@ tries to take that run's lock. If it gets the lock, the owner is gone, and in
 one transaction:
 
 - the run becomes `interrupted`,
-- a tool call that was `running` becomes `unknown`, and one that was `pending`
-  becomes `failed`,
+- a tool call that was `running` becomes `unknown`. One that was still waiting
+  for the user's answer never ran: it becomes `failed`, as does one that was
+  `pending`,
 - every tool call without a result gets one in the model history. It says that
-  the call may or may not have taken effect, or that it never ran.
+  the call may or may not have taken effect, or that it never ran,
+- input that the run had taken and the model had not read yet is added to the
+  model history, after those results.
+
+Two commands that find the same dead run at the same moment share one
+recovery.
 
 `unknown` is honest. The tool may or may not have taken effect, and the harness
 cannot know. It never re-executes a tool on its own. The application decides.
@@ -761,7 +768,16 @@ A user who thinks of something while the agent works does not have to wait.
   the run ends. Input that arrives while the run is closing waits for the end
   and starts a run of its own.
 - Input the model had not read when the run was stopped stays in the model's
-  history, as it stays in the transcript. The next run reads it.
+  history, as it stays in the transcript. The next run reads it. For that, the
+  input is kept with the session's record until the model has read it, so the
+  same holds when the host goes away instead
+  ([section 6.5](#65-recovery)).
+- Input that arrives after the run was told to stop starts a run of its own.
+- Two inputs that reach an idle session at the same moment do not compete. One
+  starts the run and the other joins it.
+- If the input cannot be stored, the agent gets it all the same and the caller
+  gets the error, so that the model and the transcript do not part ways.
+  Sending the request again returns the same run.
 
 `whenBusy: "reject"` keeps the old behaviour. An A2UI action is input like any
 other, so a button of a generated surface works during a run too. All of this
@@ -833,13 +849,25 @@ flowchart LR
   in front. This happens at the start of a run and in the middle of one, by the
   same code.
 - **Failure.** A summary that cannot be made does not stop the run. The older
-  part goes all the same, the model is told that it is missing, and the part in
-  the transcript has an empty summary. A run that was cancelled asks for no
-  summary.
+  part goes all the same, and the model is told that it is missing. A summary
+  made earlier stays in front of the model, with that note after it. Without
+  one, the part in the transcript has an empty summary. A run that was
+  cancelled asks for no summary.
 
 `compaction: false` turns it off. A tool result is capped before it enters the
 history ([section 9.6](#96-limits)), which is what keeps a single message from
 being larger than the window.
+
+### 6.11 Tracing
+
+`onTrace` on the host is called when something ends: a run, a model request, a
+tool call, a summary, a task. The event says what it was, its ids, when it
+started and ended, how it ended, which model it used and how many tokens.
+
+It carries no content: no input, no reply, no tool arguments or results, and
+an error as its code, not its text. That makes it safe to hand to whatever the
+application uses for tracing. The harness itself sends nothing anywhere. A hook
+that throws is logged, and the run goes on.
 
 ## 7. Persistence
 
@@ -1459,8 +1487,7 @@ The hooks hold state and render nothing:
 
 The components are `Chat`, its parts `Transcript`, `Composer` and `SessionList`,
 and `ProviderSettings`. They work identically on both targets because they only
-know the client. `SessionPanel`, the panel of v0.1, is still exported and is
-deprecated: it is removed in v1.0.
+know the client. `SessionPanel`, the panel of v0.1, was removed in v1.0.
 
 ### 12.2 The chat app
 
@@ -1812,7 +1839,13 @@ the user configured: model requests, model listings, connection tests, and the
 MCP servers the application listed. A
 connection test that gets no response sends one more request to the same URL,
 without the key, to tell a CORS refusal from a server that is not there. The
-harness has no telemetry.
+harness has no telemetry. The tracing hook of
+[section 6.11](#611-tracing) calls the application's own code and carries no
+content.
+
+What all of this protects, from whom, and what it leaves open is written out
+as a [threat model](./threat-model.md), with the Content Security Policy for a
+page that holds keys.
 
 ## 14. Testing
 
@@ -1906,6 +1939,34 @@ show:
   asserts that it reached inside the shadow root.
 - The transcript follows output until the reader scrolls away.
 
+What is published is tested as it is published. `scripts/check-packages.mjs`
+packs every package, installs the archives into a project outside the
+workspace, type-checks every entry point there without skipping the libraries'
+own types, and loads each in Node. `scripts/api-report.mjs` writes the public
+API of every package to [docs/api](./api) and fails in CI when the build and
+those files differ, so a change to the API is a change a reviewer sees. The
+bundle check holds every package to a size budget.
+
+What [versioning.md](./versioning.md) promises about a newer host is tested
+where it is decided: the guards accept a message with a part of an unknown
+kind and drop an event of an unknown kind, and the transcript draws what it
+knows.
+
+The defects a review found in the lifecycle code each have a test that fails
+on the code as it was: input lost with its host, the same input admitted
+twice, a write that fails halfway, input after a stop, two inputs or two
+resumes at the same moment, a summary lost to a later failure, and a call that
+was only asked about counted as possibly run.
+
+The strict pages of the browser test also require Trusted Types, with no
+policy allowed for the chat and one, `lit-html`, for the page with generated
+interface.
+
+`e2e/bench-sessions.mjs` is a measurement like `e2e/lifetime.mjs`: it fills a
+session with up to 50,000 messages and reports how long the page, a switch of
+session and a run take. Its numbers are in the
+[roadmap](./roadmap.md#v10-hardening-and-release).
+
 ## 15. Known limitations
 
 These are properties of the current design, not bugs to be patched one by one.
@@ -1922,7 +1983,7 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | A lost event is noticed when the next one arrives                    | If the last event of a run is lost, a client shows the run as running until it loads the session again                            |
 | A tab that does not own a run resynchronizes from the store          | After a missed event it can lag by up to a second, until the owner's next write                                                   |
 | A host cannot rename or delete a session while another host runs it  | The command fails with `SESSION_BUSY` in the other tab                                                                            |
-| `session.get` returns every message                                  | A very long session is loaded and sent whole when it is opened                                                                    |
+| `session.get` returns every message                                  | A very long session is loaded and sent whole when it is opened. Measured: 50,000 messages, 40 MB, open in a third of a second     |
 | A session's records are never compacted                              | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                     |
 | Files other than images cannot be attached                           | An input takes PNG, JPEG, GIF and WebP. A tool result that holds an image shows `[image]`.                                        |
 | An image is sent again with every request                            | Until it is summarized away. It counts as 1 200 tokens in the host's estimate, whatever the provider charges                      |
@@ -1931,7 +1992,7 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | The size of a request is estimated, not counted                      | A request may still be refused by a provider whose tokens are smaller than the estimate assumes. The reserve can be raised        |
 | A summary replaces what it covers for the model                      | Detail the summary left out is on screen and in the store, and no longer in front of the model                                    |
 | Keeping the worker awake was measured with the demo model            | A run of 107 seconds, on one Chrome version. Real streams and longer runs were not measured                                       |
-| A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run, and what was allowed for the chat is asked again                       |
+| A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run. The call is recorded as not run, and what was allowed is asked again   |
 | An extension has the tools of one page at a time                     | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
 | MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
 | A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
@@ -1944,3 +2005,6 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | A generated surface cannot be changed by a later answer              | Every answer draws a new surface                                                                                                  |
 | A surface appears when its block is complete                         | Nothing of it is drawn while the block arrives                                                                                    |
 | Generated interface was tested with a scripted model only            | How reliably a given model writes valid blocks is not known                                                                       |
+| A run has no limit on turns or tokens                                | The user stops it. `beforeToolCall` and `onTrace` are where an application counts and refuses                                     |
+| Only Chrome was tested                                               | Firefox and Safari are assessed on paper in [compatibility.md](./compatibility.md#browsers). The extension target is Chrome only  |
+| No release has been published                                        | The release workflow and the upgrade rules of [versioning.md](./versioning.md) have not met a real release                        |

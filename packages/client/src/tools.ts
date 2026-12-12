@@ -105,12 +105,15 @@ export function provideTools(
   };
   // A failed first announcement is the caller's to handle, through `ready`.
   ready.catch(stop);
-  return Object.assign(stop, {
-    ready,
-    announce: () => (stopped ? Promise.resolve() : announce()),
-    providerId,
-    get active() {
-      return !stopped;
-    },
-  });
+  // Defined, not assigned: `Object.assign` would read the getter once and
+  // copy what it returned, and `active` would say `true` for good.
+  return Object.defineProperty(
+    Object.assign(stop, {
+      ready,
+      announce: () => (stopped ? Promise.resolve() : announce()),
+      providerId,
+    }),
+    "active",
+    { get: () => !stopped, enumerable: true },
+  ) as StopProviding;
 }

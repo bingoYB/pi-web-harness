@@ -24,18 +24,18 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./styles.css": "./src/styles.css"
+    "./provider-settings.css": "./src/provider-settings.css"
   },
   "files": [
     "dist",
-    "src/styles.css"
+    "src/provider-settings.css"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/client": "workspace:*",
-    "@pi-web/protocol": "workspace:*"
+    "@pi-web/client": "workspace:^",
+    "@pi-web/protocol": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18 <20",
@@ -53,7 +53,7 @@
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
       },
-      "./styles.css": "./src/styles.css"
+      "./provider-settings.css": "./src/provider-settings.css"
     }
   }
 }

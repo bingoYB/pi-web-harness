@@ -36,10 +36,17 @@
     "test:watch": "vitest",
     "test:browser": "node e2e/browser-smoke.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:bundle"
+    "check:packages": "node scripts/check-packages.mjs",
+    "check:api": "node scripts/api-report.mjs --check",
+    "docs:api": "node scripts/api-report.mjs",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:bundle && pnpm check:api",
+    "changeset": "changeset",
+    "version-packages": "changeset version && pnpm install --lockfile-only && biome check --write .",
+    "release": "pnpm build:packages && changeset publish"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@changesets/cli": "3.1.0",
     "@types/chrome": "catalog:",
     "@types/node": "^24.0.0",
     "@types/react": "catalog:",
@@ -49,6 +56,6 @@
     "playwright-core": "^1.58.0",
     "typescript": "~5.9.3",
     "vite": "catalog:",
-    "vitest": "^3.2.6"
+    "vitest": "^4.1.12"
   }
 }

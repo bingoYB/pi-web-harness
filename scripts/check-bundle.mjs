@@ -7,6 +7,8 @@
 // 2. The React example has one copy of React, so `Chat` uses the page's.
 // 3. Generated interface is off by default: no A2UI code is in a page or a
 //    worker that did not ask for it.
+// 4. Every package's own code stays within a budget, so that growth is a
+//    decision someone made and not something that happened.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -192,3 +194,46 @@ assert.ok(pageGraph(web, "index.html").some(runs));
 console.log(
   `The SharedWorker page loads ${total(sharedPage)} gzip and no agent runtime. Its worker is ${total([...staticGraph(join(assets, worker))])}.`,
 );
+
+// What each package ships, gzipped: every JavaScript file of its build. The
+// packages are not bundled, so this is their own code. `@pi-web/chat` is the
+// exception: it carries React and the A2UI renderer, and its first load has
+// the budget above. A budget is what the package was at v1.0 plus about a
+// tenth. Raise one in the change that needs it, and say why.
+const PACKAGE_BUDGETS = {
+  a2ui: 15_000,
+  "adapter-web": 5_700,
+  "adapter-webextension": 7_400,
+  chat: 260_000,
+  client: 7_000,
+  "extension-tools": 2_600,
+  mcp: 5_200,
+  "model-pi-ai": 10_500,
+  persistence: 10_400,
+  protocol: 4_500,
+  "runtime-host": 32_000,
+  "ui-react": 49_700,
+};
+/** Every file under a directory. */
+function walk(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
+  );
+}
+const packages = readdirSync(join(root, "packages")).sort();
+assert.deepEqual(
+  packages,
+  Object.keys(PACKAGE_BUDGETS).sort(),
+  "every package has a size budget",
+);
+const sizes = packages.map((name) => {
+  const size = walk(join(root, "packages", name, "dist"))
+    .filter((file) => file.endsWith(".js"))
+    .reduce((sum, file) => sum + gzip(file), 0);
+  assert.ok(
+    size <= PACKAGE_BUDGETS[name],
+    `@pi-web/${name} is ${kB(size)} gzip, over its budget of ${kB(PACKAGE_BUDGETS[name])}`,
+  );
+  return `${name} ${kB(size)}`;
+});
+console.log(`Packages within their budgets, gzip: ${sizes.join(", ")}.`);

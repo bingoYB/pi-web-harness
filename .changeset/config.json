@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [
+    [
+      "@pi-web/a2ui",
+      "@pi-web/adapter-web",
+      "@pi-web/adapter-webextension",
+      "@pi-web/chat",
+      "@pi-web/client",
+      "@pi-web/extension-tools",
+      "@pi-web/mcp",
+      "@pi-web/model-pi-ai",
+      "@pi-web/persistence",
+      "@pi-web/protocol",
+      "@pi-web/runtime-host",
+      "@pi-web/ui-react"
+    ]
+  ],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "privatePackages": { "version": false, "tag": false },
+  "ignore": []
+}

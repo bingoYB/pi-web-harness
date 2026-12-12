@@ -3,9 +3,9 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { createClient, type HarnessClient } from "@pi-web/client";
-import { createMemoryStore } from "@pi-web/persistence";
+import { createMemoryStore, type Store } from "@pi-web/persistence";
 import type { Session } from "@pi-web/protocol";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createScriptedModel } from "../test/scripted-model.js";
 import { createRuntimeHost, type HostTool } from "./index.js";
 
@@ -17,9 +17,9 @@ const call = (name: string, id?: string) =>
 function setup(
   replies: Parameters<typeof createScriptedModel>[0],
   policy: HostTool["policy"] = "ask",
+  store: Store = createMemoryStore(),
 ) {
   const model = createScriptedModel(replies);
-  const store = createMemoryStore();
   let executed = 0;
   const host = createRuntimeHost({
     model: model.model,
@@ -47,6 +47,25 @@ function setup(
     executed: () => executed,
   };
 }
+/**
+ * A store over `inner` whose writes can be made to fail: the next `failures`
+ * of them, or all of them once `dead`, which is a host that can no longer
+ * reach its storage.
+ */
+function unreliable(inner: Store) {
+  const state = { failures: 0, dead: false };
+  const store: Store = {
+    ...inner,
+    write(sessionId, work) {
+      if (state.dead || state.failures-- > 0)
+        return Promise.reject(new Error("The write failed"));
+      return inner.write(sessionId, work);
+    },
+  };
+  return { store, state };
+}
+/** How often `text` occurs in what was sent, or shown. */
+const count = (where: string, text: string) => where.split(text).length - 1;
 async function ended(client: HarnessClient, id: string): Promise<Session> {
   await expect
     .poll(async () => (await client.sessions.get(id)).run?.status, {
@@ -186,6 +205,144 @@ describe("input during a run", () => {
     );
     await host.dispose();
   });
+
+  it("admits the same request once when it is sent twice at the same moment", async () => {
+    const { model, host, client } = setup([
+      call("send_mail"),
+      fauxAssistantMessage("Sent, and Ada is greeted."),
+    ]);
+    const { id } = await client.sessions.create();
+    const run = await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await waiting(client, id);
+    const more = { sessionId: id, input: "Also greet Ada", requestId: "more" };
+    // A connection that came back sends what it was not sure had arrived.
+    expect(
+      await Promise.all([client.runs.start(more), client.runs.start(more)]),
+    ).toEqual([run, run]);
+    await client.approvals.resolve(approval.id, "allow");
+    const session = await ended(client, id);
+    expect(texts(session, "user")).toEqual(["Send it", "Also greet Ada"]);
+    expect(model.requests).toHaveLength(2);
+    expect(count(sent(model.requests[1]), "Also greet Ada")).toBe(1);
+    await host.dispose();
+  });
+
+  it("gives the model input whose write failed, and the same run when the request is sent again", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { store, state } = unreliable(createMemoryStore());
+    const { model, host, client } = setup(
+      [call("send_mail"), fauxAssistantMessage("Sent, and Ada is greeted.")],
+      "ask",
+      store,
+    );
+    const { id } = await client.sessions.create();
+    const run = await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await waiting(client, id);
+    const more = { sessionId: id, input: "Also greet Ada", requestId: "more" };
+    state.failures = 1;
+    await expect(client.runs.start(more)).rejects.toThrow("The write failed");
+    // Asked again, the caller learns which run has the input.
+    expect(await client.runs.start(more)).toEqual(run);
+    await client.approvals.resolve(approval.id, "allow");
+    const session = await ended(client, id);
+    expect(session.run?.status).toBe("completed");
+    // What the transcript shows, the model has read, and once.
+    expect(texts(session, "user")).toEqual(["Send it", "Also greet Ada"]);
+    expect(count(sent(model.requests[1]), "Also greet Ada")).toBe(1);
+    quiet.mockRestore();
+    await host.dispose();
+  });
+
+  it("starts a run of its own for input that comes after the run was told to stop", async () => {
+    const { host, client } = setup([
+      call("send_mail"),
+      fauxAssistantMessage("Never written"),
+      fauxAssistantMessage("Here is the answer."),
+    ]);
+    const { id } = await client.sessions.create();
+    const run = await client.runs.start({ sessionId: id, input: "Send it" });
+    await waiting(client, id);
+    // Stop, and ask something else before the run has ended.
+    const [, next] = await Promise.all([
+      client.runs.cancel(run.id),
+      client.runs.start({ sessionId: id, input: "A new question" }),
+    ]);
+    expect(next.id).not.toBe(run.id);
+    const session = await ended(client, id);
+    expect(session.run).toMatchObject({ id: next.id, status: "completed" });
+    expect(texts(session, "assistant").at(-1)).toBe("Here is the answer.");
+    await host.dispose();
+  });
+
+  it("takes two inputs that come at the same moment into one run", async () => {
+    // The tool asks first, which holds the run until both inputs are in.
+    const { model, host, client } = setup([
+      call("send_mail"),
+      fauxAssistantMessage("Both are answered."),
+    ]);
+    const { id } = await client.sessions.create();
+    const [first, second] = await Promise.all([
+      client.runs.start({ sessionId: id, input: "First question" }),
+      client.runs.start({ sessionId: id, input: "Second question" }),
+    ]);
+    // Neither is refused: the run that was admitted first takes the other.
+    expect(second).toEqual(first);
+    const approval = await waiting(client, id);
+    await client.approvals.resolve(approval.id, "allow");
+    const session = await ended(client, id);
+    expect(session.run).toMatchObject({ id: first.id, status: "completed" });
+    expect(texts(session, "user").sort()).toEqual([
+      "First question",
+      "Second question",
+    ]);
+    const last = sent(model.requests.at(-1) as { messages: unknown[] });
+    expect(count(last, "First question")).toBe(1);
+    expect(count(last, "Second question")).toBe(1);
+    await host.dispose();
+  });
+
+  it("keeps input the model had not read when its host is gone, and knows a call that was only asked about was not run", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const inner = createMemoryStore();
+    const { store, state } = unreliable(inner);
+    const gone = setup([call("send_mail", "call-9")], "ask", store);
+    const { id } = await gone.client.sessions.create();
+    const dead = await gone.client.runs.start({
+      sessionId: id,
+      input: "Send it",
+    });
+    await waiting(gone.client, id);
+    await gone.client.runs.start({ sessionId: id, input: "Also greet Ada" });
+    // The host loses its storage and goes away. Nothing it does now is kept.
+    state.dead = true;
+    await gone.host.dispose();
+    quiet.mockRestore();
+
+    const next = setup(
+      [fauxAssistantMessage("Ada is greeted. Nothing was sent.")],
+      "ask",
+      inner,
+    );
+    const found = await next.client.sessions.get(id);
+    expect(found.run).toMatchObject({ id: dead.id, status: "interrupted" });
+    // The user was still being asked, so the tool did not run. No decision is owed.
+    expect(found.run?.tools).toEqual([
+      expect.objectContaining({ id: "call-9", status: "failed" }),
+    ]);
+    expect(gone.executed()).toBe(0);
+    expect(texts(found, "user")).toEqual(["Send it", "Also greet Ada"]);
+    await next.client.runs.resume({ sessionId: id });
+    const session = await ended(next.client, id);
+    expect(session.run?.status).toBe("completed");
+    const request = sent(next.model.requests[0]);
+    expect(count(request, "Also greet Ada")).toBe(1);
+    // After the call and its result, which stay together.
+    expect(request.indexOf("call-9")).toBeLessThan(
+      request.indexOf("Also greet Ada"),
+    );
+    expect(request).toContain("before this tool call was carried out");
+    await next.host.dispose();
+  });
 });
 
 describe("going on after an interrupted run", () => {
@@ -294,6 +451,34 @@ describe("going on after an interrupted run", () => {
     await expect(client.runs.resume({ sessionId: id })).rejects.toMatchObject({
       code: "NOT_RESUMABLE",
     });
+    await host.dispose();
+  });
+
+  it("goes on once when asked twice at the same moment, before the run was found interrupted", async () => {
+    const world = setup([fauxAssistantMessage("I did not send it again.")]);
+    const { model, host, client, store } = world;
+    const { id } = await client.sessions.create();
+    // A run that a host left as running. Nobody has looked at it since.
+    await store.write(id, async (tx) => {
+      const record = await tx.session();
+      const run = { id: "dead-run", status: "running" as const, startedAt: 1 };
+      tx.putEntry(0, {
+        runId: run.id,
+        message: { role: "user", content: "Send the report", timestamp: 1 },
+      });
+      tx.putSession({ ...record, run, entryCount: 1 });
+      tx.putRun(run);
+    });
+    const resume = { sessionId: id, requestId: "once" };
+    const [first, second, third] = await Promise.all([
+      client.runs.resume(resume),
+      client.runs.resume(resume),
+      client.runs.resume(resume),
+    ]);
+    expect(second).toEqual(first);
+    expect(third).toEqual(first);
+    await ended(client, id);
+    expect(model.requests).toHaveLength(1);
     await host.dispose();
   });
 

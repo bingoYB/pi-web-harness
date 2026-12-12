@@ -35,8 +35,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/persistence": "workspace:*",
-    "@pi-web/protocol": "workspace:*"
+    "@pi-web/persistence": "workspace:^",
+    "@pi-web/protocol": "workspace:^"
   },
   "publishConfig": {
     "exports": {

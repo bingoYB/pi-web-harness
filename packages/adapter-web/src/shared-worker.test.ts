@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createScriptedModel } from "../../runtime-host/test/scripted-model.js";
 import { startSharedWorkerHost } from "./shared-worker.js";
 import { connectSharedWorker } from "./shared-worker-client.js";
+import { LOCK_PREFIX } from "./worker-wire.js";
 
 /**
  * Locks as a browser grants them, in memory, so that a test can make a page
@@ -195,6 +196,54 @@ it("runs a page's tool in the page that started the run, and withdraws the tool 
   expect(asked).toEqual(["second", "first", "second"]);
   off();
   third.disconnect();
+  await shared.close();
+});
+
+it("offers a page's tools only once the worker can tell that the page is gone", async () => {
+  const locks = fakeLocks();
+  // The browser takes its time to give a page the lock it asked for.
+  let grant = () => {};
+  const granted = new Promise<void>((resolve) => {
+    grant = resolve;
+  });
+  const asked = new Set<string>();
+  vi.stubGlobal("navigator", {
+    locks: {
+      ...locks,
+      async request(name: string, ...rest: [unknown, never?]) {
+        // The first to ask for a page's lock is the page itself.
+        if (name.startsWith(LOCK_PREFIX) && !asked.has(name)) {
+          asked.add(name);
+          await granted;
+        }
+        return locks.request(name, ...rest);
+      },
+    },
+  });
+  const shared = worker([]);
+  const page = shared.page();
+  const provision = page.tools.provide([
+    {
+      name: "read_page",
+      description: "Read the page",
+      parameters: { type: "object", properties: {} },
+      execute: () => "The page",
+    },
+  ]);
+  let offered = false;
+  void provision.ready.then(() => {
+    offered = true;
+  });
+  // Other commands do not wait.
+  await page.sessions.create();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // A page that left now would have left nothing behind to withdraw.
+  expect(offered).toBe(false);
+  expect(locks.names()).toEqual([]);
+  grant();
+  await provision.ready;
+  expect(locks.names()).toHaveLength(1);
+  page.disconnect();
   await shared.close();
 });
 

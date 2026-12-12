@@ -37,6 +37,7 @@ Most applications use an adapter, which builds the host and its transport.
 | `compaction`        | Limits for summarizing a long session, or `false`. See [Context](#context).                  |
 | `imageLimits`       | `{ maxCount, maxBytes }` for the images of one input. Default 8 images of 5 MiB.             |
 | `onBusy`            | Called with `true` at the first run or task in progress, and with `false` after the last     |
+| `onTrace`           | Called once for every run, model request, tool call, compaction and task, when it has ended  |
 
 ## Tasks
 
@@ -135,6 +136,38 @@ there is a reserve. A cut never separates a tool result from its call. A
 summary that cannot be made does not stop the run: the older part goes anyway,
 and the model is told that it is missing. The summary is model output about
 whatever the session contained, including text from tools.
+
+## Tracing
+
+The harness reports to nobody. To measure what the agent does, pass `onTrace`
+and send the events where you like:
+
+```ts
+createRuntimeHost({
+  onTrace(event) {
+    if (event.type === "model.request")
+      console.debug(
+        event.model?.modelId,
+        event.endedAt - event.startedAt,
+        event.usage,
+      );
+  },
+  // ...
+});
+```
+
+| `type`          | Reported when                         | Carries, besides the times                                        |
+| --------------- | ------------------------------------- | ----------------------------------------------------------------- |
+| `run`           | A run ended, or was found interrupted | Session and run id, status, model, usage, error code              |
+| `model.request` | The model finished an answer          | Session and run id, model, usage, why it stopped                  |
+| `tool`          | A tool call has its result            | Session and run id, call id, tool name, status                    |
+| `compaction`    | The older part was summarized         | Session and run id, estimated size, whether a summary was written |
+| `task`          | A task ended                          | Task id and name, status, usage, error code                       |
+
+An event carries names, ids, times and token counts. It never carries what was
+said: no input, no reply, no tool argument and no tool result. A tool call's
+time runs from the model's call to the result, so it includes waiting for the
+user's answer. A hook that throws is logged and does not disturb the run.
 
 ## Response formats
 

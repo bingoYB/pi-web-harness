@@ -80,53 +80,89 @@ export async function checkSharedWorker(context, baseUrl) {
 }
 
 /**
- * A page that is reloaded while a tool call waits leaves an interrupted run.
- * The chat offers to go on, asks what to do about the call whose outcome
- * nobody knows, and runs nothing before the user said so.
+ * A page that is reloaded in the middle of a run leaves an interrupted run,
+ * and the chat offers to go on. A call the user was still being asked about
+ * was not run, so there is nothing to decide. A call that was running may have
+ * taken effect: the chat asks what to do about it, and nothing goes on before
+ * the user said so.
  */
 export async function checkResume(page, baseUrl) {
+  const offer = page.getByTestId("resume");
+  const go = offer.getByTestId("resume-continue");
+  /** Wait for the run that goes on from `interrupted`. The user wrote nothing new. */
+  const resumed = async (interrupted) => {
+    await page.waitForFunction(
+      ({ element, interrupted }) =>
+        element.dataset.status === "running" &&
+        element.dataset.run !== interrupted,
+      { element: await status(page).elementHandle(), interrupted },
+    );
+    assert.equal(await offer.count(), 0);
+    assert.equal(await user(page).count(), 1);
+    // The model asks for the tool again. That is a call like any other: it waits for a yes.
+    await page.getByTestId("approval").waitFor();
+    assert.equal(
+      await page
+        .locator('[data-part="tool-result"][data-error="false"]')
+        .count(),
+      0,
+      "nothing ran before the user allowed it",
+    );
+    await answerApproval(page, "allow");
+    await ended(page, "completed", interrupted);
+    assert.match(await assistant(page).last().textContent(), /Web Locks/);
+  };
+
+  // Reloaded while the question was open: the tool did not run.
   await page.goto(`${baseUrl}/tools.html`);
   await openChat(page);
   await fresh(page);
   await send(page, "读取文档");
   await page.getByTestId("approval").waitFor();
-  const interrupted = await status(page).getAttribute("data-run");
+  let interrupted = await status(page).getAttribute("data-run");
   await page.reload();
   await openChat(page);
+  await offer.waitFor();
+  assert.equal(await status(page).getAttribute("data-status"), "interrupted");
+  assert.equal(await offer.locator("input").count(), 0, "nothing to decide");
+  assert.doesNotMatch(await offer.textContent(), /read_document/);
+  assert.equal(
+    await page.locator('[data-part="tool-call"][data-status="failed"]').count(),
+    1,
+    "the call is shown as not carried out",
+  );
+  assert.equal(await go.isDisabled(), false);
+  await go.click();
+  await resumed(interrupted);
 
-  const offer = page.getByTestId("resume");
+  // Reloaded while the tool was running: nobody knows whether it took effect.
+  await page.goto(`${baseUrl}/tools.html?slow=60000`);
+  await openChat(page);
+  await fresh(page);
+  await send(page, "读取文档");
+  await answerApproval(page, "allow");
+  // The question leaves the screen once the host has recorded the answer, and
+  // only then does the tool start. A call shows as running from the moment
+  // the model made it, so that alone would not say the tool was started.
+  await page.getByTestId("approval").waitFor({ state: "detached" });
+  await page
+    .locator('[data-part="tool-call"][data-status="running"]')
+    .waitFor();
+  interrupted = await status(page).getAttribute("data-run");
+  await page.goto(`${baseUrl}/tools.html`);
+  await openChat(page);
   await offer.waitFor();
   assert.equal(await status(page).getAttribute("data-status"), "interrupted");
   assert.match(await offer.textContent(), /read_document/);
   // Neither answer is chosen for the user, and nothing goes on without one.
-  const go = offer.getByTestId("resume-continue");
   assert.equal(await go.isDisabled(), true);
   assert.equal(await offer.locator("input:checked").count(), 0);
   await page.addScriptTag({ path: axePath });
   await audit(page, "#assistant", "an interrupted run that can go on");
-
   await offer.getByTestId("resume-fail").check();
   assert.equal(await go.isDisabled(), false);
   await go.click();
-  // A new run that goes on from the old one. The user wrote nothing new.
-  await page.waitForFunction(
-    ({ element, interrupted }) =>
-      element.dataset.status === "running" &&
-      element.dataset.run !== interrupted,
-    { element: await status(page).elementHandle(), interrupted },
-  );
-  assert.equal(await offer.count(), 0);
-  assert.equal(await user(page).count(), 1);
-  // The model asks for the tool again. That is a call like any other: it waits for a yes.
-  await page.getByTestId("approval").waitFor();
-  assert.equal(
-    await page.locator('[data-part="tool-result"][data-error="false"]').count(),
-    0,
-    "nothing ran before the user allowed it",
-  );
-  await answerApproval(page, "allow");
-  await ended(page, "completed", interrupted);
-  assert.match(await assistant(page).last().textContent(), /Web Locks/);
+  await resumed(interrupted);
 }
 
 /** One red pixel, as a PNG. */

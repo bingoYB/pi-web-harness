@@ -187,6 +187,14 @@ describe("the A2UI response format", () => {
     expect(read(tight, wide)).toEqual([]);
     expect(tight.rejected?.()).toContain("too large");
 
+    // A block far over the limit is refused for its size, before anything
+    // looks inside it: what it says is not even valid.
+    const huge = begin({ limits: { blockSize: 200 } });
+    expect(
+      read(huge, `<a2ui>\n${"not interface ".repeat(40)}\n</a2ui>`),
+    ).toEqual([]);
+    expect(huge.rejected?.()).toContain("too large");
+
     const few = begin({ limits: { messagesPerTurn: 2 } });
     const parts = read(few, `${FORM}${FORM}${FORM}`);
     expect(parts.map((part) => part.type)).toEqual(["a2ui", "a2ui"]);
@@ -233,6 +241,13 @@ describe("the A2UI response format", () => {
       createA2uiFormat({ limits: { blockSize: 50 } }).describeInput?.({
         kind: "a2ui.action",
         message: { version: "1.0", action },
+      }),
+    ).toThrow(/too much data/);
+    // Its size is checked before its shape.
+    expect(() =>
+      createA2uiFormat({ limits: { blockSize: 50 } }).describeInput?.({
+        kind: "a2ui.action",
+        message: { nothing: "valid ".repeat(20) },
       }),
     ).toThrow(/too much data/);
     expect(format.describeInput?.({ kind: "other" } as never)).toBeUndefined();

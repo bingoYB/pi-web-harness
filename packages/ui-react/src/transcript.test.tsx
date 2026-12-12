@@ -2,6 +2,7 @@ import type { Message, Part, Session } from "@pi-web/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Approvals } from "./approvals.js";
+import { Chat } from "./chat.js";
 import { Composer } from "./composer.js";
 import { createTranslator, TextContext } from "./i18n.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
@@ -198,6 +199,41 @@ describe("the transcript", () => {
   it("invites a first message when there is nothing yet", () => {
     expect(html(null)).toContain("Send a message to start.");
     expect(html(session([]))).toContain("Send a message to start.");
+  });
+
+  it("renders an empty element on a server and asks the host nothing there", () => {
+    const asked: unknown[] = [];
+    const client = new Proxy(
+      {},
+      {
+        get: (_target, name) => {
+          asked.push(name);
+          return undefined;
+        },
+      },
+    ) as never;
+    // The chat itself is drawn in the browser, into a shadow root of this element.
+    expect(
+      renderToStaticMarkup(<Chat client={client} className="assistant" />),
+    ).toBe('<div class="assistant" data-pi-web-chat=""></div>');
+    expect(asked).toEqual([]);
+  });
+
+  it("draws what it knows of a message from a newer host, and nothing for the rest", () => {
+    // A kind of part that a later version added. This build has never heard of it.
+    const later = { type: "citation", url: "https://example.org" } as never;
+    const out = html(
+      session([
+        message("user", text("Where is that from?")),
+        message("assistant", later, text("From the handbook.")),
+        // A message of nothing but what is not known takes no room.
+        message("assistant", later),
+      ]),
+    );
+    expect(out).toContain("From the handbook.");
+    expect(out).not.toContain("citation");
+    expect(out).not.toContain("example.org");
+    expect(out.match(/<article/g)).toHaveLength(2);
   });
 
   it("marks where earlier messages were summarized, with the summary as text", () => {

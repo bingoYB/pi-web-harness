@@ -20,6 +20,7 @@ import {
 } from "./a2ui-fixture.mjs";
 import { checkSession, completeRun, openChat } from "./chat.mjs";
 import {
+  A2UI_POLICY,
   checkAccessibility,
   checkElement,
   checkEmbed,
@@ -106,7 +107,7 @@ try {
     },
     "/csp-a2ui": {
       file: "/a2ui.html",
-      headers: { "Content-Security-Policy": STRICT_POLICY },
+      headers: { "Content-Security-Policy": A2UI_POLICY },
     },
     ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
   });
@@ -176,7 +177,7 @@ try {
   );
   await checkResume(page, url);
   console.log(
-    "PASS interrupted run: the chat offers to go on, asks about the call whose outcome is unknown, and runs nothing before a yes",
+    "PASS interrupted run: the chat offers to go on, knows a call that was only asked about was not run, asks about one that was running, and runs nothing before a yes",
   );
   await checkImages(page, url, `${url}/csp`);
   console.log(

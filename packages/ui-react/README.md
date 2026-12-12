@@ -145,7 +145,7 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 | `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                           |
 | `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                           |
 | `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                           |
-| `SessionPanel`, `styles.css`                               | Deprecated. The panel of v0.1, removed in v1.0. `styles.css` also styles a `ProviderSettings` outside the chat.         |
+| `provider-settings.css`                                    | The style sheet for a `ProviderSettings` that you place outside the chat. The chat itself needs none.                   |
 
 The model picker appears when the host has models to choose from. It follows
 the model of the session's last run until the user picks another. The settings

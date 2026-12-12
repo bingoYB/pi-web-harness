@@ -36,16 +36,20 @@ export async function startHarness(
     toolSources,
   }: Extras = {},
 ) {
+  const query = new URLSearchParams(location.search);
+  const slow = Number(query.get("slow")) || 0;
   const readDocument: HostTool = {
     name: "read_document",
     label: "读取编辑器文档",
     description: "Read the current editor document.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
     async execute() {
+      // `?slow=5000` makes reading take that long, to see what a tool call
+      // that is cut off in the middle looks like. Reload the page meanwhile.
+      if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
       return { content: [{ type: "text", text: readText() }], details: null };
     },
   };
-  const query = new URLSearchParams(location.search);
   // `?model=` switches to gateway mode: one fixed model behind the application's own backend.
   const gatewayModel = query.get("model");
   // `?context=400` pretends the model reads that many tokens, to see a long

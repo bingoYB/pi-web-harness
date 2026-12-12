@@ -38,8 +38,10 @@ did and a long session stays cheap. v0.4 built the window all of that appears
 in, as a part an application mounts. v0.5 lets an answer contain interface, for
 applications that ask for it. v0.6 lets the agent use tools where the page is,
 and ask the user before it does. v0.7 lets long work survive what browsers do
-to tabs and workers, and lets a session grow past what a model can read. What
-is left is to make all of it something others can depend on.
+to tabs and workers, and lets a session grow past what a model can read. v1.0
+makes it something others can depend on: a policy for what may change, the
+packages checked as they are published, a threat model. What is left is the
+release itself, and what only other people and other browsers can show.
 
 | Area           | Has today                                                                                                                                                                                                                                                                                                                 | The promise needs                                                                                            |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -51,8 +53,8 @@ is left is to make all of it something others can depend on.
 | Tools          | Host tools, tools that a page or a content script provides, and MCP servers over HTTP. A policy for every call: run, ask the user, or refuse. A cap on what one result may add. A tool pack for extensions.                                                                                                               | Sign-in for MCP servers that use OAuth                                                                       |
 | Tasks          | Single-purpose model calls with a fixed prompt, typed input and checked output, with progress for a caller that asks                                                                                                                                                                                                      | Partial values of a structured result                                                                        |
 | Context        | An estimate of every request, and a summary of the older part once a session no longer fits the model's window                                                                                                                                                                                                            | Counting with the provider's numbers. A check against real models.                                           |
-| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages. Generated interface through A2UI, opt-in. Approval prompts. Images, input during a run, an offer to continue an interrupted run, and a mark where a conversation was summarized. | Files other than images                                                                                      |
-| Distribution   | A workspace                                                                                                                                                                                                                                                                                                               | Published, versioned packages with a stable API                                                              |
+| UI             | A chat app to embed, as a React component, a function call or a custom element: sessions, Markdown, tool calls, settings, two languages. Generated interface through A2UI, opt-in. Approval prompts. Images, input during a run, an offer to continue an interrupted run, and a mark where a conversation was summarized. | Files other than images. A pass with a screen reader. Browsers other than Chrome.                            |
+| Distribution   | Twelve packages with one version, a written public API and a policy for what may change. Checked as the archives that would be published. A release workflow that has not been run.                                                                                                                                       | The first release                                                                                            |
 
 ## 2. Target architecture
 
@@ -912,9 +914,9 @@ does by itself.
 - Keeping the service worker awake during a real streaming request, and for
   longer than the measured run. One Chrome version was measured.
 - The estimate against a real tokenizer.
-- A browser other than Chrome. SharedWorker exists in Firefox and Safari and is
-  missing in Chrome for Android. The example's fallback to a host in the page
-  was not run in a browser.
+- A browser other than Chrome. MDN counts SharedWorker as present in every
+  browser it tracks only since May 2026, and notes that support varies in
+  part. The example's fallback to a host in the page was not run in a browser.
 - That the worker notices a closed tab, in a browser. The browser test shows
   the run going on. The withdrawal of the closed tab's tools is tested with a
   stand-in for Web Locks.
@@ -937,38 +939,109 @@ does by itself.
 
 **Outcome.** Others can depend on it.
 
-- **API freeze.** A written compatibility policy for the SDK and for the
-  protocol. Deprecated v1 paths are removed.
-- **Release pipeline.** Versioning with changesets, publishing from CI with
-  provenance, a changelog per package.
-- **Documentation.** An API reference generated from source. Guides for React,
-  for plain TypeScript, and for wiring an extension. A compatibility table for
-  browsers and endpoints.
-- **UI.** A stable theming, part-renderer and embedding API for the chat app.
-  A manual accessibility audit on top of the automated checks. A visual
-  regression suite. `SessionPanel` is removed.
-- **Browsers.** Firefox and Safari are assessed. Each has its own background
-  model and extension APIs, so the result is either support or a documented gap.
-- **Performance.** Bundle size budgets per package enforced in CI. A benchmark
-  for long sessions.
-- **Security.** A written threat model. Guidance on CSP and Trusted Types for
-  pages that hold keys. Secrets redacted from errors and logs. A dependency
-  audit.
-- **Observability.** A tracing hook the application can subscribe to. No
-  telemetry by default.
+**Status.** Built, except for the four items marked open below. No release has
+been published: publishing is a step someone takes by hand, and it has not been
+taken.
+
+**The plan, and where it stands**
+
+| Plan                                                               | State                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A written compatibility policy for the SDK and for the protocol    | Done: [versioning.md](./versioning.md). The public API, the protocol and the stored data, with what a minor release may add. What it says about a newer host is tested.                                                                                              |
+| Deprecated v1 paths are removed                                    | Done. `SessionPanel` and its style sheet are gone. `ProviderSettings` outside the chat has `provider-settings.css`. The code that converts older databases stays: it is not deprecated.                                                                              |
+| Versioning with changesets, a changelog per package                | Done: one version for all twelve packages, which depend on each other by a caret range. `changeset status` plans 1.0.0 for each.                                                                                                                                     |
+| Publishing from CI with provenance                                 | Written, never run. `.github/workflows/release.yml` starts by hand only, checks everything, and publishes only when its `publish` input is set. Whether the `@pi-web` scope on npm is available to the maintainer is not known. See [RELEASING.md](../RELEASING.md). |
+| An API reference generated from source                             | Done: [docs/api](./api), one file per package, 241 exports. `pnpm check:api` fails in CI when the build and the files differ.                                                                                                                                        |
+| Guides for React, for plain TypeScript and for an extension        | Done: [docs/guides](./guides/react.md), in both languages. Their code was written against the API reference. It is not compiled by a test.                                                                                                                           |
+| A compatibility table for browsers and endpoints                   | Done for what is known: [compatibility.md](./compatibility.md). Endpoints as before. Browsers: what was run, what the code needs, and an assessment of Firefox and Safari.                                                                                           |
+| A stable theming, part-renderer and embedding API for the chat app | Done by the policy: the options, the custom properties and the parts are public API, class names and test ids are not.                                                                                                                                               |
+| A manual accessibility audit                                       | **Open.** The automated checks by axe-core stand. Nobody used the chat with a screen reader.                                                                                                                                                                         |
+| A visual regression suite                                          | **Open.** Screenshots differ between the macOS this is developed on and the Linux of CI, so a suite needs a decision on where its reference images are made.                                                                                                         |
+| Firefox and Safari are assessed                                    | **Open as a test, done as an assessment.** Nothing was run. The web target uses nothing those browsers lack by MDN's data. The extension target is Chrome only: Firefox has no service worker background and no side panel.                                          |
+| Bundle size budgets per package enforced in CI                     | Done. Each package's built files have a gzip budget a little above their size, a tenth at most, in the bundle check.                                                                                                                                                 |
+| A benchmark for long sessions                                      | Done as a measurement: `e2e/bench-sessions.mjs`, with the result below.                                                                                                                                                                                              |
+| A written threat model                                             | Done: [threat-model.md](./threat-model.md). Assets, who is trusted, each threat with its answer and with what is left.                                                                                                                                               |
+| Guidance on CSP and Trusted Types for pages that hold keys         | Done, in the threat model, and tested: the strict pages of the browser test require Trusted Types. The chat needs no policy. Generated interface needs `lit-html`.                                                                                                   |
+| Secrets redacted from errors and logs                              | Already so since v0.2 for stored and shown errors. The one log line that carried a provider's error now goes the same way.                                                                                                                                           |
+| A dependency audit                                                 | Done. The test runner's advisories are closed by its upgrade. **One is open:** `zod` 3, which the A2UI packages need. The host refuses an oversized block before it is validated. New versions wait a day before they can be installed.                              |
+| A tracing hook the application can subscribe to                    | Done: `onTrace` on the host. Runs, model requests, tool calls, summaries and tasks, with times, outcomes and token counts, and no content.                                                                                                                           |
+| No telemetry by default                                            | There is none at all                                                                                                                                                                                                                                                 |
+
+**Not in the plan**
+
+- **A review of the v0.7 lifecycle code, and its fixes.** An independent read
+  of that code found twelve defects: input lost with its host, input admitted
+  twice, a failed write that left the model and the store apart, input after a
+  stop, two inputs or two resumes at the same moment, a summary lost to a
+  later failure, a summary requested after a stop, a call that was only asked
+  about treated as possibly run, and three in the adapters and the client.
+  Each has a test that fails on the code as it was. The
+  [changelog](../CHANGELOG.md) lists them.
+- **Packages checked as they are published.** `pnpm check:packages` packs
+  every package, installs the archives outside the workspace, type-checks 23
+  entry points there and loads 21 of them in Node. Two need a browser.
+- **A newer host does not break an older client.** A message with a part of an
+  unknown kind is accepted and drawn as far as it is known.
+
+**The measurement**
+
+`e2e/bench-sessions.mjs` fills a session of the web example by copying the
+records of a real run in IndexedDB, then measures in a fresh page. Each number
+is the median of three. Google Chrome 155.0.8059.40 on macOS, one machine:
+
+| Messages in the session | Text    | Page load, short session | Page load, this session | Switch to it | Heap  | A run in a short session | A run in it |
+| ----------------------- | ------- | ------------------------ | ----------------------- | ------------ | ----- | ------------------------ | ----------- |
+| 1,008                   | 0.8 MB  | 56 ms                    | 58 ms                   | 57 ms        | 16 MB | 409 ms                   | 422 ms      |
+| 10,000                  | 8 MB    | 71 ms                    | 61 ms                   | 111 ms       | 25 MB | 410 ms                   | 478 ms      |
+| 50,000                  | 40.3 MB | 72 ms                    | 238 ms                  | 333 ms       | 57 MB | 426 ms                   | 656 ms      |
+
+Opening a session costs in proportion to its size, because `session.get`
+returns every message: about a third of a second for 50,000. Drawing does not,
+because the transcript draws the latest messages only: 45 message elements
+were on screen in every case. A run in the longest session took 230 ms longer
+than in a short one. The demo model answers from memory, so these runs contain
+no network time. Context was set so large that nothing was summarized, which
+measures storage and drawing and not what a model would be sent.
+
+**Not verified**
+
+- A release. The workflow, the provenance, the changelogs the tooling writes
+  and the caret ranges in published packages have not met npm.
+- Any browser but Chrome, as said above.
+- A real model, as in every milestone before.
+- That the size limit before validation is enough against the open `zod`
+  advisory. It was reasoned.
+- The guides' code as a whole. Each call in them is in the API reference, and
+  the examples in this repository, which are built and tested, do the same
+  things.
+- The SharedWorker page under Trusted Types in the test run. It was tried by
+  hand: the page has to pass the worker's address through a policy of its own.
+
+**Left for later**
+
+- The first release, and with it the first real test of the policy.
+- A screen reader pass and a visual regression suite.
+- Firefox and Safari in the browser test. For the extension target that is a
+  port, not a test run.
+- Paging `session.get`, which is what the benchmark shows opening a very long
+  session to cost.
+- A limit on the turns and tokens of a run, which an application has to build
+  from `beforeToolCall` and `onTrace` today.
+- An `@a2ui` release that moves to a patched `zod`.
 
 ## 4. Cross-cutting work
 
 **Testing.** Each milestone extends the same two layers.
 
-| Milestone | Adds                                                                                                                                                                                                                                                                                                                         |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.2      | Fixture servers for OpenAI-style and Anthropic-style streaming, with switchable CORS. Probe classification. Extension permission flow.                                                                                                                                                                                       |
-| v0.3      | Migration tests from captured databases. Event loss and reordering. Write-count assertions.                                                                                                                                                                                                                                  |
-| v0.4      | Mounting in a plain page, a React app and an extension panel. Style isolation in both directions. A strict CSP page. Accessibility checks.                                                                                                                                                                                   |
-| v0.5      | A2UI off leaves bundles and requests unchanged. Validation of model output. Replay after reload. Media and link rules. Idempotent actions.                                                                                                                                                                                   |
-| v0.6      | Policies and approvals. Tool bridge disconnects and time limits. Protocol restriction for content scripts. A fixture MCP server. MCP code and the content script in the bundle check.                                                                                                                                        |
-| v0.7      | A SharedWorker host over real message channels, with a stand-in for Web Locks. Closing the starting tab in a browser. Input during a run. Resume with and without decisions. Compaction at the start and in the middle of a run. Images from the request to the store and back. A lifetime measurement outside the test run. |
+| Milestone | Adds                                                                                                                                                                                                                                                                                                                                      |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.2      | Fixture servers for OpenAI-style and Anthropic-style streaming, with switchable CORS. Probe classification. Extension permission flow.                                                                                                                                                                                                    |
+| v0.3      | Migration tests from captured databases. Event loss and reordering. Write-count assertions.                                                                                                                                                                                                                                               |
+| v0.4      | Mounting in a plain page, a React app and an extension panel. Style isolation in both directions. A strict CSP page. Accessibility checks.                                                                                                                                                                                                |
+| v0.5      | A2UI off leaves bundles and requests unchanged. Validation of model output. Replay after reload. Media and link rules. Idempotent actions.                                                                                                                                                                                                |
+| v0.6      | Policies and approvals. Tool bridge disconnects and time limits. Protocol restriction for content scripts. A fixture MCP server. MCP code and the content script in the bundle check.                                                                                                                                                     |
+| v0.7      | A SharedWorker host over real message channels, with a stand-in for Web Locks. Closing the starting tab in a browser. Input during a run. Resume with and without decisions. Compaction at the start and in the middle of a run. Images from the request to the store and back. A lifetime measurement outside the test run.              |
+| v1.0      | Every package packed, installed outside the workspace, type-checked and loaded. The public API against its written reference. A size budget per package. Trusted Types on the strict pages. A client that meets a part or an event of an unknown kind. A regression test for each defect of the review. A benchmark outside the test run. |
 
 The extension case of the browser smoke test should run in CI. It needs a
 browser build that can load an unpacked extension, which the CI job does not
@@ -982,22 +1055,22 @@ upstream package: `mcp` carries its own client.
 
 **Bundle size.** From the example builds, for reference:
 
-| Artifact                                                                     | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 | v0.5                                      | v0.6                                      | v0.7                                      |
-| ---------------------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| Web example, loaded with the page                                            | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks | 461 kB, 147 kB gz                         | 470 kB, 150 kB gz                         | 490 kB, 159 kB gz                         |
-| Web example, OpenAI-compatible API chunk, loaded on first use                | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          |
-| Web example, Anthropic-compatible API chunk, loaded on first use             | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          |
-| Web example, the page with generated interface                               |                   |                           |                   |                                      | 1,419 kB, 409 kB gz                       | 1,429 kB, 414 kB gz                       | 1,449 kB, 423 kB gz                       |
-| Extension example, side panel page                                           | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     | 285 kB, 90 kB gz                          | 289 kB, 91 kB gz                          | 297 kB, 94 kB gz                          |
-| Extension example, service worker                                            | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    | 620 kB, 156 kB gz                         | 626 kB, 158 kB gz                         | 639 kB, 162 kB gz                         |
-| Extension example built with generated interface: side panel, service worker |                   |                           |                   |                                      | 816 kB, 234 kB gz and 1,383 kB, 361 kB gz | 820 kB, 235 kB gz and 1,390 kB, 364 kB gz | 828 kB, 238 kB gz and 1,403 kB, 368 kB gz |
-| `@pi-web/chat`, first load, with React inside                                |                   |                           |                   | 271 kB, 85 kB gz                     | 275 kB, 86 kB gz                          | 278 kB, 87 kB gz                          | 285 kB, 89 kB gz                          |
-| Chat app, on demand: reply formatting, highlighting, settings                |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     |
-| `@pi-web/chat/a2ui`, only when imported                                      |                   |                           |                   |                                      | 144 kB gz                                 | 144 kB gz                                 | 144 kB gz                                 |
-| Web example, the page with tools and MCP                                     |                   |                           |                   |                                      |                                           | 477 kB, 153 kB gz                         | 496 kB, 162 kB gz                         |
-| Extension example, content script                                            |                   |                           |                   |                                      |                                           | 6 kB, 2.5 kB gz                           | 6 kB, 2.6 kB gz                           |
-| Web example, the page whose host is in a SharedWorker                        |                   |                           |                   |                                      |                                           |                                           | 300 kB, 96 kB gz                          |
-| Web example, that SharedWorker                                               |                   |                           |                   |                                      |                                           |                                           | 202 kB, 64 kB gz                          |
+| Artifact                                                                     | v0.1              | v0.2, direct model access | v0.3              | v0.4                                 | v0.5                                      | v0.6                                      | v0.7                                      | v1.0                                      |
+| ---------------------------------------------------------------------------- | ----------------- | ------------------------- | ----------------- | ------------------------------------ | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- | ----------------------------------------- |
+| Web example, loaded with the page                                            | 342 kB, 107 kB gz | 401 kB, 126 kB gz         | 422 kB, 133 kB gz | 456 kB, 146 kB gz, in several chunks | 461 kB, 147 kB gz                         | 470 kB, 150 kB gz                         | 490 kB, 159 kB gz                         | 493 kB, 160 kB gz                         |
+| Web example, OpenAI-compatible API chunk, loaded on first use                | 436 kB, 99 kB gz  | 421 kB, 94 kB gz          | 421 kB, 94 kB gz  | 421 kB, 94 kB gz                     | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          | 421 kB, 94 kB gz                          |
+| Web example, Anthropic-compatible API chunk, loaded on first use             | not included      | 218 kB, 59 kB gz          | 218 kB, 59 kB gz  | 218 kB, 59 kB gz                     | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          | 218 kB, 59 kB gz                          |
+| Web example, the page with generated interface                               |                   |                           |                   |                                      | 1,419 kB, 409 kB gz                       | 1,429 kB, 414 kB gz                       | 1,449 kB, 423 kB gz                       | 1,452 kB, 424 kB gz                       |
+| Extension example, side panel page                                           | not measured      | not measured              | not measured      | 282 kB, 89 kB gz                     | 285 kB, 90 kB gz                          | 289 kB, 91 kB gz                          | 297 kB, 94 kB gz                          | 297 kB, 94 kB gz                          |
+| Extension example, service worker                                            | 110 kB, 34 kB gz  | 600 kB, 149 kB gz         | 618 kB, 155 kB gz | 618 kB, 155 kB gz                    | 620 kB, 156 kB gz                         | 626 kB, 158 kB gz                         | 639 kB, 162 kB gz                         | 643 kB, 163 kB gz                         |
+| Extension example built with generated interface: side panel, service worker |                   |                           |                   |                                      | 816 kB, 234 kB gz and 1,383 kB, 361 kB gz | 820 kB, 235 kB gz and 1,390 kB, 364 kB gz | 828 kB, 238 kB gz and 1,403 kB, 368 kB gz | 828 kB, 237 kB gz and 1,407 kB, 370 kB gz |
+| `@pi-web/chat`, first load, with React inside                                |                   |                           |                   | 271 kB, 85 kB gz                     | 275 kB, 86 kB gz                          | 278 kB, 87 kB gz                          | 285 kB, 89 kB gz                          | 285 kB, 89 kB gz                          |
+| Chat app, on demand: reply formatting, highlighting, settings                |                   |                           |                   | 8 kB, 1.5 kB and 6 kB                | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     | 8 kB, 1.5 kB and 6 kB                     |
+| `@pi-web/chat/a2ui`, only when imported                                      |                   |                           |                   |                                      | 144 kB gz                                 | 144 kB gz                                 | 144 kB gz                                 | 144 kB gz                                 |
+| Web example, the page with tools and MCP                                     |                   |                           |                   |                                      |                                           | 477 kB, 153 kB gz                         | 496 kB, 162 kB gz                         | 500 kB, 163 kB gz                         |
+| Extension example, content script                                            |                   |                           |                   |                                      |                                           | 6 kB, 2.5 kB gz                           | 6 kB, 2.6 kB gz                           | 6 kB, 2.7 kB gz                           |
+| Web example, the page whose host is in a SharedWorker                        |                   |                           |                   |                                      |                                           |                                           | 300 kB, 96 kB gz                          | 300 kB, 96 kB gz                          |
+| Web example, that SharedWorker                                               |                   |                           |                   |                                      |                                           |                                           | 202 kB, 64 kB gz                          | 205 kB, 65 kB gz                          |
 
 The web example's page grew in v0.4 by the chat app: the message catalog in two
 languages, the session list and the transcript. Its Markdown renderer, code
@@ -1018,6 +1091,11 @@ A page that only connects to a SharedWorker is a third smaller than one that
 runs the host, 96 kB against 159 kB, because the agent runtime is in the
 worker. The worker loads the code of an API on first use, as a page does. The
 chat app's first load is at 89 kB of its 92 kB budget.
+
+v1.0 added 3 kB to a page that runs the host, which is what the fixes to
+input during a run and to recovery cost. Every package now has a budget of its
+own in the same check: `runtime-host` is 30.7 kB of 32, `ui-react` 45.1 kB of
+49.7, and `chat`, which carries React, 236.5 kB of 260.
 
 The extension's service worker grew because it now carries the
 OpenAI-compatible API. v0.1 shipped the demo model only.
@@ -1048,7 +1126,9 @@ These are choices for the project owner. The plan works with any answer, but
 each one shapes a milestone.
 
 1. **Package scope.** Ownership of the `@pi-web` npm scope has not been
-   confirmed. This blocks publishing.
+   confirmed. This blocks publishing, and it is the only thing in this list
+   that does. The scope is part of twelve package names, so another scope is a
+   rename of all of them before the first release.
 2. **Key storage default.** Transparent encryption with a key kept in the
    browser profile, or a passphrase the user enters each session. The first is
    easier, the second is stronger. The plan assumes the first, with the second
@@ -1058,10 +1138,14 @@ each one shapes a milestone.
    assumes they do not.
 4. **Gateway mode.** Keep it as a supported, documented path next to direct
    access. The plan assumes yes, since it costs almost nothing in this design.
-5. **Browser floor.** Chrome and Edge only until v1.0, or Firefox earlier.
+5. **Browser floor.** v1.0 was built and tested in Chrome only. Whether
+   Firefox and Safari become targets for the web adapter, which needs a test
+   run, and for the extension adapter, which needs a port.
 6. **Other frameworks.** The custom element covers embedding in any framework.
    Whether native Vue or Svelte bindings over the hooks belong in this
    repository or stay with the community.
+7. **Visual regression.** Where the reference images are made: on the Linux of
+   CI, which a contributor on another system cannot reproduce, or per system.
 
 Decided so far:
 

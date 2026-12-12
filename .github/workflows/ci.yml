@@ -33,8 +33,27 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      # Size budget of the chat's first load, and one copy of React in the React example.
+      # Size budgets, one copy of React in the React example, and no code that was not asked for.
       - run: pnpm check:bundle
+      # The API reference in docs/api is what the build exports. A change to
+      # the public API has to show up there, where a reviewer sees it.
+      - run: pnpm check:api
+
+  packages:
+    name: What a release would publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      # Packs every package, installs the tarballs into a project outside the
+      # workspace, type-checks every entry point there and loads it.
+      - run: pnpm check:packages
 
   browser:
     name: Browser smoke (web)

@@ -30,7 +30,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/protocol": "workspace:*"
+    "@pi-web/protocol": "workspace:^"
   },
   "publishConfig": {
     "exports": {

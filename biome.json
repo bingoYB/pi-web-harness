@@ -7,7 +7,12 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!pnpm-lock.yaml", "!packages/a2ui/src/basic-catalog.ts"]
+    "includes": [
+      "**",
+      "!pnpm-lock.yaml",
+      "!packages/a2ui/src/basic-catalog.ts",
+      "!docs/api"
+    ]
   },
   "formatter": {
     "enabled": true,

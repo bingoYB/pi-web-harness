@@ -158,20 +158,22 @@ export function connectExtensionClient() {
   client.tools.provide = (tools) => {
     const stop = provide(tools);
     provisions.add(stop);
-    return Object.assign(
-      () => {
-        provisions.delete(stop);
-        stop();
-      },
-      {
-        ready: stop.ready,
-        announce: stop.announce,
-        providerId: stop.providerId,
-        get active() {
-          return stop.active;
+    // `active` is defined, not assigned: assigning would copy its value once.
+    return Object.defineProperty(
+      Object.assign(
+        () => {
+          provisions.delete(stop);
+          stop();
         },
-      },
-    );
+        {
+          ready: stop.ready,
+          announce: stop.announce,
+          providerId: stop.providerId,
+        },
+      ),
+      "active",
+      { get: () => stop.active, enumerable: true },
+    ) as typeof stop;
   };
   open();
   return Object.assign(client, {

@@ -94,6 +94,67 @@ Not checked yet. What is known from their documentation:
 A page served over HTTPS may call `http://localhost`, but not a plain HTTP
 address elsewhere on the network. Browsers block that as mixed content.
 
+## Browsers
+
+Everything in this repository was run in Chrome, and in no other browser.
+
+| Browser                        | Web app                                           | Extension                                                  |
+| ------------------------------ | ------------------------------------------------- | ---------------------------------------------------------- |
+| Chrome 155 on macOS            | The whole browser test, on 2026-12-13             | The whole browser test, on 2026-12-13                      |
+| Chrome stable on Linux, in CI  | The web half of the browser test, on every change | Not run. The CI browser cannot load an unpacked extension. |
+| Edge and other Chromium builds | Not run                                           | Not run                                                    |
+| Firefox                        | Not run                                           | Not run. It would need changes, see below.                 |
+| Safari                         | Not run                                           | Not run                                                    |
+
+### What the code needs from a browser
+
+The dates are MDN's Baseline dates, read on 2026-12-13: the month from which
+MDN counts a feature as present in all the browsers it tracks.
+
+| Feature                    | Used for                                                          | Where it is missing                                                                    | In all tracked browsers since                       |
+| -------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `AbortSignal.any`          | Time limits on model, MCP and tool requests                       | Required. This is the newest feature the host cannot do without.                       | March 2024                                          |
+| IndexedDB and Web Crypto   | Sessions, settings and sealed keys                                | Required by the default store. Another `Store` can be passed.                          | Long before the others                              |
+| `BroadcastChannel`         | Tabs that share a database see each other's events                | Required by `createWebHarness`                                                         | March 2022                                          |
+| Web Locks                  | One run per session across tabs. A worker noticing a closed page. | Only the one tab is covered. Tested with the feature hidden.                           | March 2022                                          |
+| Constructable style sheets | The chat's styles, with no exception in a Content Security Policy | A `style` element is used, which a strict policy admits only with the page's `nonce`   | March 2023                                          |
+| Shadow DOM                 | The chat app                                                      | Required by the chat app. The hooks work without it.                                   | Long before the others                              |
+| `SharedWorker`             | A host that outlives the tab that started a run                   | Optional. Run the host in the page, as the example does where there is no such worker. | May 2026, and MDN notes that support varies in part |
+
+### Firefox and Safari: an assessment, not a result
+
+Nothing below was run. It is read from the table above and from MDN's
+extension documentation, and it is here so that the gap is known, not to claim
+support.
+
+**Web app.** The packages use nothing outside the table, so by the dates a
+current Firefox or Safari has what the host and the chat need. What is most
+likely to differ:
+
+- How a refused request looks to the page. The connection test tells
+  `blocked_by_cors` from `unreachable` by a second request made without CORS,
+  and `blocked_by_csp` by the browser's policy-violation event. Both are
+  standard behaviour, and both were only seen working in Chrome.
+- Safari removes script-writable storage of a site the user has not used for
+  seven days, according to WebKit's published tracking-prevention policy.
+  Sessions and sealed keys are such storage.
+- `SharedWorker` in mobile browsers, which is why the example falls back.
+
+**Extension.** This target is Chrome only today.
+
+- Firefox does not support `background.service_worker`, according to MDN: a
+  Manifest V3 extension there has background scripts in an event page.
+  `startExtensionHost` does not ask what kind of context it is in, but it was
+  never started in one of those.
+- The example opens in Chrome's side panel (`side_panel`, `chrome.sidePanel`).
+  Firefox has a different key for a sidebar, `sidebar_action`.
+- Safari supports `background.service_worker`, according to MDN. An extension
+  for Safari is packaged inside an app, which this repository does not build.
+- `scripting.executeScript`, which puts the content script into a tab, is
+  documented for Firefox 101 and later and for Safari.
+
+The example's manifest asks for Chrome 116 or later. It was run on 155.
+
 ## Checking an endpoint yourself
 
 Add the provider in the example and press the test button. The result names the

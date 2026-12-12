@@ -30,12 +30,12 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/runtime-host": "workspace:*"
+    "@pi-web/runtime-host": "workspace:^"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/client": "workspace:*",
-    "@pi-web/persistence": "workspace:*"
+    "@pi-web/client": "workspace:^",
+    "@pi-web/persistence": "workspace:^"
   },
   "publishConfig": {
     "access": "public",

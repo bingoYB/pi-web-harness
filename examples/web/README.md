@@ -100,8 +100,13 @@ the same options.
   one. The offline demo model accepts it and ignores it. A model of your own
   that reads images describes it.
 - On `/tools.html`, send a message and reload the page while the question is
-  open. The run is interrupted, and the chat offers to go on. It asks what to
-  do about the tool call that was waiting, and then asks about the tool again.
+  open. The run is interrupted, and the chat offers to go on. The tool call
+  that was waiting is shown as not carried out: nothing ran, so there is
+  nothing to decide.
+- On `/tools.html?slow=60000`, send a message, allow the tool, and open
+  `/tools.html` while it runs. Nobody knows whether that call took effect, so
+  the chat asks whether to run it again or to treat it as failed, and goes on
+  only after the answer.
 - Open `/?context=1200` and send two long messages. The host pretends the model
   reads 1 200 tokens, summarizes the first part and marks the place in the
   transcript.

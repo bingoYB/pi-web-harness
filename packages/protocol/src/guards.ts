@@ -75,16 +75,6 @@ const positive = (v: unknown): v is number =>
 const modalities = (v: unknown): v is ("text" | "image")[] =>
   Array.isArray(v) && v.every((m) => m === "text" || m === "image");
 const kinds = ["builtin", "openai-compatible", "anthropic-compatible"];
-const failures = [
-  "permission_required",
-  "blocked_by_cors",
-  "blocked_by_csp",
-  "unreachable",
-  "unauthorized",
-  "model_not_found",
-  "rate_limited",
-  "bad_response",
-];
 
 export function isModelRef(m: unknown): m is ModelRef {
   return record(m) && identifier(m.providerId) && identifier(m.modelId);
@@ -150,7 +140,8 @@ export function isProbeResult(r: unknown): r is ProbeResult {
   if (r.ok === true) return count(r.latencyMs);
   return (
     r.ok === false &&
-    failures.includes(r.reason as string) &&
+    // A newer host may know a reason this build does not. The detail still says it in words.
+    identifier(r.reason) &&
     optional(r.status, count) &&
     text(r.detail)
   );
@@ -401,7 +392,9 @@ function isPart(p: unknown): p is Part {
         optional(p.name, text)
       );
     default:
-      return false;
+      // A kind of part this build does not know. A newer host may send one:
+      // the rest of the message is still good, and a client draws what it knows.
+      return identifier(p.type);
   }
 }
 

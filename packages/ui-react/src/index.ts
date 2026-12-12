@@ -50,7 +50,6 @@ export type {
 } from "./renderers.js";
 export { ResumeRun, type ResumeRunProps } from "./resume.js";
 export { SessionList, type SessionListProps } from "./session-list.js";
-export { SessionPanel } from "./session-panel.js";
 export { adoptChatStyles, chatRoot } from "./shadow.js";
 export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
 export { useChat, useHostInfo } from "./use-chat.js";

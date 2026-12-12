@@ -80,6 +80,13 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     },
   });
   const ports = new Set<chrome.runtime.Port>();
+  /** Sessions with a run in progress, as the host reports them. */
+  const running = new Set<string>();
+  const unwatch = host.subscribe((event) => {
+    if (!("kind" in event) || event.kind !== "run.updated") return;
+    if (event.run.status === "running") running.add(event.sessionId);
+    else running.delete(event.sessionId);
+  });
   const extensionRoot = chrome.runtime.getURL("");
   /** Which connection provides the tools of a provider. An invocation goes to that one only. */
   const owners = new Map<string, chrome.runtime.Port>();
@@ -235,8 +242,16 @@ export function startExtensionHost(options: ExtensionHostOptions) {
               "Another connection provides these tools",
             );
         }
-        // The page in front may have tools to offer for this run.
-        if (contentTools && isCommand(command) && command.type === "run.start")
+        // The page in front may have tools to offer for a run that begins.
+        // Input for a session that is running joins that run, which keeps
+        // the tools it started with: inviting now would withdraw them and
+        // offer tools the run cannot use.
+        if (
+          contentTools &&
+          isCommand(command) &&
+          (command.type === "run.start" || command.type === "run.resume") &&
+          !running.has(command.sessionId)
+        )
           await invite();
         const value = await host.request(command);
         if (provides && ports.has(port)) {
@@ -269,6 +284,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     client: createClient(host),
     async dispose() {
       chrome.runtime.onConnect.removeListener(attach);
+      unwatch();
       clearInterval(awake);
       for (const port of ports) port.disconnect();
       ports.clear();

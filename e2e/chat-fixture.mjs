@@ -6,8 +6,7 @@ export const axePath = createRequire(import.meta.url).resolve(
   "axe-core/axe.min.js",
 );
 
-/** A policy with no exception for inline script, inline style or eval. */
-export const STRICT_POLICY = [
+const NO_EXCEPTION = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
@@ -15,7 +14,22 @@ export const STRICT_POLICY = [
   "connect-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
-].join("; ");
+  "require-trusted-types-for 'script'",
+];
+/**
+ * A policy with no exception for inline script, inline style or eval, which
+ * also requires Trusted Types and lets no Trusted Types policy be made.
+ */
+export const STRICT_POLICY = [...NO_EXCEPTION, "trusted-types 'none'"].join(
+  "; ",
+);
+/**
+ * The same for a page that draws generated interface. The A2UI renderer is
+ * built on lit, which makes one Trusted Types policy, by this name.
+ */
+export const A2UI_POLICY = [...NO_EXCEPTION, "trusted-types lit-html"].join(
+  "; ",
+);
 
 /** Rules a page could have that would wreck a widget which shared its styles. */
 const HOSTILE_CSS = `

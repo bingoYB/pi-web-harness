@@ -34,10 +34,10 @@
     "build": "vite build && tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/a2ui": "workspace:*",
-    "@pi-web/client": "workspace:*",
-    "@pi-web/protocol": "workspace:*",
-    "@pi-web/ui-react": "workspace:*",
+    "@pi-web/a2ui": "workspace:^",
+    "@pi-web/client": "workspace:^",
+    "@pi-web/protocol": "workspace:^",
+    "@pi-web/ui-react": "workspace:^",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

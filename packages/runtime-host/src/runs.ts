@@ -37,6 +37,7 @@ import {
   summaryRequest,
   textTokens,
   tokensOf,
+  UNSUMMARIZED,
 } from "./context.js";
 import { acquire } from "./locks.js";
 import { publicError } from "./models.js";
@@ -53,6 +54,7 @@ import {
   withToolStatus,
 } from "./projection.js";
 import type { ToolBridge } from "./tool-bridge.js";
+import { tracer } from "./trace.js";
 import type {
   HostTool,
   InputDescription,
@@ -124,16 +126,26 @@ interface Live {
   cut: number;
   /** What the system prompt and the tools cost, estimated once. */
   fixed?: number;
+  /** When the request the model is answering was made, for the trace. */
+  asked?: number;
+  /** When each tool call that is in progress began, for the trace. */
+  began: Map<string, number>;
   /** Input the user sent while the run was in progress, handed to the agent. */
   steered: Set<unknown>;
   /** Requests admitted into this run after it started, not yet in the store. */
   requests: RequestRecord[];
+  /** Every request admitted into this run after it started, with its input's key. Kept for the whole run. */
+  taken: Map<string, string>;
+  /** For input the model has not read yet: its id in the record's `pending`. */
+  owed: Map<unknown, string>;
   /** Images that came with such input, not yet in the store. */
   files: AttachmentRecord[];
   /** For a message the agent holds with its images, the form that is stored, which only names them. */
   stored: Map<unknown, unknown>;
   /** Set once the agent has stopped. Input that comes now is for a run of its own. */
   closing?: boolean;
+  /** Set when the run was told to stop, by the user or because the host is closing. */
+  stopped?: boolean;
   /** Work on this session, one piece at a time and in order. */
   queue: Promise<unknown>;
   done: Promise<void>;
@@ -241,6 +253,17 @@ export function createRuns(
   const lives = new Map<string, Live>();
   /** The same runs by run id. */
   const active = new Map<string, Live>();
+  /** Runs being marked interrupted right now, by session id. */
+  const recovering = new Map<string, Promise<boolean>>();
+  /** How many requests this host is admitting right now, by session id. */
+  const admitting = new Map<string, number>();
+  /** The application's hook, when it has one. */
+  const trace = tracer(options);
+  /** What every trace event of a run says about it. */
+  const traced = (live: Live) => ({
+    sessionId: live.record.id,
+    runId: live.runId,
+  });
 
   function enqueue<T>(live: Live, work: () => Promise<T>): Promise<T> {
     const next = live.queue.then(work);
@@ -308,6 +331,15 @@ export function createRuns(
   function setRun(live: Live, run: Run) {
     live.record.run = run;
     emit(live, { kind: "run.updated", run });
+  }
+  /** The model has this input now: it is history, and no longer owed to it. */
+  function settle(live: Live, entry: unknown) {
+    const id = live.owed.get(entry);
+    if (!id) return;
+    live.owed.delete(entry);
+    const left = (live.record.pending ?? []).filter((one) => one.id !== id);
+    if (left.length) live.record.pending = left;
+    else delete live.record.pending;
   }
 
   /** Apply one agent event to the session. Events of a run are handled one at a time. */
@@ -385,6 +417,15 @@ export function createRuns(
             { kind: "message.updated", message: next },
           ]);
           live.streaming = undefined;
+          trace?.({
+            type: "model.request",
+            ...traced(live),
+            startedAt: live.asked ?? current.createdAt,
+            endedAt: Date.now(),
+            ...modelOf(binding.ref),
+            ...(usage ? { usage } : {}),
+            stopReason: source.stopReason,
+          });
           // What the format refused goes back to the model as the next turn,
           // so that it can answer again. The client never saw the block.
           const refused = live.format?.rejected?.();
@@ -412,6 +453,7 @@ export function createRuns(
         });
         live.recorded.push(source);
         live.record.entryCount++;
+        settle(live, source);
         await save(live);
         return;
       }
@@ -425,6 +467,21 @@ export function createRuns(
               ? "failed"
               : "completed";
         const record = { id: event.toolCallId, name: event.toolName };
+        if (event.type === "tool_execution_start")
+          live.began.set(record.id, Date.now());
+        else {
+          const now = Date.now();
+          trace?.({
+            type: "tool",
+            ...traced(live),
+            toolCallId: record.id,
+            tool: record.name,
+            startedAt: live.began.get(record.id) ?? now,
+            endedAt: now,
+            status: event.isError ? "failed" : "completed",
+          });
+          live.began.delete(record.id);
+        }
         setRun(live, {
           ...run,
           tools: [
@@ -495,6 +552,9 @@ export function createRuns(
         live.recorded.push(entry);
         live.record.entryCount++;
       }
+    // All of it is history now.
+    live.owed.clear();
+    delete live.record.pending;
     setRun(live, {
       ...settled(run),
       status: cancelled ? "cancelled" : error ? "failed" : "completed",
@@ -512,6 +572,24 @@ export function createRuns(
     });
     // Nothing is numbered after this, so the reservation is given back.
     await save(live, 0);
+    report(live.record.id, live.record.run);
+  }
+
+  /** Tell the trace how a run ended. */
+  function report(sessionId: string, run: Run | null | undefined) {
+    if (!trace || !run || run.status === "running") return;
+    trace({
+      type: "run",
+      sessionId,
+      runId: run.id,
+      status: run.status,
+      startedAt: run.startedAt,
+      endedAt: run.endedAt ?? Date.now(),
+      ...(run.model ? { model: run.model } : {}),
+      ...(run.usage ? { usage: run.usage } : {}),
+      ...(run.error ? { error: run.error.code } : {}),
+      ...(run.resumes ? { resumes: run.resumes } : {}),
+    });
   }
 
   async function execute(
@@ -542,24 +620,42 @@ export function createRuns(
     try {
       await live.agent.prompt(input);
       // Input that came after the model began its last answer is answered
-      // before the run ends.
-      while (!lifetime.aborted && live.agent.hasQueuedMessages()) {
-        const stopped = live.agent.state.messages.at(-1);
-        if (
-          stopped?.role === "assistant" &&
-          (stopped.stopReason === "aborted" || stopped.stopReason === "error")
-        )
-          break;
+      // before the run ends. Whether any is left is decided in the queue:
+      // input that is being admitted at this moment is either seen here, or
+      // finds the run closed and starts one of its own.
+      for (;;) {
+        const more = await enqueue(live, async () => {
+          const stopped = live.agent.state.messages.at(-1);
+          const over =
+            stopped?.role === "assistant" &&
+            (stopped.stopReason === "aborted" ||
+              stopped.stopReason === "error");
+          if (
+            !lifetime.aborted &&
+            !live.stopped &&
+            !over &&
+            live.agent.hasQueuedMessages()
+          )
+            return true;
+          live.closing = true;
+          return false;
+        });
+        if (!more) break;
         await live.agent.continue();
       }
-      live.closing = true;
       const last = live.agent.state.messages.at(-1);
-      cancelled = last?.role === "assistant" && last.stopReason === "aborted";
-      const reported =
-        live.agent.state.errorMessage ??
-        (last?.role === "assistant" && last.stopReason === "error"
-          ? (last.errorMessage ?? "Provider failed")
-          : undefined);
+      const ended = last?.role === "assistant" ? last.stopReason : undefined;
+      // A run that was told to stop is cancelled, whatever the provider said
+      // while it stopped: some answer a request they were not let finish with
+      // an error of their own.
+      cancelled =
+        ended === "aborted" || (live.stopped === true && ended === "error");
+      const reported = cancelled
+        ? undefined
+        : (live.agent.state.errorMessage ??
+          (last?.role === "assistant" && last.stopReason === "error"
+            ? (last.errorMessage ?? "Provider failed")
+            : undefined));
       if (reported)
         failure = {
           code: "PROVIDER_ERROR",
@@ -587,7 +683,18 @@ export function createRuns(
    * A run whose owner is gone can be claimed by its lock. Mark it interrupted
    * and close what it left open. Resolves to whether this call did so.
    */
-  async function recover(record: SessionRecord): Promise<boolean> {
+  function recover(record: SessionRecord): Promise<boolean> {
+    // Two requests may find the same run at once. The second waits for the
+    // first and learns the same: that the record is to be read again.
+    const going = recovering.get(record.id);
+    if (going) return going;
+    const attempt = interrupt(record).finally(() =>
+      recovering.delete(record.id),
+    );
+    recovering.set(record.id, attempt);
+    return attempt;
+  }
+  async function interrupt(record: SessionRecord): Promise<boolean> {
     const run = record.run;
     if (run?.status !== "running" || lives.has(record.id)) return false;
     const release = await acquire(run.id);
@@ -610,19 +717,32 @@ export function createRuns(
             sessionId: stored.id,
             sequence: ++sequence,
           } as SessionEvent);
+        // A call the user was still being asked about was not run: the
+        // question is taken out of the stored run before the tool starts.
+        const asked = new Set(
+          (stored.run.approvals ?? []).map((one) => one.toolCallId),
+        );
         // A call that had started may have taken effect. One that had not, did not.
-        const settle = (status: ToolStatus): ToolStatus =>
+        const settle = (status: ToolStatus, id: string): ToolStatus =>
           status === "running"
-            ? "unknown"
+            ? asked.has(id)
+              ? "failed"
+              : "unknown"
             : status === "pending"
               ? "failed"
               : status;
         const started = new Set<string>();
         (await tx.messages(start.message)).forEach((item, i) => {
           for (const part of item.parts)
-            if (part.type === "tool-call" && part.status === "running")
+            if (
+              part.type === "tool-call" &&
+              part.status === "running" &&
+              !asked.has(part.id)
+            )
               started.add(part.id);
-          const closed = withToolStatus(item, (part) => settle(part.status));
+          const closed = withToolStatus(item, (part) =>
+            settle(part.status, part.id),
+          );
           if (closed === item) return;
           tx.putMessage(start.message + i, closed);
           send({ kind: "message.updated", message: closed });
@@ -633,6 +753,14 @@ export function createRuns(
         const why = (id: string) => (started.has(id) ? NO_OUTCOME : NOT_RUN);
         for (const result of danglingResults(history, why, now))
           tx.putEntry(stored.entryCount++, { runId: run.id, message: result });
+        // Input the run had taken and the model had not read. The transcript
+        // shows it, so the history gets it, after the results above.
+        for (const owed of stored.pending ?? [])
+          tx.putEntry(stored.entryCount++, {
+            runId: run.id,
+            message: owed.message,
+          });
+        delete stored.pending;
         stored.run = {
           ...settled(stored.run),
           status: "interrupted",
@@ -641,7 +769,7 @@ export function createRuns(
             ? {
                 tools: stored.run.tools.map((call) => ({
                   ...call,
-                  status: settle(call.status),
+                  status: settle(call.status, call.id),
                 })),
               }
             : {}),
@@ -653,7 +781,10 @@ export function createRuns(
         tx.putRun(stored.run);
         return changes;
       });
-      for (const event of events) publish(event);
+      for (const event of events) {
+        publish(event);
+        if (event.kind === "run.updated") report(record.id, event.run);
+      }
       return true;
     } finally {
       release();
@@ -758,8 +889,12 @@ export function createRuns(
     while (from < messages.length && system(messages[from])) from++;
     const cut = chooseCut(messages, from, limits.keep);
     if (cut === undefined) return shown();
+    // A run that was stopped asks nothing more of the model.
+    if (signal?.aborted) return shown();
     let summary = "";
+    let summarized = false;
     let usage: ReturnType<typeof usageOf>;
+    const began = Date.now();
     // A model call of its own, with none of the run's tools and instructions.
     const writer = new Agent({
       initialState: {
@@ -794,18 +929,26 @@ export function createRuns(
         .join("")
         .trim();
       usage = usageOf(reply);
+      summarized = true;
     } catch (error) {
       // A cancelled run asks nothing more of the model.
       if (signal?.aborted) return shown();
-      const reason = message(error);
       console.error(
         "The conversation could not be summarized:",
-        (await binding.redact?.(reason)) ?? reason,
+        await publicError(binding, message(error)),
       );
     } finally {
       signal?.removeEventListener("abort", stop);
     }
     if (signal?.aborted) return shown();
+    if (!summarized) {
+      // What an earlier summary says still holds. Only the part after it is lost.
+      const before = live.record.compaction?.summary ?? "";
+      summary =
+        !before || before.endsWith(UNSUMMARIZED)
+          ? before
+          : `${before}\n\n${UNSUMMARIZED}`;
+    }
     await enqueue(live, async () => {
       const run = live.record.run;
       if (run?.status !== "running") return;
@@ -833,6 +976,14 @@ export function createRuns(
       emit(live, { kind: "message.added", message: mark });
       if (usage) setRun(live, { ...run, usage: addUsage(run.usage, usage) });
       await save(live);
+      trace?.({
+        type: "compaction",
+        ...traced(live),
+        startedAt: began,
+        endedAt: Date.now(),
+        tokens,
+        summarized,
+      });
     });
     return shown();
   }
@@ -999,10 +1150,12 @@ export function createRuns(
       tx.request(c.requestId),
     );
     return enqueue(live, async () => {
-      const waiting = live.requests.find(
-        (request) => request.requestId === c.requestId,
-      );
-      const known = previous ?? waiting;
+      // Read here, in the queue: the same request sent twice at once must
+      // find what the first of the two did.
+      const taken = live.taken.get(c.requestId);
+      const known =
+        previous ??
+        (taken === undefined ? undefined : { input: taken, runId: live.runId });
       if (known) {
         if (known.input !== described.key)
           throw new HarnessError(
@@ -1011,7 +1164,9 @@ export function createRuns(
           );
         return { id: known.runId };
       }
-      if (live.closing || live.record.run?.status !== "running")
+      // A run that was told to stop takes nothing more: what comes now is
+      // for a run of its own.
+      if (live.closing || live.stopped || live.record.run?.status !== "running")
         return undefined;
       const now = Date.now();
       const images = c.images ?? [];
@@ -1028,20 +1183,39 @@ export function createRuns(
       live.messages.push(asked);
       live.record.messageCount++;
       live.record.updatedAt = now;
+      // Owed to the model until it reads it. A host that finds this run
+      // without an owner puts it into the history from here.
+      const owed = crypto.randomUUID();
+      live.owed.set(entry, owed);
+      live.record.pending = [
+        ...(live.record.pending ?? []),
+        { id: owed, message: stored },
+      ];
       live.requests.push({
         requestId: c.requestId,
         runId: live.runId,
         input: described.key,
         createdAt: now,
       });
+      live.taken.set(c.requestId, described.key);
       live.files.push(...files);
       live.stored.set(entry, stored);
       emit(live, { kind: "message.added", message: asked });
-      // Stored before the agent has it, so that an admitted request is never lost.
-      await save(live);
+      // Stored before the agent has it, so that an admitted request is never
+      // lost. The message is published by now, so the agent gets the input
+      // even when this write fails: what the transcript shows, the model has
+      // to read. The write is made again with the next one, and its error
+      // goes to the caller, who can send the request again and is given this run.
+      let failed: unknown;
+      try {
+        await save(live);
+      } catch (error) {
+        failed = error;
+      }
       live.steered.add(entry);
       if (c.whenBusy === "follow-up") live.agent.followUp(entry);
       else live.agent.steer(entry);
+      if (failed) throw failed;
       return { id: live.runId };
     });
   }
@@ -1146,12 +1320,23 @@ export function createRuns(
       show((list) => [...list, approval]).catch(() => resolve("deny"));
     });
     waiting.delete(approval.id);
+    // The stored run says the question is open until the tool may start. A
+    // host that finds this run without an owner relies on that to tell a call
+    // that was not run from one that may have been.
+    let recorded = true;
     await show((list) => list.filter((one) => one.id !== approval.id)).catch(
-      () => undefined,
+      () => {
+        recorded = false;
+      },
     );
-    return decision === "allow"
+    if (decision !== "allow")
+      return { block: true, reason: "The user did not allow this tool call." };
+    return recorded
       ? undefined
-      : { block: true, reason: "The user did not allow this tool call." };
+      : {
+          block: true,
+          reason: "The answer could not be recorded, so the tool was not run.",
+        };
   }
 
   /** The tools of the sources, each given the same bounded time. */
@@ -1180,6 +1365,26 @@ export function createRuns(
   }
 
   async function start(c: StartCommand): Promise<{ id: string }> {
+    const first = await admit(c, true);
+    if (first) return first;
+    // The session was running in the store, in a run that this host was
+    // admitting at that moment. It is registered right after its write, so a
+    // turn of the event loop later it is there to take this input.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await admit(c, false);
+    if (second) return second;
+    throw new HarnessError("SESSION_BUSY", "Session already has an active run");
+  }
+
+  /**
+   * Admit one request. Resolves to nothing when `patient` and the session
+   * turned out to be running in a run of this host that could not take the
+   * input yet: the caller asks again.
+   */
+  async function admit(
+    c: StartCommand,
+    patient: boolean,
+  ): Promise<{ id: string } | undefined> {
     const images = c.type === "run.start" ? (c.images ?? []) : [];
     const typed =
       c.type === "run.start" ? describe(c.input, images) : undefined;
@@ -1219,6 +1424,7 @@ export function createRuns(
     if (!release)
       throw new HarnessError("LOCK_BUSY", "Unable to acquire run lock");
     let owned = false;
+    admitting.set(c.sessionId, (admitting.get(c.sessionId) ?? 0) + 1);
     try {
       const now = Date.now();
       if (binding) checkImages(images, binding.model);
@@ -1243,11 +1449,21 @@ export function createRuns(
             );
           return { runId: previous.runId, admitted: undefined };
         }
-        if (record.run?.status === "running")
+        if (record.run?.status === "running") {
+          // The run may be this host's own, admitted a moment ago by a
+          // request that came at the same time. Then it takes this input.
+          if (
+            patient &&
+            c.type === "run.start" &&
+            c.whenBusy !== "reject" &&
+            (lives.has(c.sessionId) || (admitting.get(c.sessionId) ?? 0) > 1)
+          )
+            return { runId: "", again: true, admitted: undefined };
           throw new HarnessError(
             "SESSION_BUSY",
             "Session already has an active run",
           );
+        }
         // Someone else may have gone on from the interrupted run in the meantime.
         if (c.type === "run.resume" && record.run?.id !== resumes)
           throw new HarnessError(
@@ -1299,6 +1515,7 @@ export function createRuns(
         tx.putRun(run);
         return { runId: id, admitted: { record: next, history, first } };
       });
+      if ("again" in admitted) return undefined;
       if (!admitted.admitted || !binding) return { id: admitted.runId };
       const { record, history, first } = admitted.admitted;
       // The host's own tools, those found at run time, and those that clients
@@ -1332,8 +1549,11 @@ export function createRuns(
         afterToolCall: async ({ result }) =>
           capped(result.content, options.toolResultLimit ?? RESULT_LIMIT),
         // What the model is sent of the history, decided before every request.
-        transformContext: (messages, signal) =>
-          fit(live, binding, messages, signal),
+        transformContext: async (messages, signal) => {
+          const sent = await fit(live, binding, messages, signal);
+          live.asked = Date.now();
+          return sent;
+        },
         sessionId: c.sessionId,
       });
       const earlier = history.map((entry) => entry.message) as AgentMessage[];
@@ -1359,8 +1579,11 @@ export function createRuns(
         corrections: new Set(),
         base,
         cut: 0,
+        began: new Map(),
         steered: new Set(),
         requests: [],
+        taken: new Map(),
+        owed: new Map(),
         files: [],
         stored: new Map(),
         queue: Promise.resolve(),
@@ -1400,6 +1623,9 @@ export function createRuns(
       if (lifetime.aborted) agent.abort();
       return { id };
     } finally {
+      const left = (admitting.get(c.sessionId) ?? 1) - 1;
+      if (left > 0) admitting.set(c.sessionId, left);
+      else admitting.delete(c.sessionId);
       if (!owned) release();
     }
   }
@@ -1487,6 +1713,7 @@ export function createRuns(
     async cancel(runId: string) {
       const live = active.get(runId);
       if (live) {
+        live.stopped = true;
         live.agent.abort();
         return;
       }
@@ -1512,7 +1739,10 @@ export function createRuns(
       call.decide(c.decision);
     },
     async dispose() {
-      for (const live of active.values()) live.agent.abort();
+      for (const live of active.values()) {
+        live.stopped = true;
+        live.agent.abort();
+      }
       await Promise.all([...active.values()].map((live) => live.done));
     },
   };

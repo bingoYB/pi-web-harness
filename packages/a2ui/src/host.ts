@@ -143,6 +143,11 @@ export function createA2uiFormat(
     /** Check one block. Returns its messages, or nothing after noting why it was refused. */
     function compile(body: string): Part[] {
       try {
+        // Refused before it is parsed: checking a very large block is itself
+        // the cost. Twice the limit, because what was written may be spaced
+        // out where the messages it stands for are not.
+        if (body.length > 2 * limits.blockSize)
+          throw new Error("The block is too large. Show less at once.");
         // Each block is read against a state of its own: it is applied whole or not at all.
         const messages = processor
           .parseResponse(`${open}${body}${close}`)
@@ -235,6 +240,9 @@ export function createA2uiFormat(
 
   function describeInput(input: StructuredInput): InputDescription | undefined {
     if (input.kind !== "a2ui.action") return undefined;
+    // A client's message, so its size is checked before anything reads it closely.
+    if (JSON.stringify(input.message).length > limits.blockSize)
+      throw new Error("The action carries too much data.");
     // Checked against the specification's schema for an action from a renderer.
     const parsed = ActionMessageSchema.safeParse(input.message);
     if (!parsed.success)

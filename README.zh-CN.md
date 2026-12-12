@@ -10,8 +10,9 @@
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v0.7，实验阶段。** 运行时、两个适配器和示例都可运行，并有测试覆盖。
-> 各包尚未发布到 npm，API 还会变化。详见[当前可用的能力](#当前可用的能力)。
+> **状态：v1.0 已完成构建，尚未发布。** 运行时、两个适配器、对话应用和示例都可运行，并在 Chrome 中有测试覆盖。
+> 各包尚未发布到 npm。从 1.0 起哪些东西保持不变，见 [docs/versioning.zh-CN.md](./docs/versioning.zh-CN.md)。
+> 详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
 
@@ -73,7 +74,10 @@ flowchart LR
 | 基于 A2UI 的生成式 UI（可选开启）                                    | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                                                        |
 | 比标签页活得更久的运行、运行期间的输入、中断之后继续                 | 可用：SharedWorker 中的 Host、工作期间保持唤醒的 Service Worker，以及 `run.resume`。用离线演示模型做过测量。                              |
 | 长会话与图片                                                         | 可用：超出模型上下文窗口的会话会被摘要，输入可以带图片。用脚本化的模型验证过，尚未用真实模型验证。                                        |
-| npm 包                                                               | 尚未发布                                                                                                                                  |
+| 供应用使用的追踪钩子，没有遥测                                       | 有：`onTrace` 报告时间、结果和 token 数，不含内容                                                                                         |
+| 说明什么可能变化的策略、API 参考、威胁模型                           | 有：[版本策略](./docs/versioning.zh-CN.md)、[docs/api](./docs/api)、[威胁模型](./docs/threat-model.zh-CN.md)                              |
+| 浏览器                                                               | Chrome。Firefox 和 Safari 没有运行过：[已知情况](./docs/compatibility.zh-CN.md#浏览器)                                                    |
+| npm 包                                                               | 尚未发布。各包已按将要发布的压缩包检查过，发布流程已写好但从未运行                                                                        |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
 
@@ -551,6 +555,28 @@ await client.memory.put({
 const entries = await client.memory.search("user", "简短", ["style"]);
 ```
 
+### 追踪
+
+Harness 不向任何人上报。要度量 Agent 做了什么，给 Host 传入 `onTrace`，把事件发到你想发的地方：
+
+```ts
+createWebHarness({
+  // ...
+  onTrace(event) {
+    if (event.type === "model.request")
+      console.debug(
+        event.model?.modelId,
+        event.endedAt - event.startedAt,
+        event.usage,
+      );
+  },
+});
+```
+
+一次运行、一次模型请求、一次工具调用、一次摘要或一个任务结束时都会有一个事件。
+它携带名称、id、时间和 token 数，从不携带说了什么。完整列表见
+[packages/runtime-host](./packages/runtime-host#tracing)。
+
 ## 包
 
 | 包                                                                | 职责                                                                    |
@@ -582,7 +608,9 @@ docs/        架构、路线图与端点兼容性。
 ## 开发
 
 ```sh
-pnpm check                    # lint、类型检查、单元测试、构建、构建产物检查
+pnpm check                    # lint、类型检查、单元测试、构建、构建产物检查、API 检查
+pnpm check:packages           # 打包每个包，并在工作区之外使用这些压缩包
+pnpm docs:api                 # 公开 API 变化后重新生成 docs/api
 pnpm test:browser             # 在真实浏览器中运行冒烟测试，需先执行 pnpm build
 pnpm test:browser --web-only  # 跳过扩展用例
 pnpm format                   # 应用格式化和安全的 lint 修复
@@ -595,12 +623,20 @@ pnpm format                   # 应用格式化和安全的 lint 修复
 
 - 网页适配器需要安全上下文（HTTPS 或 `localhost`），并支持 Web Locks、IndexedDB 和 `BroadcastChannel`。
 - 扩展示例使用侧边栏 API，需要 Chrome 或 Edge 116 及以上版本。
+- 代码对浏览器的完整要求，以及哪些浏览器运行过，见
+  [docs/compatibility.zh-CN.md](./docs/compatibility.zh-CN.md#浏览器)。
 
 ## 文档
 
+- 指南：[React 应用](./docs/guides/react.zh-CN.md)、[纯 TypeScript](./docs/guides/plain-typescript.zh-CN.md)、
+  [浏览器扩展](./docs/guides/extension.zh-CN.md)
+- [API 参考](./docs/api)：每个包的每个导出，由构建产物生成（英文）
 - [架构](./docs/architecture.zh-CN.md)：各部分如何组合，以及这样设计的原因
-- [路线图](./docs/roadmap.zh-CN.md)：从 v0.1 到 v1.0 的技术方案
-- [端点兼容性](./docs/compatibility.zh-CN.md)：哪些模型端点从浏览器验证过，以及验证的时间
+- [版本与兼容性](./docs/versioning.zh-CN.md)：两次发布之间什么保持不变
+- [威胁模型](./docs/threat-model.zh-CN.md)：保护什么、防范谁、哪些不设防
+- [兼容性](./docs/compatibility.zh-CN.md)：哪些模型端点和哪些浏览器验证过，以及验证的时间
+- [路线图](./docs/roadmap.zh-CN.md)：从 v0.1 到 v1.0 的技术方案及其现状
+- [发布](./RELEASING.md)：如何发布一个版本（英文）
 - [贡献指南](./CONTRIBUTING.md) · [安全](./SECURITY.md) · [更新日志](./CHANGELOG.md)（英文）
 
 ## 致谢
