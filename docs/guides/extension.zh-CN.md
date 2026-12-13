@@ -2,8 +2,9 @@
 
 [English](./extension.md) · **简体中文**
 
-在 Manifest V3 扩展里放一个 agent：宿主在 service worker 中，聊天在侧边栏中，
-页面由内容脚本读取。只在 Chrome 中验证过。
+在浏览器扩展里放一个 agent：宿主在后台中，聊天在侧边栏中，页面由内容脚本读取。
+按 Chrome 的 Manifest V3 编写并在其中验证。同样的代码也能在 Firefox 中运行，
+Manifest V2 或 V3 都可以，清单见[第 8 节](#8-firefox)。
 
 其他指南：[React](./react.zh-CN.md) 和
 [纯 TypeScript](./plain-typescript.zh-CN.md)。完整的扩展见
@@ -217,7 +218,7 @@ root.render(
   会话、运行代理、回答它的询问。[威胁模型](../threat-model.zh-CN.md#网页里的聊天)
   有详细说明，以及隔离得更好的替代方案：框架中的扩展页面。
 
-## 7. 运行与 worker 的生命周期
+## 7. 运行与后台的生命周期
 
 Chrome 会停掉 30 秒内没有收到扩展事件的 service worker。打开着的侧边栏会让它
 保持清醒。侧边栏关闭后，只要有运行或任务在进行，宿主会自己让 worker 保持
@@ -227,10 +228,72 @@ Chrome 仍然可能停掉 worker：浏览器关闭时、扩展更新时，或内
 运行在下次打开侧边栏时会显示为已中断，聊天会提供继续的选项。可能已经生效的
 工具调用，没有用户的决定不会被重复。
 
+Firefox 同样会在事件页空闲 30 秒后将其挂起，而且在那里，打开着的端口和仍在
+流式返回的响应都不算活动。同一个保活机制在宿主有工作时让它保持运行。
+
 测量了什么、怎么测的，见
 [适配器的 README](../../packages/adapter-webextension)。
 
-## 8. 上线之前
+## 8. Firefox
+
+同样的脚本和页面可以在 Firefox 中运行。不同的是清单，以及后台是事件页而不是
+service worker。大多数 Firefox 扩展发布的是 Manifest V2：
+
+```json
+{
+  "manifest_version": 2,
+  "background": { "scripts": ["background.js"], "persistent": false },
+  "browser_action": { "default_title": "Open the assistant" },
+  "sidebar_action": {
+    "default_title": "Open the assistant",
+    "default_panel": "index.html"
+  },
+  "permissions": ["activeTab", "scripting"],
+  "optional_permissions": ["https://*/*", "http://*/*"],
+  "browser_specific_settings": {
+    "gecko": { "id": "assistant@example.com", "strict_min_version": "128.0" }
+  }
+}
+```
+
+Manifest V3 用 `"background": { "scripts": ["background.js"] }`，用 `action`
+代替 `browser_action`，并用 `optional_host_permissions` 代替
+`optional_permissions` 里的匹配模式。
+
+- **后台是同一个文件。** 和 Chrome 一样构建成一个经典脚本，并在顶层启动宿主。
+- **用 `browser`，不用 `chrome`。** 在 Manifest V2 中，Firefox 的 `chrome`
+  接受回调，不返回 promise。`browser` 在两个版本中都返回 promise。适配器和
+  `@pi-web/extension-tools` 在有 `browser` 时使用它；你自己的后台代码也应如此：
+  `const ext = globalThis.browser ?? chrome`。
+- **用侧栏代替侧边栏面板。** `sidebar_action` 显示同一个页面。没有
+  `chrome.sidePanel`，所以从工具栏按钮打开侧栏；按钮点击是用户操作，这是
+  Firefox 的要求：
+
+  ```ts
+  // Manifest V2 中是 `browserAction`，V3 中是 `action`。
+  (ext.action ?? ext.browserAction).onClicked.addListener(() =>
+    browser.sidebarAction.toggle(),
+  );
+  ```
+
+- **请求某个端点的主机权限。** Firefox 只在处理函数第一次 await 之前承认这次
+  点击，所以 `requestEndpointPermission` 必须是点击做的第一件事。
+  `ProviderSettings` 和 `Chat` 就是这样调用的。
+- **Manifest V3 的主机权限**从 Firefox 127 起在安装时授予，用户可以在附加组件
+  管理器中收回。按端点请求和 `canReach` 在两个版本中的用法相同。
+- **`scripting.executeScript`** 从 Firefox 102 起在 Manifest V2 中也有，所以
+  `contentTools: { inject }` 不需要别的调用。
+- **最低版本。** harness 需要 `AbortSignal.any`，Firefox 从 124 起支持；
+  `optional_host_permissions` 从 128 起才被读取。示例要求 128，它也是一个
+  延长支持版本（ESR）。
+- **内容脚本客户端**和网页里的聊天与 Chrome 中的一样，条件同第 6 节。
+
+示例两种都会构建：`examples/extension/dist-firefox-mv2` 和
+`dist-firefox-mv3`。在 `about:debugging`、此 Firefox、临时载入附加组件中加载
+任意一个。浏览器测试在 Firefox 中检查了什么、够不到什么，见
+[compatibility.zh-CN.md](../compatibility.zh-CN.md#firefox)。
+
+## 9. 上线之前
 
 - **权限要得越少越好。** 只要一个端点的主机权限，用 `activeTab` 而不是所有
   站点。商店审核会看清单。
@@ -241,5 +304,6 @@ Chrome 仍然可能停掉 worker：浏览器关闭时、扩展更新时，或内
 - **侧边栏开着时更新扩展**，会留下一个停在旧构建上的页面。如果协议版本变了，
   它的命令会被拒绝，返回 `UNSUPPORTED_VERSION` 和一条提示重新加载的消息。规则见
   [versioning.zh-CN.md](../versioning.zh-CN.md)。
-- **其他浏览器**没有测试过。已知的情况见
+- **其他浏览器。** 测试过 Chrome 和 Firefox，没有测试 Safari 和其他 Chromium
+  构建。已知的情况见
   [compatibility.zh-CN.md](../compatibility.zh-CN.md#浏览器)。

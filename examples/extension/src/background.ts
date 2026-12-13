@@ -21,13 +21,22 @@ function reply(input: string) {
   };
 }
 
+/**
+ * The extension API. Firefox's `browser` returns promises in Manifest V2 as
+ * well; its `chrome` does so only in Manifest V3.
+ */
+const ext: typeof chrome =
+  (globalThis as { browser?: typeof chrome }).browser ?? chrome;
+
 const store = createIndexedDBStore("pi-extension-document-demo");
 startExtensionHost({
   store,
-  // Providers the user adds on the options page. Model requests leave from this worker.
+  // Providers the user adds on the options page. Model requests leave from
+  // this background: Chrome's service worker, Firefox's event page.
   models: createProviderRegistry({
     store,
-    // A service worker cannot load code on demand, so every kind listed here is in its bundle.
+    // The background is one script that loads no code on demand, so every
+    // kind listed here is in its bundle.
     kinds: [openAICompatible],
     // Runs until the user picks a model, so the example works offline.
     fallback: createDemoModel({ reply }),
@@ -43,7 +52,7 @@ startExtensionHost({
   // On by default: while a run is going the worker stays awake, and only then.
   // The measurement in `e2e/lifetime.mjs` turns it off through its copy of
   // the manifest, to show what happens without it.
-  keepAlive: chrome.runtime.getManifest().version_name !== "no-keep-alive",
+  keepAlive: ext.runtime.getManifest().version_name !== "no-keep-alive",
 });
 
 /**
@@ -52,23 +61,35 @@ startExtensionHost({
  */
 function togglePageChat(tabId: number | undefined) {
   if (tabId === undefined) return;
-  void chrome.scripting
+  void ext.scripting
     .executeScript({ target: { tabId }, files: ["page-chat.js"] })
     // A browser page, or a tab the extension may not access.
     .catch(() => undefined);
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-  chrome.contextMenus.create({
+/** Firefox's sidebar, which takes the place of Chrome's side panel there. */
+const sidebar = (
+  globalThis as { browser?: { sidebarAction?: { toggle(): Promise<void> } } }
+).browser?.sidebarAction;
+// Chrome opens the side panel from the toolbar button by itself. Firefox
+// opens a sidebar only from a user action, and the button's click is one.
+if (sidebar)
+  // `action` in Manifest V3, `browserAction` in V2.
+  (ext.action ?? ext.browserAction)?.onClicked.addListener(
+    () => void sidebar.toggle(),
+  );
+
+ext.runtime.onInstalled.addListener(() => {
+  void ext.sidePanel?.setPanelBehavior({ openPanelOnActionClick: true });
+  ext.contextMenus.create({
     id: "page-chat",
     title: "在网页中打开助手",
     contexts: ["page", "selection"],
   });
 });
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+ext.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "page-chat") togglePageChat(tab?.id);
 });
-chrome.commands.onCommand.addListener((command, tab) => {
+ext.commands.onCommand.addListener((command, tab) => {
   if (command === "page-chat") togglePageChat(tab?.id);
 });

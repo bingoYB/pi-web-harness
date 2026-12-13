@@ -103,10 +103,12 @@ export declare function connectExtensionClient(): {
 
 ```ts
 /**
- * Ask the user to let the extension call one model endpoint. Chrome only
- * allows this from a user gesture in an extension page, so call it from the
- * click that saves the provider. The manifest must list the endpoint's scheme
- * under `optional_host_permissions`. Resolves to whether access was granted.
+ * Ask the user to let the extension call one model endpoint. Browsers allow
+ * this only from a user gesture in an extension page, and Firefox only before
+ * the handler awaits anything, so make it the first thing the click that
+ * saves the provider does. The manifest must list the endpoint's scheme under
+ * `optional_host_permissions`, or in Manifest V2 under `optional_permissions`.
+ * Resolves to whether access was granted.
  */
 export declare function requestEndpointPermission(baseUrl: string): Promise<boolean>;
 ```
@@ -210,10 +212,12 @@ export declare function connectExtensionClient(): {
 
 ```ts
 /**
- * Ask the user to let the extension call one model endpoint. Chrome only
- * allows this from a user gesture in an extension page, so call it from the
- * click that saves the provider. The manifest must list the endpoint's scheme
- * under `optional_host_permissions`. Resolves to whether access was granted.
+ * Ask the user to let the extension call one model endpoint. Browsers allow
+ * this only from a user gesture in an extension page, and Firefox only before
+ * the handler awaits anything, so make it the first thing the click that
+ * saves the provider does. The manifest must list the endpoint's scheme under
+ * `optional_host_permissions`, or in Manifest V2 under `optional_permissions`.
+ * Resolves to whether access was granted.
  */
 export declare function requestEndpointPermission(baseUrl: string): Promise<boolean>;
 ```
@@ -272,10 +276,11 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
         refuse?: readonly Command["type"][];
     };
     /**
-     * Keep the service worker awake while a run or a task is in progress, and
-     * only then. Chrome stops a worker that has seen no extension event for 30
-     * seconds, and a model that streams for longer than that, with no page
-     * connected, is such a worker. Default true.
+     * Keep the background awake while a run or a task is in progress, and only
+     * then. Chrome stops a service worker that has seen no extension event for
+     * 30 seconds, and Firefox suspends an event page that has been idle as long,
+     * even with a port open or a response still streaming. A model that streams
+     * for longer than that with no page connected is cut off. Default true.
      */
     keepAlive?: boolean;
 };
@@ -294,7 +299,11 @@ export declare function hasEndpointPermission(url: string): Promise<boolean>;
 ### startExtensionHost
 
 ```ts
-/** Register synchronously at the service worker's top level so Chrome can wake it. */
+/**
+ * The host, in the extension's background: Chrome's service worker, or
+ * Firefox's event page in Manifest V2 or V3. Call it synchronously at the
+ * top level of the background script, so the browser can wake it.
+ */
 export declare function startExtensionHost(options: ExtensionHostOptions): {
     /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
     client: {

@@ -53,7 +53,9 @@ const tools = [listTabs(), captureVisibleTab()];
 const needed = new Set(tools.flatMap((tool) => tool.permissions));
 ```
 
-A tool whose permission is missing fails with Chrome's own message, which the
-model reads and can pass on.
+A tool whose permission is missing fails with the browser's own message, which
+the model reads and can pass on. The tools work in Chrome and in Firefox, in
+Manifest V2 and V3: they call `browser` where it exists, whose calls return
+promises in Firefox's Manifest V2 as well.
 
 Part of [Pi Web Harness](../../README.md).

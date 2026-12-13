@@ -1,9 +1,10 @@
 # @pi-web/adapter-webextension
 
-Runs the harness in a Manifest V3 extension: the host in the service worker,
-clients in extension pages.
+Runs the harness in a browser extension: the host in the background, clients
+in extension pages and content scripts. The background is Chrome's service
+worker, or Firefox's event page in Manifest V2 or V3. See [Firefox](#firefox).
 
-In the service worker, at the top level:
+In the background script, at the top level:
 
 ```ts
 import { startExtensionHost } from "@pi-web/adapter-webextension/background";
@@ -37,14 +38,20 @@ client.disconnect();
 ## While the panel is closed
 
 Chrome stops an extension's service worker after 30 seconds without an
-extension event, and text arriving from a model is not such an event. A run
-that streams with no page connected would be cut off. So while a run or a task
-is in progress, and only then, the host calls an extension API every 20 seconds,
-which counts as activity. Measured on Chrome 155 with the offline demo model: a
+extension event, and text arriving from a model is not such an event. Firefox
+suspends an idle event page after 30 seconds too. A run that streams with no
+page connected would be cut off. So while a run or a task is in progress, and
+only then, the host calls an extension API every 20 seconds, which counts as
+activity in both browsers. Measured on Chrome 155 with the offline demo model: a
 run of 107 seconds with the panel closed was cut off after about 29 seconds
 without this, and completed with it
 ([measurement](../../docs/roadmap.md#v07-host-lifecycle-and-context)). A real
-streaming request was not measured.
+streaming request was not measured. In Firefox 159 an event page with nothing
+to do was suspended within 50 seconds, even with a content script's port open
+or a response still streaming, and one that made the call every 20 seconds was
+not. A run of a minute with no client connected completes in the Firefox
+browser test, and was interrupted after about 31 seconds with `keepAlive:
+false` ([details](../../docs/compatibility.md#firefox)).
 
 `keepAlive: false` turns it off. `onBusy(busy)` tells your own code when the
 host starts to have work and when it has none left.
@@ -77,7 +84,7 @@ provideContentTools([
 ```
 
 - The script connects when the background invites it, which happens when a run
-  starts, and only in the tab in front. It never wakes the service worker by
+  starts, and only in the tab in front. It never wakes the background by
   itself. The tools of other tabs are withdrawn at that moment.
 - `inject` names a file of the extension. A tab that does not have the script
   yet gets it when a run starts, if the extension may access the tab. That
@@ -129,13 +136,15 @@ client.disconnect();
 
 ## Reaching a model endpoint
 
-The service worker makes the model request, and needs host permission for the
+The background makes the model request, and needs host permission for the
 endpoint. With it the request is not subject to CORS. Declare the schemes in the
 manifest, then ask for one host at a time:
 
 ```json
 { "optional_host_permissions": ["https://*/*", "http://*/*"] }
 ```
+
+In Manifest V2 the same patterns go under `optional_permissions`.
 
 ```tsx
 // An extension page, in the click that saves a provider
@@ -145,7 +154,7 @@ const granted = await requestEndpointPermission("https://llm.example.com/v1");
 ```
 
 ```ts
-// The service worker
+// The background
 import {
   hasEndpointPermission,
   startExtensionHost,
@@ -162,13 +171,14 @@ startExtensionHost({
 ```
 
 `requestEndpointPermission` asks for the endpoint's scheme and host, on any
-port, because Chrome grants host access per host. Chrome only allows the request
-from a user gesture. With `canReach` set, a connection test answers
+port, because Chrome grants host access per host. Browsers allow the request
+only from a user gesture, and Firefox only before the handler awaits anything:
+make it the first thing the click does. With `canReach` set, a connection test answers
 `permission_required` when the grant is missing.
 
 | Entry point                               | For                                                                       |
 | ----------------------------------------- | ------------------------------------------------------------------------- |
-| `@pi-web/adapter-webextension/background` | The service worker. Pulls in the runtime.                                 |
+| `@pi-web/adapter-webextension/background` | The background. Pulls in the runtime.                                     |
 | `@pi-web/adapter-webextension/client`     | Extension pages. No runtime in the bundle.                                |
 | `@pi-web/adapter-webextension/content`    | Content scripts: tools for the host, and a client for interface in a page |
 
@@ -176,10 +186,29 @@ Behaviour worth knowing:
 
 - The host accepts connections only from the extension's own pages. Content
   scripts are refused, unless `contentTools` or `contentClients` is on.
-- The client reconnects with backoff when the worker restarts, then reloads the
-  sessions it is subscribed to.
+- The client reconnects with backoff when the background restarts, then reloads
+  the sessions it is subscribed to.
 - A request in flight when the port drops fails with `DISCONNECTED` and is not
   resent. Retry `runs.start` with the same `requestId` to stay idempotent.
 - When a page closes, the host cancels the tasks that page was waiting for.
+
+## Firefox
+
+The same entry points work in Firefox, in Manifest V2 and V3.
+
+- The background is an event page, `background.scripts`, with
+  `persistent: false` in Manifest V2. Start the host at its top level, as in
+  Chrome.
+- The adapter calls `browser` where it exists. In Manifest V2, Firefox's
+  `chrome` takes callbacks and returns no promise.
+- `scripting.executeScript`, which `contentTools.inject` uses, exists in
+  Manifest V2 too, from Firefox 102.
+- Optional hosts go under `optional_permissions` in Manifest V2, and under
+  `optional_host_permissions` in V3, which Firefox reads from 128.
+- The harness needs `AbortSignal.any`, in Firefox from 124.
+
+The [extension guide](../../docs/guides/extension.md#8-firefox) has the
+manifest and the sidebar, and
+[compatibility.md](../../docs/compatibility.md#firefox) what was run.
 
 Part of [Pi Web Harness](../../README.md). See the [architecture](../../docs/architecture.md) for how the packages fit together.

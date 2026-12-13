@@ -5,12 +5,12 @@
 [English](./README.md) · **简体中文**
 
 完全运行在浏览器里的 Agent Harness。它把
-[pi-agent-core](https://github.com/earendil-works/pi) 嵌入网页应用或 Manifest V3
-扩展，Agent 循环、工具、会话和存储都留在用户设备上，模型请求也从这里直接发出。
+[pi-agent-core](https://github.com/earendil-works/pi) 嵌入网页应用或浏览器扩展（Chrome 的
+Manifest V3，或 Firefox 的 V2 和 V3），Agent 循环、工具、会话和存储都留在用户设备上，模型请求也从这里直接发出。
 
 不需要搭建 Agent 后端。用户用自己的密钥，把 Agent 指向自己的模型端点。
 
-> **状态：v1.0 已完成构建，尚未发布。** 运行时、两个适配器、对话应用和示例都可运行，并在 Chrome 中有测试覆盖。
+> **状态：v1.0 已完成构建，尚未发布。** 运行时、两个适配器、对话应用和示例都可运行，并在 Chrome 中有测试覆盖；在 Firefox 中也有，扩展自身的页面除外。
 > 各包尚未发布到 npm。从 1.0 起哪些东西保持不变，见 [docs/versioning.zh-CN.md](./docs/versioning.zh-CN.md)。
 > 详见[当前可用的能力](#当前可用的能力)。
 
@@ -58,7 +58,7 @@ flowchart LR
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | 支持流式输出和工具调用的 Agent 循环                                  | 可用                                                                                                                                      |
 | 网页适配器，含多标签页协调                                           | 可用                                                                                                                                      |
-| MV3 扩展适配器，含自动重连的客户端                                   | 可用                                                                                                                                      |
+| 扩展适配器，含自动重连的客户端                                       | 可用：Chrome 的 Service Worker，Firefox 的事件页（Manifest V2 和 V3）                                                                     |
 | 会话持久化到 IndexedDB                                               | 可用，按最近使用排序，可重命名和删除                                                                                                      |
 | 幂等的 `run.start`、取消、中断运行恢复                               | 可用                                                                                                                                      |
 | 显式长期记忆（`put`、`search`、`delete`）                            | 可用                                                                                                                                      |
@@ -72,11 +72,11 @@ flowchart LR
 | 运行失败或取消后保留模型历史                                         | 可用，保留到最后一条完成的消息                                                                                                            |
 | 先询问再执行的工具、由页面或内容脚本提供的工具、HTTP 上的 MCP 服务器 | 支持。每次调用都有策略，对话里有确认提示，单条结果可增加的内容有上限。用脚本化的模型和 MCP 测试替身验证过，尚未用真实的模型和服务器验证。 |
 | 基于 A2UI 的生成式 UI（可选开启）                                    | 支持：模型写出的表单和选项，在 Host 中校验，在对话中绘制。只有两端都要求时才开启。                                                        |
-| 比标签页活得更久的运行、运行期间的输入、中断之后继续                 | 可用：SharedWorker 中的 Host、工作期间保持唤醒的 Service Worker，以及 `run.resume`。用离线演示模型做过测量。                              |
+| 比标签页活得更久的运行、运行期间的输入、中断之后继续                 | 可用：SharedWorker 中的 Host、工作期间保持唤醒的后台，以及 `run.resume`。用离线演示模型做过测量。                                         |
 | 长会话与图片                                                         | 可用：超出模型上下文窗口的会话会被摘要，输入可以带图片。用脚本化的模型验证过，尚未用真实模型验证。                                        |
 | 供应用使用的追踪钩子，没有遥测                                       | 有：`onTrace` 报告时间、结果和 token 数，不含内容                                                                                         |
 | 说明什么可能变化的策略、API 参考、威胁模型                           | 有：[版本策略](./docs/versioning.zh-CN.md)、[docs/api](./docs/api)、[威胁模型](./docs/threat-model.zh-CN.md)                              |
-| 浏览器                                                               | Chrome。Firefox 和 Safari 没有运行过：[已知情况](./docs/compatibility.zh-CN.md#浏览器)                                                    |
+| 浏览器                                                               | Chrome 和 Firefox：[运行过什么](./docs/compatibility.zh-CN.md#浏览器)。Safari 没有运行过。                                                |
 | npm 包                                                               | 尚未发布。各包已按将要发布的压缩包检查过，发布流程已写好但从未运行                                                                        |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
@@ -104,6 +104,8 @@ pnpm build:extension
 ```
 
 在 Chrome 或 Edge 116 及以上版本中，以“加载已解压的扩展程序”方式加载 `examples/extension/dist`。
+在 Firefox 128 及以上版本中，在 `about:debugging` 中把 `examples/extension/dist-firefox-mv2/manifest.json`（或 `-mv3` 的）
+作为临时附加组件加载；在那里面板位于侧栏中。
 打开一个普通网页，点击扩展图标授权访问该标签页，然后在侧边栏发送消息。
 面板会在读取页面之前先询问你。
 Provider 可以在侧边栏的设置中添加，也可以在扩展的选项页中添加，两者都会请求访问你所填写的主机。
@@ -141,7 +143,7 @@ const { id: runId } = await client.runs.start({ sessionId, input: "你好" });
 
 ### 在扩展中
 
-在 Service Worker 顶层启动 Host，这样 Chrome 才能唤醒它：
+在后台脚本（Chrome 的 Service Worker 或 Firefox 的事件页）顶层启动 Host，这样浏览器才能唤醒它：
 
 ```ts
 // background.ts
@@ -403,7 +405,7 @@ const client = connectSharedWorker(
 );
 ```
 
-在扩展中，Service Worker 会在运行进行期间保持唤醒，也只在这期间，所以关闭侧边栏不会打断运行。
+在扩展中，后台会在运行进行期间保持唤醒，也只在这期间，所以关闭侧边栏不会打断运行。
 
 Agent 工作时用户可以继续发消息，当前运行会接收它。被中断的运行可以继续。
 中断那一刻正在执行的工具调用可能已经生效，也可能没有，所以要先由用户逐个决定：
@@ -664,16 +666,18 @@ pnpm check:packages           # 打包每个包，并在工作区之外使用这
 pnpm docs:api                 # 公开 API 变化后重新生成 docs/api
 pnpm test:browser             # 在真实浏览器中运行冒烟测试，需先执行 pnpm build
 pnpm test:browser --web-only  # 跳过扩展用例
+pnpm test:firefox             # 在 Firefox 中运行同样的 Web 检查和扩展，需先执行 pnpm build
 pnpm format                   # 应用格式化和安全的 lint 修复
 ```
 
 浏览器测试会自动查找已安装的 Chromium、Chrome 或 Edge，也可以用 `CHROMIUM_PATH` 指定。
+Firefox 测试驱动已安装的 Firefox，可以用 `FIREFOX_PATH` 指定。
 约定见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
 
 ## 运行要求
 
 - 网页适配器需要安全上下文（HTTPS 或 `localhost`），并支持 Web Locks、IndexedDB 和 `BroadcastChannel`。
-- 扩展示例使用侧边栏 API，需要 Chrome 或 Edge 116 及以上版本。
+- 扩展示例在 Chrome 或 Edge 116 及以上版本中使用侧边栏 API，在 Firefox 128 及以上版本中使用侧栏。
 - 代码对浏览器的完整要求，以及哪些浏览器运行过，见
   [docs/compatibility.zh-CN.md](./docs/compatibility.zh-CN.md#浏览器)。
 

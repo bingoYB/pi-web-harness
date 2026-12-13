@@ -10,7 +10,13 @@ import {
   isHarnessEvent,
 } from "@pi-web/protocol";
 import { connect } from "./connection.js";
-import { CONTENT_PORT, INVITE, record, TOOLS_PORT } from "./wire.js";
+import {
+  CONTENT_PORT,
+  extensionApi,
+  INVITE,
+  record,
+  TOOLS_PORT,
+} from "./wire.js";
 
 export type { ClientTool } from "@pi-web/client";
 
@@ -96,7 +102,7 @@ export function provideContentTools(tools: ClientTool[]) {
 
   function offer() {
     if (port && provision) return provision.ready;
-    const next = chrome.runtime.connect({ name: TOOLS_PORT });
+    const next = extensionApi().runtime.connect({ name: TOOLS_PORT });
     port = next;
     next.onMessage.addListener((message: unknown) => {
       if (port !== next || !record(message)) return;
@@ -116,7 +122,7 @@ export function provideContentTools(tools: ClientTool[]) {
         );
     });
     next.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
+      void extensionApi().runtime.lastError;
       if (port === next) drop();
     });
     provision = provideTools(transport, tools);
@@ -130,7 +136,7 @@ export function provideContentTools(tools: ClientTool[]) {
   ) => {
     // Only this extension's own background invites.
     if (
-      sender.id !== chrome.runtime.id ||
+      sender.id !== extensionApi().runtime.id ||
       sender.tab ||
       !record(message) ||
       message.type !== INVITE
@@ -143,9 +149,10 @@ export function provideContentTools(tools: ClientTool[]) {
     // The answer comes later.
     return true;
   };
-  chrome.runtime.onMessage.addListener(onInvite);
+  const api = extensionApi();
+  api.runtime.onMessage.addListener(onInvite);
   return () => {
-    chrome.runtime.onMessage.removeListener(onInvite);
+    api.runtime.onMessage.removeListener(onInvite);
     const current = port;
     provision?.();
     drop();

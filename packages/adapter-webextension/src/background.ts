@@ -10,6 +10,7 @@ import { createRuntimeHost } from "@pi-web/runtime-host";
 import {
   CONTENT_PORT,
   endpointPattern,
+  extensionApi,
   INVITE,
   PORT_NAME,
   record,
@@ -63,15 +64,16 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
    */
   contentClients?: boolean | { refuse?: readonly Command["type"][] };
   /**
-   * Keep the service worker awake while a run or a task is in progress, and
-   * only then. Chrome stops a worker that has seen no extension event for 30
-   * seconds, and a model that streams for longer than that, with no page
-   * connected, is such a worker. Default true.
+   * Keep the background awake while a run or a task is in progress, and only
+   * then. Chrome stops a service worker that has seen no extension event for
+   * 30 seconds, and Firefox suspends an event page that has been idle as long,
+   * even with a port open or a response still streaming. A model that streams
+   * for longer than that with no page connected is cut off. Default true.
    */
   keepAlive?: boolean;
 };
 
-/** How often the worker makes a call to the extension API while it has work, in milliseconds. */
+/** How often the background makes a call to the extension API while it has work, in milliseconds. */
 const KEEP_ALIVE = 20_000;
 
 /** How long the content script of a tab may take to offer its tools when a run starts. */
@@ -82,10 +84,16 @@ const INVITE_TIMEOUT = 1000;
  * as `canReach`, so that a failed connection test can name a missing permission.
  */
 export function hasEndpointPermission(url: string): Promise<boolean> {
-  return chrome.permissions.contains({ origins: [endpointPattern(url)] });
+  return extensionApi().permissions.contains({
+    origins: [endpointPattern(url)],
+  });
 }
 
-/** Register synchronously at the service worker's top level so Chrome can wake it. */
+/**
+ * The host, in the extension's background: Chrome's service worker, or
+ * Firefox's event page in Manifest V2 or V3. Call it synchronously at the
+ * top level of the background script, so the browser can wake it.
+ */
 export function startExtensionHost(options: ExtensionHostOptions) {
   const {
     databaseName,
@@ -114,7 +122,10 @@ export function startExtensionHost(options: ExtensionHostOptions) {
       // Any call to an extension API counts as activity. This one does nothing else.
       if (busy)
         awake = setInterval(
-          () => void chrome.runtime.getPlatformInfo().catch(() => undefined),
+          () =>
+            void extensionApi()
+              .runtime.getPlatformInfo()
+              .catch(() => undefined),
           KEEP_ALIVE,
         );
     },
@@ -127,7 +138,8 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     if (event.run.status === "running") running.add(event.sessionId);
     else running.delete(event.sessionId);
   });
-  const extensionRoot = chrome.runtime.getURL("");
+  const api = extensionApi();
+  const extensionRoot = api.runtime.getURL("");
   /** Which connection provides the tools of a provider. An invocation goes to that one only. */
   const owners = new Map<string, chrome.runtime.Port>();
   /** Content-script connections, with the tab each is in and how to close it. */
@@ -142,8 +154,9 @@ export function startExtensionHost(options: ExtensionHostOptions) {
    * that reads the page reads the page the user is looking at.
    */
   async function invite() {
+    const { tabs, scripting } = extensionApi();
     try {
-      const [tab] = await chrome.tabs.query({
+      const [tab] = await tabs.query({
         active: true,
         lastFocusedWindow: true,
       });
@@ -156,7 +169,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
       if (tabId === undefined) return;
       const ask = () =>
         Promise.race([
-          chrome.tabs.sendMessage(tabId, { type: INVITE }, { frameId: 0 }),
+          tabs.sendMessage(tabId, { type: INVITE }, { frameId: 0 }),
           new Promise((resolve) => setTimeout(resolve, INVITE_TIMEOUT)),
         ]);
       try {
@@ -164,7 +177,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
       } catch (missing) {
         // Nothing in the tab listens. Put the script there if the extension may.
         if (!inject) throw missing;
-        await chrome.scripting.executeScript({
+        await scripting.executeScript({
           target: { tabId },
           files: [inject],
         });
@@ -183,7 +196,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     const inPage = port.name === CONTENT_PORT;
     if (!restricted && !inPage && port.name !== PORT_NAME) return;
     const admitted =
-      sender?.id === chrome.runtime.id &&
+      sender?.id === api.runtime.id &&
       (restricted
         ? Boolean(contentTools)
         : inPage
@@ -327,12 +340,12 @@ export function startExtensionHost(options: ExtensionHostOptions) {
     port.onDisconnect.addListener(detach);
   }
 
-  chrome.runtime.onConnect.addListener(attach);
+  api.runtime.onConnect.addListener(attach);
   return {
     /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
     client: createClient(host),
     async dispose() {
-      chrome.runtime.onConnect.removeListener(attach);
+      api.runtime.onConnect.removeListener(attach);
       unwatch();
       clearInterval(awake);
       for (const port of ports) port.disconnect();

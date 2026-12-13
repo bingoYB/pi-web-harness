@@ -6,14 +6,16 @@
 
 An agent harness that runs entirely in the browser. It embeds
 [pi-agent-core](https://github.com/earendil-works/pi) in a web application or a
-Manifest V3 extension, so the agent loop, tools, sessions and storage all live
-on the user's device and the model is called straight from there.
+browser extension, Chrome's Manifest V3 or Firefox's V2 and V3, so the agent
+loop, tools, sessions and storage all live on the user's device and the model
+is called straight from there.
 
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
 > **Status: v1.0 is built and not released.** The runtime, both adapters, the
-> chat app and the examples work and are covered by tests, in Chrome. The
+> chat app and the examples work and are covered by tests in Chrome, and in
+> Firefox except for the extension's own pages. The
 > packages are not published to npm yet. What stays the same from 1.0 on is in
 > [docs/versioning.md](./docs/versioning.md). See
 > [what works today](#what-works-today).
@@ -67,7 +69,7 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Agent loop with streaming and tool calls                                               | Yes                                                                                                                                                                 |
 | Web adapter with multi-tab coordination                                                | Yes                                                                                                                                                                 |
-| MV3 extension adapter with reconnecting client                                         | Yes                                                                                                                                                                 |
+| Extension adapter with reconnecting clients                                            | Yes: Chrome's service worker, Firefox's event page in Manifest V2 and V3                                                                                            |
 | Sessions persisted in IndexedDB                                                        | Yes, listed by last use, renamed and deleted                                                                                                                        |
 | Idempotent `run.start`, cancellation, interrupted-run recovery                         | Yes                                                                                                                                                                 |
 | Explicit long-term memory (`put`, `search`, `delete`)                                  | Yes                                                                                                                                                                 |
@@ -81,11 +83,11 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | Model history kept when a run fails or is cancelled                                    | Yes, up to the last finished message                                                                                                                                |
 | Tools that ask first, tools a page or a content script provides, MCP servers over HTTP | Yes. A policy for every call, a prompt in the chat, a cap on what a result may add. Checked with a scripted model and a fixture MCP server, not yet with real ones. |
 | Generative UI through A2UI, opt-in                                                     | Yes: forms and choices the model writes, checked in the host and drawn in the chat. Off unless both ends ask for it.                                                |
-| Runs that outlive a tab, input during a run, going on after an interruption            | Yes: a host in a SharedWorker, a service worker kept awake while it works, and `run.resume`. Measured with the offline demo model.                                  |
+| Runs that outlive a tab, input during a run, going on after an interruption            | Yes: a host in a SharedWorker, a background kept awake while it works, and `run.resume`. Measured with the offline demo model.                                      |
 | Long sessions and images                                                               | Yes: a session that outgrows the model's context window is summarized, and an input can carry images. Checked with a scripted model, not yet with real ones.        |
 | A tracing hook for the application, and no telemetry                                   | Yes: `onTrace` reports times, outcomes and token counts, and no content                                                                                             |
 | A policy for what may change, an API reference, a threat model                         | Yes: [versioning](./docs/versioning.md), [docs/api](./docs/api), [threat model](./docs/threat-model.md)                                                             |
-| Browsers                                                                               | Chrome. Firefox and Safari were not run: [what is known](./docs/compatibility.md#browsers)                                                                          |
+| Browsers                                                                               | Chrome and Firefox: [what was run](./docs/compatibility.md#browsers). Safari was not run.                                                                           |
 | npm packages                                                                           | Not yet. The packages are checked as the archives that would be published, and the release workflow is written and has not been run                                 |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
@@ -116,7 +118,9 @@ pnpm build:extension
 ```
 
 Load `examples/extension/dist` as an unpacked extension in Chrome or Edge 116 or
-newer. Open an ordinary web page, click the extension icon to grant access to
+newer. In Firefox 128 or newer, load
+`examples/extension/dist-firefox-mv2/manifest.json`, or the `-mv3` one, in
+`about:debugging` as a temporary add-on; the panel is in the sidebar there. Open an ordinary web page, click the extension icon to grant access to
 that tab, and send a message from the side panel. The panel asks before the
 page is read. Providers are added in the
 panel's settings or on the extension's options page. Either asks for access to
@@ -156,7 +160,8 @@ const { id: runId } = await client.runs.start({ sessionId, input: "Hello" });
 
 ### In an extension
 
-Start the host at the top level of the service worker, so Chrome can wake it:
+Start the host at the top level of the background script, Chrome's service
+worker or Firefox's event page, so the browser can wake it:
 
 ```ts
 // background.ts
@@ -441,7 +446,7 @@ const client = connectSharedWorker(
 );
 ```
 
-In an extension the service worker is kept awake while a run is going, and only
+In an extension the background is kept awake while a run is going, and only
 then, so a run survives a closed side panel.
 
 A user can send more while the agent works, and the run takes it. A run that
@@ -723,11 +728,13 @@ pnpm check:packages           # pack every package and use the archives outside 
 pnpm docs:api                 # write docs/api again after a change to the public API
 pnpm test:browser             # smoke test in a real browser, after pnpm build
 pnpm test:browser --web-only  # skip the extension case
+pnpm test:firefox             # the same web checks and the extension in Firefox, after pnpm build
 pnpm format                   # apply formatting and safe lint fixes
 ```
 
 The browser test looks for an installed Chromium, Chrome or Edge. Set
-`CHROMIUM_PATH` to choose one. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the
+`CHROMIUM_PATH` to choose one. The Firefox test drives an installed Firefox,
+`FIREFOX_PATH` to choose one. See [CONTRIBUTING.md](./CONTRIBUTING.md) for the
 conventions.
 
 ## Requirements
@@ -735,7 +742,7 @@ conventions.
 - A secure context (HTTPS or `localhost`) with Web Locks, IndexedDB and
   `BroadcastChannel` for the web adapter.
 - Chrome or Edge 116 or newer for the extension example, which uses the side
-  panel API.
+  panel API there, or Firefox 128 or newer, where it uses the sidebar.
 - Everything the code needs from a browser, and which browsers it was run in,
   is in [docs/compatibility.md](./docs/compatibility.md#browsers).
 

@@ -90,3 +90,14 @@ it("captures, lists and activates tabs through the browser's own calls", async (
     "tabId",
   );
 });
+
+it("uses Firefox's promise-returning `browser` where there is one", async () => {
+  // In Firefox's Manifest V2, `chrome` takes callbacks and returns nothing.
+  vi.stubGlobal("chrome", { tabs: { query: () => undefined } });
+  vi.stubGlobal("browser", {
+    tabs: { query: vi.fn(async () => [{ id: 3, active: true, title: "Fx" }]) },
+  });
+  expect((await listTabs().execute("e", {})).content).toEqual([
+    { type: "text", text: "id 3 | in front | Fx | (address not available)" },
+  ]);
+});

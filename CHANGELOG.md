@@ -183,6 +183,18 @@ then, anything may change between minor versions.
   name an extension page in a frame as the more isolated choice. The extension
   example draws the chat in the page from its context menu or a shortcut, and
   the browser test runs it under a strict Content Security Policy.
+- Firefox, for extensions in Manifest V2 and V3 and for the web app.
+  `@pi-web/adapter-webextension` and `@pi-web/extension-tools` call `browser`
+  where it exists, because Firefox's `chrome` returns no promises in Manifest
+  V2, and the host runs in Firefox's event page as in Chrome's service worker.
+  The keep-alive holds an event page too: Firefox suspends one after 30 idle
+  seconds even with a port open or a response streaming, as measured. The
+  extension example builds `dist-firefox-mv2` and `dist-firefox-mv3`, with a
+  sidebar for the side panel. `pnpm test:firefox` runs every web check of the
+  browser test in a stock Firefox over WebDriver BiDi, and both extension
+  builds through the chat inside a page, with a run of a minute that no client
+  watches. CI has a Firefox job. The extension guide, the compatibility page
+  and the READMEs say what differs and what was run.
 - `onTrace` on the host: the times, outcomes and token counts of runs, model
   requests, tool calls, summaries and tasks, for the application's own
   tracing. No content, and nothing is sent anywhere by the harness.

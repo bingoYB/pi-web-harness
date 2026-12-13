@@ -294,3 +294,54 @@ it("asks for host access to exactly the endpoint's host", async () => {
     origins: ["https://gateway.example.com/*"],
   });
 });
+
+it("uses Firefox's `browser`, whose calls return promises in Manifest V2 as well", async () => {
+  vi.useFakeTimers();
+  // In Firefox's Manifest V2, `chrome` takes callbacks and returns nothing.
+  vi.stubGlobal("chrome", {
+    runtime: { id: "fx", getPlatformInfo: () => undefined },
+    permissions: { contains: () => undefined, request: () => undefined },
+  });
+  const onConnect = new Signal<ReturnType<typeof port>>();
+  const getPlatformInfo = vi.fn(async () => ({}));
+  const panel = port("moz-extension://8c0f/index.html");
+  const connect = vi.fn(() => panel);
+  vi.stubGlobal("browser", {
+    runtime: {
+      id: "fx",
+      getURL: () => "moz-extension://8c0f/",
+      onConnect,
+      getPlatformInfo,
+      connect,
+    },
+    permissions: {
+      contains: vi.fn(async () => true),
+      request: vi.fn(async () => true),
+    },
+  });
+  const host = startExtensionHost({ store: {} } as ExtensionHostOptions);
+  // A sidebar of the extension is admitted by its moz-extension: address.
+  const sidebar = {
+    ...port("moz-extension://8c0f/index.html"),
+    sender: { id: "fx", url: "moz-extension://8c0f/index.html" },
+  };
+  onConnect.fire(sidebar);
+  expect(sidebar.disconnect).not.toHaveBeenCalled();
+  hostOptions.onBusy?.(true);
+  await vi.advanceTimersByTimeAsync(21_000);
+  expect(getPlatformInfo).toHaveBeenCalledOnce();
+  hostOptions.onBusy?.(false);
+  expect(await hasEndpointPermission("https://api.example.com/v1")).toBe(true);
+  expect(await requestEndpointPermission("https://api.example.com/v1")).toBe(
+    true,
+  );
+  const client = connectExtensionClient();
+  expect(connect).toHaveBeenCalledWith({ name: PORT_NAME });
+  // Firefox says why a port closed on the port, not in `lastError`.
+  const pending = client.sessions.list();
+  Object.assign(panel, { error: { message: "Background page closed" } });
+  panel.onDisconnect.fire();
+  await expect(pending).rejects.toThrow("Background page closed");
+  client.disconnect();
+  await host.dispose();
+});

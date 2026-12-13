@@ -215,6 +215,7 @@ point above is known. It is not in the test.
 - The accessibility of the approval prompt was checked by axe-core, not with a
   screen reader. A prompt that cannot be understood cannot be answered well.
   A card the application draws in its place is its own to check.
-- Browsers other than Chrome.
+- Safari, and Chromium builds other than Chrome. In Firefox the web app and
+  the chat inside a page were run, the extension's own pages were not.
 - A compromised renderer was reasoned about, not attempted. The browser test
   shows what an ordinary page observes of the chat in a content script.

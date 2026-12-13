@@ -42,6 +42,10 @@ Checked on 2026-12-10 with Chrome 155, by the browser smoke test
 | Local OpenAI-compatible fixture with CORS headers    | Completion                             | Completion                       |
 | Local OpenAI-compatible fixture without CORS headers | Refused, reported as `blocked_by_cors` | Completion, with host permission |
 
+The web app column was the same in Firefox 159 on 2026-12-14, by
+`pnpm test:firefox`. The extension column was not checked in Firefox: the
+provider settings are an extension page, which the Firefox test cannot open.
+
 No hosted endpoint has been checked with a real key yet. That run is the open
 item of the v0.2 milestone.
 
@@ -96,15 +100,17 @@ address elsewhere on the network. Browsers block that as mixed content.
 
 ## Browsers
 
-Everything in this repository was run in Chrome, and in no other browser.
+Chrome and Firefox were run. Safari and Chromium builds other than Chrome were
+not.
 
-| Browser                        | Web app                                           | Extension                                                  |
-| ------------------------------ | ------------------------------------------------- | ---------------------------------------------------------- |
-| Chrome 155 on macOS            | The whole browser test, on 2026-12-13             | The whole browser test, on 2026-12-13                      |
-| Chrome stable on Linux, in CI  | The web half of the browser test, on every change | Not run. The CI browser cannot load an unpacked extension. |
-| Edge and other Chromium builds | Not run                                           | Not run                                                    |
-| Firefox                        | Not run                                           | Not run. It would need changes, see below.                 |
-| Safari                         | Not run                                           | Not run                                                    |
+| Browser                        | Web app                                                     | Extension                                                                                                |
+| ------------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Chrome 155 on macOS            | The whole browser test, on 2026-12-13                       | The whole browser test, on 2026-12-13                                                                    |
+| Chrome stable on Linux, in CI  | The web half of the browser test, on every change           | Not run. The CI browser cannot load an unpacked extension.                                               |
+| Firefox 159 on macOS           | Every check of the web half of the browser test, 2026-12-14 | Manifest V2 and V3: the chat inside a page, and a run of a minute with no client, 2026-12-14. See below. |
+| Firefox on Linux, in CI        | The Firefox job, written and not yet run                    | The same job                                                                                             |
+| Edge and other Chromium builds | Not run                                                     | Not run                                                                                                  |
+| Safari                         | Not run                                                     | Not run                                                                                                  |
 
 ### What the code needs from a browser
 
@@ -121,37 +127,106 @@ MDN counts a feature as present in all the browsers it tracks.
 | Shadow DOM                 | The chat app                                                      | Required by the chat app. The hooks work without it.                                   | Long before the others                              |
 | `SharedWorker`             | A host that outlives the tab that started a run                   | Optional. Run the host in the page, as the example does where there is no such worker. | May 2026, and MDN notes that support varies in part |
 
-### Firefox and Safari: an assessment, not a result
+### Firefox
+
+Run on 2026-12-14 with Firefox 159.0.1 on macOS, by `pnpm test:firefox`
+(`e2e/firefox-smoke.mjs`). Playwright 1.65 drives a stock Firefox over
+WebDriver BiDi, and the test installs the extension as a temporary add-on over
+Firefox's remote debugging protocol.
+
+**Web app.** Every check of the web half of the Chrome browser test passed,
+with the same fixtures: a tool run and the transcript after a reload, the
+gateway, a provider added and tested, the connection test's reasons (401, 404,
+CORS, unreachable, 429, wrong API, CSP), the page without a framework, the
+custom element, style isolation, the strictest Content Security Policy,
+generated interface, approvals, a tool of the page and of an MCP server, an
+interrupted run, images, compaction, the SharedWorker host, the keyboard,
+following the output, and the accessibility audit. So the two ways of telling
+a refused request apart, which were only seen in Chrome before, work in
+Firefox too.
+
+Four things in the test differ from the Chrome run. They are about the test
+driver and the headless browser, not the harness:
+
+- Playwright's `fill`, and `keyboard.type` for characters that are not on the
+  keyboard, set a field's value from script after React's value tracker has
+  seen it, so React never hears of it. The test sets the value once more past
+  the tracker and sends `input` again. Typing on a keyboard is not affected.
+- A route handler gets no request body over BiDi. The test copies a page's
+  same-origin POST body into a header, where the handler reads it.
+- Tab past the page's last control, which on the example's page is in the
+  chat's shadow root, takes the focus out of the page. Headless, the page does
+  not get it back: keys still arrive, and no button acts on them. The keyboard
+  check runs on the same page with a button after the chat.
+- Headless Firefox follows the system's dark appearance, so the test asks for
+  the light one, whose colours the checks compare.
+
+**Extension.** The example's Firefox builds, `dist-firefox-mv2` (an event page,
+`persistent: false`) and `dist-firefox-mv3` (background scripts), each in a
+Firefox of its own:
+
+- The chat inside a web page, as a content-script client of the event page, on
+  a page under the strictest policy: a run that read the page through a tool
+  put into the tab with `scripting.executeScript`, after an approval; the
+  session after a reload; keys kept from the page's bubbling listeners; no
+  policy violation.
+- A run of a minute, the demo model counting to 1,200, with the chat closed and
+  no client connected. It completed: the host's keep-alive held the event page
+  past its 30 seconds of idle time. The same run with the keep-alive off, in a
+  one-off control outside the test, was interrupted at 621, about 31 seconds
+  in.
+
+BiDi cannot open a `moz-extension:` page, so the sidebar, the options page and
+the provider settings were not run in Firefox. They are the same pages as in
+Chrome, but `permissions.request` from them, and the toolbar button that opens
+the sidebar, were not seen working there.
+
+**How long an event page lives.** Measured on 2026-12-14 in Firefox 159 with a
+probe extension of its own: a Manifest V2 event page, woken by a message from a
+content script, then left alone.
+
+| What the background did                              | After                                   |
+| ---------------------------------------------------- | --------------------------------------- |
+| Nothing                                              | Suspended within 50 seconds             |
+| `browser.runtime.getPlatformInfo()` every 20 seconds | Still the same page after 75 seconds    |
+| Nothing, with a content script's port open           | Suspended within 50 seconds             |
+| Read a response that sent a chunk every 5 seconds    | Suspended within 50 seconds, stream cut |
+
+So in Firefox, as in Chrome, a run is held by the keep-alive and by nothing
+else. Playwright's BiDi connection did not keep the page alive: the first row
+is the control.
+
+**What Firefox needs that Chrome does not.** The adapter and
+`@pi-web/extension-tools` call `browser` where it exists: in Manifest V2,
+Firefox's `chrome` takes callbacks and returns no promise. Everything else is
+in the extension's own code and manifest, and the
+[extension guide](./guides/extension.md#8-firefox) lists it: an event page, a
+sidebar for the side panel, Manifest V2's keys, and a version floor.
+`AbortSignal.any` is in Firefox from 124, and `optional_host_permissions` from
+128; the example asks for 128. Only 159 was run.
+
+### Safari: an assessment, not a result
 
 Nothing below was run. It is read from the table above and from MDN's
 extension documentation, and it is here so that the gap is known, not to claim
 support.
 
 **Web app.** The packages use nothing outside the table, so by the dates a
-current Firefox or Safari has what the host and the chat need. What is most
-likely to differ:
+current Safari has what the host and the chat need. What is most likely to
+differ:
 
 - How a refused request looks to the page. The connection test tells
   `blocked_by_cors` from `unreachable` by a second request made without CORS,
   and `blocked_by_csp` by the browser's policy-violation event. Both are
-  standard behaviour, and both were only seen working in Chrome.
+  standard behaviour, seen working in Chrome and Firefox.
 - Safari removes script-writable storage of a site the user has not used for
   seven days, according to WebKit's published tracking-prevention policy.
   Sessions and sealed keys are such storage.
 - `SharedWorker` in mobile browsers, which is why the example falls back.
 
-**Extension.** This target is Chrome only today.
-
-- Firefox does not support `background.service_worker`, according to MDN: a
-  Manifest V3 extension there has background scripts in an event page.
-  `startExtensionHost` does not ask what kind of context it is in, but it was
-  never started in one of those.
-- The example opens in Chrome's side panel (`side_panel`, `chrome.sidePanel`).
-  Firefox has a different key for a sidebar, `sidebar_action`.
-- Safari supports `background.service_worker`, according to MDN. An extension
-  for Safari is packaged inside an app, which this repository does not build.
-- `scripting.executeScript`, which puts the content script into a tab, is
-  documented for Firefox 101 and later and for Safari.
+**Extension.** Safari supports `background.service_worker`, according to MDN,
+and `scripting.executeScript`. An extension for Safari is packaged inside an
+app, which this repository does not build.
 
 The example's manifest asks for Chrome 116 or later. It was run on 155.
 

@@ -25,6 +25,7 @@ pnpm check
 | `pnpm test:watch`      | Run unit tests in watch mode                                               |
 | `pnpm build`           | Build every package and example                                            |
 | `pnpm test:browser`    | Run the browser smoke test against the built examples                      |
+| `pnpm test:firefox`    | Run the web checks and the extension's Firefox builds in Firefox           |
 | `pnpm check`           | Lint, type-check, test, build, and check the bundles and the API reference |
 | `pnpm check:packages`  | Pack every package and use the archives outside the workspace              |
 | `pnpm docs:api`        | Write `docs/api` again from the build                                      |
@@ -35,6 +36,12 @@ The browser smoke test needs `pnpm build` first and an installed Chromium,
 Chrome or Edge. Set `CHROMIUM_PATH` to choose the executable. Pass `--web-only`
 to skip the extension case, which needs a browser that can load an unpacked
 extension over the DevTools protocol.
+
+The Firefox test needs `pnpm build` first and an installed Firefox. Set
+`FIREFOX_PATH` to choose the executable. Playwright drives it over WebDriver
+BiDi, which cannot open an extension's own pages, so the extension is checked
+through the chat inside a page. `e2e/firefox-driver.mjs` says what the test
+does differently from the Chrome one, and why.
 
 ## Layout
 

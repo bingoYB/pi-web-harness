@@ -37,8 +37,8 @@ export declare function readSelection(): ClientTool;
 /**
  * Tools for an extension's background. Give them to the host as `tools`.
  * Each says which manifest permissions it needs, in `permissions`. A tool
- * whose permission is missing fails with Chrome's own message, which the
- * model reads.
+ * whose permission is missing fails with the browser's own message, which
+ * the model reads. They work in Chrome and in Firefox, in Manifest V2 and V3.
  */
 export type ExtensionTool = HostTool & {
     /** What the manifest must grant for the tool to work. */

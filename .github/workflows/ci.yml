@@ -72,3 +72,25 @@ jobs:
       - run: pnpm test:browser --web-only
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
+
+  firefox:
+    name: Browser smoke (Firefox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The runner image has a stock Firefox. Playwright drives it over
+      # WebDriver BiDi, and the test installs the example extension's Firefox
+      # builds as temporary add-ons, so the extension half runs here too.
+      - name: Find Firefox
+        run: |
+          firefox="$(readlink -f "$(command -v firefox)")"
+          "$firefox" --version
+          echo "FIREFOX_PATH=$firefox" >> "$GITHUB_ENV"
+      - run: pnpm test:firefox

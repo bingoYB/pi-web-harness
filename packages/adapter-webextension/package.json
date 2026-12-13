@@ -1,7 +1,7 @@
 {
   "name": "@pi-web/adapter-webextension",
   "version": "0.1.0",
-  "description": "Browser extension adapter for Pi Web Harness: a Manifest V3 service worker host and a reconnecting page client.",
+  "description": "Browser extension adapter for Pi Web Harness: a background host for Chrome's service worker and Firefox's event page, and reconnecting clients for extension pages and content scripts.",
   "keywords": [
     "pi",
     "agent",
@@ -9,7 +9,8 @@
     "llm",
     "webextension",
     "manifest-v3",
-    "chrome-extension"
+    "chrome-extension",
+    "firefox-addon"
   ],
   "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/adapter-webextension#readme",
   "bugs": "https://github.com/bingoYB/pi-web-harness/issues",

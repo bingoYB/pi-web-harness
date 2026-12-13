@@ -7,7 +7,7 @@ import {
   isHarnessEvent,
   PROTOCOL_VERSION,
 } from "@pi-web/protocol";
-import { record } from "./wire.js";
+import { extensionApi, record } from "./wire.js";
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -102,8 +102,8 @@ export function connect(name: string, options: ConnectOptions = {}) {
   function open(): chrome.runtime.Port {
     if (closed) throw new Error("Extension client was disconnected");
     if (port) return port;
-    if (options.content && !chrome.runtime?.id) throw orphaned();
-    const next = chrome.runtime.connect({ name });
+    if (options.content && !extensionApi()?.runtime?.id) throw orphaned();
+    const next = extensionApi().runtime.connect({ name });
     port = next;
     next.onMessage.addListener((message: unknown) => {
       if (port !== next || !record(message)) return;
@@ -126,11 +126,14 @@ export function connect(name: string, options: ConnectOptions = {}) {
       }
     });
     next.onDisconnect.addListener(() => {
-      const message = chrome.runtime.lastError?.message;
+      // Chrome reports why in `lastError`, Firefox on the port.
+      const message =
+        extensionApi().runtime.lastError?.message ??
+        (next as { error?: { message?: string } }).error?.message;
       if (port !== next) return;
       port = undefined;
       rejectPending(message ?? "Extension host disconnected");
-      if (options.content && !chrome.runtime?.id) orphaned();
+      if (options.content && !extensionApi()?.runtime?.id) orphaned();
       else scheduleReconnect();
     });
     if (connectedBefore) {

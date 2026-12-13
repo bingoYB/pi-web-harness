@@ -215,7 +215,7 @@ flowchart LR
   subgraph Pages["Extension pages"]
     UI["UI"] --> EC["connectExtensionClient()"]
   end
-  subgraph SW["Service worker"]
+  subgraph SW["Background: service worker or event page"]
     BG["startExtensionHost()"] --> H["Runtime host"]
     H --> T["Tools using chrome.* APIs"]
   end
@@ -227,9 +227,12 @@ flowchart LR
 ```
 
 Extension pages are the side panel, a popup or the options page.
-`startExtensionHost` is called at the top level of the service worker. It must
-register `chrome.runtime.onConnect` synchronously, because that is what lets
-Chrome start the worker when a page connects.
+`startExtensionHost` is called at the top level of the background: Chrome's
+service worker, or Firefox's event page in Manifest V2 or V3. It must register
+`runtime.onConnect` synchronously, because that is what lets the browser start
+the background when a page connects. The adapter calls the extension API
+through `browser` where it exists, and `chrome` otherwise: in Manifest V2,
+Firefox's `chrome` takes callbacks and returns no promise.
 
 - **Admission.** The host accepts a port only if it carries the harness port
   name, its sender is this extension, and its sender URL is under the
@@ -279,6 +282,12 @@ calls `chrome.runtime.getPlatformInfo()` every 20 seconds, which counts as
 activity. Between runs it does nothing, so the worker sleeps as before.
 `keepAlive: false` turns it off. The measurement is in the
 [roadmap](roadmap.md#v07-host-lifecycle-and-context).
+
+Firefox suspends an event page after 30 idle seconds as well, and there an
+open port or a response that is still streaming does not count as activity
+either. The same call holds it: a run of a minute with no client completes in
+the Firefox browser test, and stopped after about 31 seconds without it
+([compatibility.md](./compatibility.md#firefox)).
 
 ### 4.3 Web application with a SharedWorker host
 
@@ -2048,6 +2057,14 @@ The strict pages of the browser test also require Trusted Types, with no
 policy allowed for the chat and one, `lit-html`, for the page with generated
 interface.
 
+`e2e/firefox-smoke.mjs` runs the same web checks in Firefox, and the example
+extension's Firefox builds, Manifest V2 and V3, each installed as a temporary
+add-on. Playwright drives a stock Firefox over WebDriver BiDi, which cannot
+open an extension's own pages, so the extension is checked through the chat
+inside a page, and with a run of a minute that no client watches. Where the
+test driver behaves differently in Firefox, `e2e/firefox-driver.mjs` makes up
+for it and says why.
+
 `e2e/bench-sessions.mjs` is a measurement like `e2e/lifetime.mjs`: it fills a
 session with up to 50,000 messages and reports how long the page, a switch of
 session and a run take. Its numbers are in the
@@ -2058,40 +2075,40 @@ session and a run take. Its numbers are in the
 These are properties of the current design, not bugs to be patched one by one.
 Each maps to a milestone in [roadmap.md](./roadmap.md).
 
-| Limitation                                                           | Effect                                                                                                                            |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Only API keys can be stored through the protocol                     | No OAuth sign-in for providers that offer one                                                                                     |
-| Passphrase mode has no protocol and no UI                            | The application asks for the passphrase itself, and a service worker needs it again after every restart                           |
-| `ProviderSettings` does not offer built-in providers                 | They are enabled through `client.providers.put`                                                                                   |
-| The headers a client library adds cannot be switched off             | An endpoint whose CORS policy refuses them cannot be reached from the web target                                                  |
-| Unknown model limits fall back to fixed defaults                     | A long conversation on a small model fails at the provider, and long replies stop at 4,096 tokens until the user states the limit |
-| A connection test with a model is a real request                     | It costs a few tokens                                                                                                             |
-| A lost event is noticed when the next one arrives                    | If the last event of a run is lost, a client shows the run as running until it loads the session again                            |
-| A tab that does not own a run resynchronizes from the store          | After a missed event it can lag by up to a second, until the owner's next write                                                   |
-| A host cannot rename or delete a session while another host runs it  | The command fails with `SESSION_BUSY` in the other tab                                                                            |
-| `session.get` returns every message                                  | A very long session is loaded and sent whole when it is opened. Measured: 50,000 messages, 40 MB, open in a third of a second     |
-| A session's records are never compacted                              | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                     |
-| Files other than images cannot be attached                           | An input takes PNG, JPEG, GIF and WebP. A tool result that holds an image shows `[image]`.                                        |
-| An image is sent again with every request                            | Until it is summarized away. It counts as 1 200 tokens in the host's estimate, whatever the provider charges                      |
-| With a host per tab, a run cannot outlive its tab                    | Use the SharedWorker host where the browser has one. An interrupted run can be continued                                          |
-| With a host per tab, input during a run works in the owning tab only | Another tab gets `SESSION_BUSY`                                                                                                   |
-| The size of a request is estimated, not counted                      | A request may still be refused by a provider whose tokens are smaller than the estimate assumes. The reserve can be raised        |
-| A summary replaces what it covers for the model                      | Detail the summary left out is on screen and in the store, and no longer in front of the model                                    |
-| Keeping the worker awake was measured with the demo model            | A run of 107 seconds, on one Chrome version. Real streams and longer runs were not measured                                       |
-| A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run. The call is recorded as not run, and what was allowed is asked again   |
-| An extension has the tools of one page at a time                     | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
-| The chat inside a page is part of that page                          | A capture listener of the page sees what is typed, and a compromised renderer can use the client. A frame isolates better         |
-| MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
-| A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
-| The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                              |
-| Session search reads titles, in the browser                          | It loads the rest of the list first, and does not look inside messages                                                            |
-| The transcript is windowed, not virtualized                          | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                      |
-| Markdown is a subset                                                 | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language        |
-| The floating window is positioned against the viewport               | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                              |
-| The chat cannot be drawn on a server                                 | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                |
-| A generated surface cannot be changed by a later answer              | Every answer draws a new surface                                                                                                  |
-| A surface appears when its block is complete                         | Nothing of it is drawn while the block arrives                                                                                    |
-| Generated interface was tested with a scripted model only            | How reliably a given model writes valid blocks is not known                                                                       |
-| A run has no limit on turns or tokens                                | The user stops it. `beforeToolCall` and `onTrace` are where an application counts and refuses                                     |
-| Only Chrome was tested                                               | Firefox and Safari are assessed on paper in [compatibility.md](./compatibility.md#browsers). The extension target is Chrome only  |
-| No release has been published                                        | The release workflow and the upgrade rules of [versioning.md](./versioning.md) have not met a real release                        |
+| Limitation                                                           | Effect                                                                                                                             |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Only API keys can be stored through the protocol                     | No OAuth sign-in for providers that offer one                                                                                      |
+| Passphrase mode has no protocol and no UI                            | The application asks for the passphrase itself, and a service worker needs it again after every restart                            |
+| `ProviderSettings` does not offer built-in providers                 | They are enabled through `client.providers.put`                                                                                    |
+| The headers a client library adds cannot be switched off             | An endpoint whose CORS policy refuses them cannot be reached from the web target                                                   |
+| Unknown model limits fall back to fixed defaults                     | A long conversation on a small model fails at the provider, and long replies stop at 4,096 tokens until the user states the limit  |
+| A connection test with a model is a real request                     | It costs a few tokens                                                                                                              |
+| A lost event is noticed when the next one arrives                    | If the last event of a run is lost, a client shows the run as running until it loads the session again                             |
+| A tab that does not own a run resynchronizes from the store          | After a missed event it can lag by up to a second, until the owner's next write                                                    |
+| A host cannot rename or delete a session while another host runs it  | The command fails with `SESSION_BUSY` in the other tab                                                                             |
+| `session.get` returns every message                                  | A very long session is loaded and sent whole when it is opened. Measured: 50,000 messages, 40 MB, open in a third of a second      |
+| A session's records are never compacted                              | Storage grows until the user deletes sessions. `storage.usage` shows how much                                                      |
+| Files other than images cannot be attached                           | An input takes PNG, JPEG, GIF and WebP. A tool result that holds an image shows `[image]`.                                         |
+| An image is sent again with every request                            | Until it is summarized away. It counts as 1 200 tokens in the host's estimate, whatever the provider charges                       |
+| With a host per tab, a run cannot outlive its tab                    | Use the SharedWorker host where the browser has one. An interrupted run can be continued                                           |
+| With a host per tab, input during a run works in the owning tab only | Another tab gets `SESSION_BUSY`                                                                                                    |
+| The size of a request is estimated, not counted                      | A request may still be refused by a provider whose tokens are smaller than the estimate assumes. The reserve can be raised         |
+| A summary replaces what it covers for the model                      | Detail the summary left out is on screen and in the store, and no longer in front of the model                                     |
+| Keeping the worker awake was measured with the demo model            | A run of 107 seconds, on one Chrome version. Real streams and longer runs were not measured                                        |
+| A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run. The call is recorded as not run, and what was allowed is asked again    |
+| An extension has the tools of one page at a time                     | The tab in front when the run starts. A run does not follow the user to another tab.                                               |
+| The chat inside a page is part of that page                          | A capture listener of the page sees what is typed, and a compromised renderer can use the client. A frame isolates better          |
+| MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                       |
+| A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                  |
+| The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                               |
+| Session search reads titles, in the browser                          | It loads the rest of the list first, and does not look inside messages                                                             |
+| The transcript is windowed, not virtualized                          | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                       |
+| Markdown is a subset                                                 | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language         |
+| The floating window is positioned against the viewport               | An ancestor with a transform or a filter captures it. Mount a floating chat near the end of the body                               |
+| The chat cannot be drawn on a server                                 | It needs a shadow root. `Chat` renders an empty element until it runs in a browser                                                 |
+| A generated surface cannot be changed by a later answer              | Every answer draws a new surface                                                                                                   |
+| A surface appears when its block is complete                         | Nothing of it is drawn while the block arrives                                                                                     |
+| Generated interface was tested with a scripted model only            | How reliably a given model writes valid blocks is not known                                                                        |
+| A run has no limit on turns or tokens                                | The user stops it. `beforeToolCall` and `onTrace` are where an application counts and refuses                                      |
+| Only Chrome and Firefox were tested                                  | Safari is assessed on paper in [compatibility.md](./compatibility.md#browsers). Firefox's sidebar and options page were not driven |
+| No release has been published                                        | The release workflow and the upgrade rules of [versioning.md](./versioning.md) have not met a real release                         |

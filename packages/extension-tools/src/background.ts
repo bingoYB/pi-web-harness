@@ -3,13 +3,20 @@ import type { HostTool } from "@pi-web/runtime-host";
 /**
  * Tools for an extension's background. Give them to the host as `tools`.
  * Each says which manifest permissions it needs, in `permissions`. A tool
- * whose permission is missing fails with Chrome's own message, which the
- * model reads.
+ * whose permission is missing fails with the browser's own message, which
+ * the model reads. They work in Chrome and in Firefox, in Manifest V2 and V3.
  */
 export type ExtensionTool = HostTool & {
   /** What the manifest must grant for the tool to work. */
   permissions: readonly string[];
 };
+
+/**
+ * The extension API: Firefox's `browser`, whose methods return promises in
+ * Manifest V2 as well, or else `chrome`.
+ */
+const api = (): typeof chrome =>
+  (globalThis as { browser?: typeof chrome }).browser ?? chrome;
 
 const text = (value: string) => ({
   content: [{ type: "text" as const, text: value }],
@@ -37,7 +44,7 @@ export function captureVisibleTab(
     policy: "ask",
     permissions: ["activeTab"],
     async execute() {
-      const url = await chrome.tabs.captureVisibleTab({
+      const url = await api().tabs.captureVisibleTab({
         format: "jpeg",
         quality: options.quality ?? 60,
       });
@@ -69,7 +76,7 @@ export function listTabs(): ExtensionTool {
     policy: "ask",
     permissions: ["tabs"],
     async execute() {
-      const tabs = await chrome.tabs.query({});
+      const tabs = await api().tabs.query({});
       if (!tabs.length) return text("No tabs are open.");
       return text(
         tabs
@@ -108,9 +115,9 @@ export function activateTab(): ExtensionTool {
       const tabId = field(args, "tabId");
       if (typeof tabId !== "number" || !Number.isSafeInteger(tabId))
         throw new Error("tabId must be the id of a tab.");
-      const tab = await chrome.tabs.update(tabId, { active: true });
+      const tab = await api().tabs.update(tabId, { active: true });
       if (tab?.windowId !== undefined)
-        await chrome.windows?.update(tab.windowId, { focused: true });
+        await api().windows?.update(tab.windowId, { focused: true });
       return text(`Tab ${tabId} is in front: ${tab?.title ?? ""}`.trim());
     },
   };

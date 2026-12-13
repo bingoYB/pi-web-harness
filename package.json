@@ -35,6 +35,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "node e2e/browser-smoke.mjs",
+    "test:firefox": "node e2e/firefox-smoke.mjs",
     "check:bundle": "node scripts/check-bundle.mjs",
     "check:packages": "node scripts/check-packages.mjs",
     "check:api": "node scripts/api-report.mjs --check",

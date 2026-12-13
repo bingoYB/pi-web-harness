@@ -1,14 +1,18 @@
 import { connect } from "./connection.js";
-import { endpointPattern, PORT_NAME } from "./wire.js";
+import { endpointPattern, extensionApi, PORT_NAME } from "./wire.js";
 
 /**
- * Ask the user to let the extension call one model endpoint. Chrome only
- * allows this from a user gesture in an extension page, so call it from the
- * click that saves the provider. The manifest must list the endpoint's scheme
- * under `optional_host_permissions`. Resolves to whether access was granted.
+ * Ask the user to let the extension call one model endpoint. Browsers allow
+ * this only from a user gesture in an extension page, and Firefox only before
+ * the handler awaits anything, so make it the first thing the click that
+ * saves the provider does. The manifest must list the endpoint's scheme under
+ * `optional_host_permissions`, or in Manifest V2 under `optional_permissions`.
+ * Resolves to whether access was granted.
  */
 export function requestEndpointPermission(baseUrl: string): Promise<boolean> {
-  return chrome.permissions.request({ origins: [endpointPattern(baseUrl)] });
+  return extensionApi().permissions.request({
+    origins: [endpointPattern(baseUrl)],
+  });
 }
 
 /**

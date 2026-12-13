@@ -2,8 +2,10 @@
 
 **English** · [简体中文](./extension.zh-CN.md)
 
-An agent in a Manifest V3 extension: the host in the service worker, the chat
-in the side panel, the page read by a content script. Checked in Chrome only.
+An agent in a browser extension: the host in the background, the chat in the
+side panel, the page read by a content script. Written for Chrome's Manifest V3
+and checked there. The same code runs in Firefox, in Manifest V2 or V3, with
+the manifest of [section 8](#8-firefox).
 
 The other guides: [React](./react.md) and [plain TypeScript](./plain-typescript.md).
 A complete extension is in [examples/extension](../../examples/extension).
@@ -230,7 +232,7 @@ Without React, `mountChat(container, { client, layout: "floating" })` from
   [threat model](../threat-model.md#the-chat-inside-a-web-page) has the
   details, and the more isolated alternative: an extension page in a frame.
 
-## 7. Runs and the worker's lifetime
+## 7. Runs and the background's lifetime
 
 Chrome stops a service worker that has seen no extension event for 30 seconds.
 A panel that is open keeps it awake. With the panel closed, the host keeps the
@@ -242,10 +244,78 @@ is updated, or under memory pressure. A run that was cut off is shown as
 interrupted the next time the panel opens, and the chat offers to go on. A tool
 call that may have taken effect is not repeated without the user's decision.
 
+Firefox suspends an idle event page after 30 seconds too, and neither an open
+port nor a response that is still streaming counts as activity there. The same
+keep-alive holds it while the host has work.
+
 What was measured, and how, is in the
 [adapter's README](../../packages/adapter-webextension).
 
-## 8. Before you ship
+## 8. Firefox
+
+The same scripts and pages run in Firefox. The manifest differs, and the
+background is an event page instead of a service worker. For Manifest V2,
+which most Firefox extensions ship:
+
+```json
+{
+  "manifest_version": 2,
+  "background": { "scripts": ["background.js"], "persistent": false },
+  "browser_action": { "default_title": "Open the assistant" },
+  "sidebar_action": {
+    "default_title": "Open the assistant",
+    "default_panel": "index.html"
+  },
+  "permissions": ["activeTab", "scripting"],
+  "optional_permissions": ["https://*/*", "http://*/*"],
+  "browser_specific_settings": {
+    "gecko": { "id": "assistant@example.com", "strict_min_version": "128.0" }
+  }
+}
+```
+
+For Manifest V3, use `"background": { "scripts": ["background.js"] }`,
+`action` in place of `browser_action`, and `optional_host_permissions` in place
+of the patterns under `optional_permissions`.
+
+- **The background is the same file.** Build it as one classic script, as for
+  Chrome, and start the host at its top level.
+- **`browser`, not `chrome`.** In Manifest V2, Firefox's `chrome` takes
+  callbacks and returns no promise. `browser` returns promises in both
+  versions. The adapter and `@pi-web/extension-tools` use `browser` where it
+  exists; do the same in your own background code:
+  `const ext = globalThis.browser ?? chrome`.
+- **A sidebar for the side panel.** `sidebar_action` shows the same page.
+  There is no `chrome.sidePanel`, so open the sidebar from the toolbar button,
+  which is a user action, as Firefox requires:
+
+  ```ts
+  // `browserAction` in Manifest V2, `action` in V3.
+  (ext.action ?? ext.browserAction).onClicked.addListener(() =>
+    browser.sidebarAction.toggle(),
+  );
+  ```
+
+- **Asking for an endpoint's host.** Firefox honours the click only until the
+  handler first awaits something, so `requestEndpointPermission` has to be the
+  first thing the click does. `ProviderSettings` and `Chat` call it that way.
+- **Host permissions in Manifest V3** are granted at install from Firefox 127,
+  and the user can take them back in the add-ons manager. Asking per endpoint,
+  and `canReach`, work the same in both versions.
+- **`scripting.executeScript`** exists in Manifest V2 too, from Firefox 102,
+  so `contentTools: { inject }` needs no other call.
+- **The version floor.** The harness needs `AbortSignal.any`, in Firefox from
+  124, and `optional_host_permissions` is read from 128. The example asks for
+  128, which is also an extended support release.
+- **A content-script client** and the chat inside a page work as in Chrome,
+  under the same conditions of section 6.
+
+The example builds both: `examples/extension/dist-firefox-mv2` and
+`dist-firefox-mv3`. Load either in `about:debugging`, This Firefox, Load
+Temporary Add-on. What the browser test checks in Firefox, and what it cannot
+reach, is in [compatibility.md](../compatibility.md#firefox).
+
+## 9. Before you ship
 
 - **Ask for as little as possible.** One endpoint's host, `activeTab` instead
   of every site. The store review reads the manifest.
@@ -258,5 +328,6 @@ What was measured, and how, is in the
   protocol version changed, its commands are refused with
   `UNSUPPORTED_VERSION` and a message that says to reload.
   [versioning.md](../versioning.md) has the rules.
-- **Other browsers** were not tested.
+- **Other browsers.** Chrome and Firefox were tested, Safari and other
+  Chromium builds were not.
   [compatibility.md](../compatibility.md#browsers) says what is known.
