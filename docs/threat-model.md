@@ -31,6 +31,7 @@ who deploy it is [SECURITY.md](../SECURITY.md). The mechanisms are described in
 | An MCP server                            | Its tools run with whatever it can do. Its tool descriptions and results are read by the model and are not trusted.       |
 | A web page, as seen from an extension    | None. It cannot connect to the host. Its content reaches the model only through a tool.                                   |
 | A content script                         | Little. It runs in a page the extension does not control, so its connection can provide tools and do nothing else.        |
+| A content script that is a client        | What `contentClients` gives it, which is off by default: every client command but changes to providers and keys.          |
 | Another tab or client of the same host   | Full. It is the same origin, or the same extension.                                                                       |
 | Someone with the browser profile on disk | Not defended against, except in passphrase mode and then only for keys                                                    |
 | The packages this one depends on         | Trusted as code. Pinned, locked and audited, as described at the end.                                                     |
@@ -80,11 +81,49 @@ What it limits is what a steered model can do.
 
 ### 4. The boundaries of an extension
 
-| Threat                                           | Answer                                                                                                                                                  | What is left                                                                  |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| A web page talks to the host                     | The host accepts a connection from the extension's own pages only, checked by the sender's id and address before any handler is attached                | Pages you list under `externally_connectable` are your decision               |
-| A compromised page drives the content script     | The content script's connection can provide tools and nothing else: every other command is refused, and it receives no event about sessions or settings | The tools it provides return what the page wants them to. They are untrusted. |
-| The extension asks for more access than it needs | Host access is requested for the one endpoint the user entered. The content script can be put into a tab on demand, which works with `activeTab`.       |                                                                               |
+| Threat                                           | Answer                                                                                                                                                                                                                                                                    | What is left                                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| A web page talks to the host                     | The host accepts a connection from the extension's own pages only, checked by the sender's id and address before any handler is attached                                                                                                                                  | Pages you list under `externally_connectable` are your decision               |
+| A compromised page drives the content script     | The content script's connection can provide tools and nothing else: every other command is refused, and it receives no event about sessions or settings                                                                                                                   | The tools it provides return what the page wants them to. They are untrusted. |
+| A page reaches a content script that is a client | Off by default. With `contentClients` on, a port of its own, accepted from the extension's own content scripts, and refused what `refuse` lists: by default every change to a provider, a key or the default model. The page port still takes the extension's pages only. | A page that compromises its renderer can do what any client does. See below.  |
+| The extension asks for more access than it needs | Host access is requested for the one endpoint the user entered. The content script can be put into a tab on demand, which works with `activeTab`.                                                                                                                         |                                                                               |
+
+#### The chat inside a web page
+
+An extension can show the chat inside the page the user is on, from a content
+script that connects with `connectContentClient` once the background allows
+it with `contentClients`. The chat is then part of a document that someone
+else wrote, and runs in that document's process. This is what the page can
+observe or do:
+
+| What                   | The chat in a content script                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | An extension page in a frame                                                                                                      |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| The chat's DOM         | In an **open** shadow root, the page's scripts read it through `shadowRoot`: the conversation on screen, the session titles, the approval prompt, the text being typed. In a **closed** root, which the example uses, the page's scripts get no `shadowRoot`. `Chat` and `mountChat` attach an open root to the element they are given, so put that element inside a closed root of your own.                                                                                                       | Another origin. The page cannot read the frame's document.                                                                        |
+| Keys and input         | Keyboard, input and composition events cross the shadow boundary. A listener the page adds in the capture phase receives every key the user types in the chat, with its value, before the chat does. Stopping the events at the host, as the example does, keeps the site's shortcuts quiet and does not stop a capture listener. Measured in the browser test.                                                                                                                                     | Events in the frame do not reach the page.                                                                                        |
+| Looks and layout       | The page decides where the host element is and can hide it, cover it or put its own elements over it. Inherited properties and the `--pi-*` custom properties cross into the shadow root, so the page can change the chat's colours, including those of the approval prompt.                                                                                                                                                                                                                        | The page can still hide, cover or move the frame. It cannot change what is drawn inside.                                          |
+| The page's own policy  | It does not apply to what the content script inserts. Measured on 2026-12-14 in Chrome 155 and Firefox 159, under `img-src 'self'` and no other exception: the chat's style sheet, a `data:` image and an image from another origin all loaded, and no violation was reported. So the policy neither breaks the chat nor protects it: a remote image in a reply loads only from `media.allowedOrigins`, whatever the page allows. The chat is drawn under the strictest policy in the browser test. | The extension page's own policy applies. Whether a page's `frame-src` can keep the frame out was not tested.                      |
+| A compromised renderer | A content script shares its process with the page. Code that takes that process over sends what the content script could: it reads every session in the store, not only this page's, starts runs on the user's key, answers approval prompts, so lets a tool call run that asks first, and provides tools. The default `refuse` list keeps it from pointing a provider that holds the key at its own server.                                                                                        | The frame is an extension page in the extension's process. The page port takes it only by the sender address the browser reports. |
+
+An extension page in a frame is therefore the more isolated choice. It costs a
+listing under `web_accessible_resources`, and any site that list matches can
+then frame that page itself and ask the user to click inside it. Chrome's
+`use_dynamic_url` changes its address every session. The approval prompt's
+buttons work only 400 ms after it appears, which is a defence against a click
+that was on its way, not against a page that asks the user to click.
+
+What the harness does for a content-script client:
+
+- It is off unless `contentClients` says so, on its own port name. A content
+  script that opens the page port is refused, whatever `contentClients` says.
+- `refuse` is checked before anything else, and is by default
+  `CONTENT_CLIENT_REFUSED`: `provider.put`, `provider.delete`,
+  `credential.set`, `credential.clear` and `model.setDefault`. Add commands
+  that matter to your application, such as `memory.put` if your prompts read
+  memory.
+- The client opens a dropped connection again only while its page is visible,
+  and never once the extension was updated or removed. A chat that is closed
+  should be unmounted and its client disconnected, as the example does, so
+  that nothing of it is in the page.
 
 ### 5. An MCP server
 
@@ -177,3 +216,5 @@ point above is known. It is not in the test.
   screen reader. A prompt that cannot be understood cannot be answered well.
   A card the application draws in its place is its own to check.
 - Browsers other than Chrome.
+- A compromised renderer was reasoned about, not attempted. The browser test
+  shows what an ordinary page observes of the chat in a content script.

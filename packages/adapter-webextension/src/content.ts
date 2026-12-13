@@ -9,9 +9,31 @@ import {
   type HarnessEvent,
   isHarnessEvent,
 } from "@pi-web/protocol";
-import { INVITE, record, TOOLS_PORT } from "./wire.js";
+import { connect } from "./connection.js";
+import { CONTENT_PORT, INVITE, record, TOOLS_PORT } from "./wire.js";
 
 export type { ClientTool } from "@pi-web/client";
+
+/**
+ * A client of the background host for a content script that shows interface
+ * in the page, such as the chat in a panel of its own. It is the same client
+ * that `connectExtensionClient` gives an extension page: sessions, runs,
+ * approvals, tasks, providers and models. Pass it to `Chat` or `mountChat`.
+ *
+ * The background refuses it unless the extension turned `contentClients` on,
+ * and by default refuses it every change to providers, keys and the default
+ * model. Read what a page can see of interface in it, in the threat model,
+ * before you turn it on: an extension page in a frame is the more isolated
+ * choice.
+ *
+ * Create it when the interface opens and call `disconnect()` when it closes:
+ * a connected client wakes the background again whenever it goes to sleep.
+ * A dropped connection is opened again only while the page is visible, and
+ * not at all once the extension was updated or removed.
+ */
+export function connectContentClient() {
+  return connect(CONTENT_PORT, { content: true });
+}
 
 /**
  * Offer tools from a content script, which is the one place that can read the

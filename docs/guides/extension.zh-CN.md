@@ -11,11 +11,12 @@
 
 ## 各部分如何配合
 
-| 部分     | 运行位置                 | 可以做什么                                   |
-| -------- | ------------------------ | -------------------------------------------- |
-| 宿主     | service worker 中        | 一切：模型循环、工具、存储、密钥             |
-| 客户端   | 侧边栏、弹出页、选项页中 | 协议提供的一切                               |
-| 内容脚本 | 网页中                   | 提供工具，别无其他。而且只有你开启后才可以。 |
+| 部分     | 运行位置                 | 可以做什么                                           |
+| -------- | ------------------------ | ---------------------------------------------------- |
+| 宿主     | service worker 中        | 一切：模型循环、工具、存储、密钥                     |
+| 客户端   | 侧边栏、弹出页、选项页中 | 协议提供的一切                                       |
+| 内容脚本 | 网页中                   | 提供工具，别无其他。而且只有你开启后才可以。         |
+| 网页聊天 | 绘制聊天的内容脚本       | 客户端能做的一切，设置除外。同样只有你开启后才可以。 |
 
 service worker 是放宿主的合适位置。模型请求从那里发出，所以有了主机权限就不受
 CORS 限制；密钥位于扩展的源中，任何网页都碰不到。
@@ -150,7 +151,73 @@ startExtensionHost({ /* ... */ tools: [listTabs()] });
 每个这样的工具都需要其 API 所需的权限。该包的
 [README](../../packages/extension-tools) 列出了它们。
 
-## 6. 运行与 worker 的生命周期
+## 6. 网页里的聊天
+
+助手也可以待在用户正在看的网页里，放在扩展自己在那里绘制的面板中。面板由内容
+脚本绘制；在你允许之后，内容脚本作为客户端连接宿主：
+
+```ts
+// background.ts
+startExtensionHost({
+  // ...
+  contentClients: true,
+});
+```
+
+```tsx
+// page-chat.tsx，一个内容脚本
+import { connectContentClient } from "@pi-web/adapter-webextension/content";
+import { Chat } from "@pi-web/ui-react";
+import { createRoot } from "react-dom/client";
+
+const host = document.createElement("my-extension-chat");
+// 封闭的 root：网页脚本拿不到 shadowRoot，也就读不到对话。
+const shadow = host.attachShadow({ mode: "closed" });
+// 用户键入的内容不会触发网站自己的快捷键。
+for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"])
+  host.addEventListener(type, (event) => event.stopPropagation());
+const container = document.createElement("div");
+shadow.append(container);
+document.documentElement.append(host);
+
+const client = connectContentClient();
+const root = createRoot(container);
+root.render(
+  <Chat
+    client={client}
+    layout="floating"
+    defaultOpen
+    // 提供方和密钥在选项页中修改。
+    features={{ settings: false }}
+  />,
+);
+// 面板关闭时：root.unmount()、client.disconnect()、host.remove()。
+```
+
+不用 React 时，`@pi-web/chat` 的 `mountChat(container, { client, layout: "floating" })`
+效果相同。使用 WXT 时，`createShadowRootUi` 接受 `mode: "closed"` 和
+`isolateEvents`，把 `Chat` 放进它的容器即可。
+
+- **与页面相同的客户端**，只是后台会拒绝 `refuse` 列出的命令。默认是
+  `CONTENT_CLIENT_REFUSED`：对提供方、密钥或默认模型的修改。所以把聊天里的设置
+  藏起来，留在选项页中。`contentClients: { refuse: [] }` 会放开它们，你也可以把
+  自己的命令加进列表。
+- **只在打开时连接。** 已连接的客户端会在 worker 每次睡去时再把它唤醒。面板打开
+  时创建客户端，关闭时断开。它只在网页可见时重新连接；扩展更新后就永远停止，
+  需要重新加载网页。
+- **一个经典脚本文件。** 像工具脚本一样把 React 打包进去，并在库模式构建中定义
+  `process.env.NODE_ENV`。按需从右键菜单或命令里用 `scripting.executeScript` 放进
+  标签页（这两者都会授予 `activeTab`），或者在 `content_scripts` 中声明。
+- **页面工具。** 它发起的运行与侧边栏一样获得页面工具：开启 `contentTools` 后，
+  后台会邀请前台标签页，也就是这一个。脚本也可以用 `client.tools.provide` 自己
+  提供工具。
+- **网页能看到其中一部分。** 网页在捕获阶段添加的监听器会收到用户在聊天里键入的
+  每个按键。网页可以遮住面板，并通过自定义属性改变它的颜色。网页的内容安全策略
+  不作用于它，所以也保护不了它。攻破了自身渲染进程的网页可以使用这个客户端：读取
+  会话、运行代理、回答它的询问。[威胁模型](../threat-model.zh-CN.md#网页里的聊天)
+  有详细说明，以及隔离得更好的替代方案：框架中的扩展页面。
+
+## 7. 运行与 worker 的生命周期
 
 Chrome 会停掉 30 秒内没有收到扩展事件的 service worker。打开着的侧边栏会让它
 保持清醒。侧边栏关闭后，只要有运行或任务在进行，宿主会自己让 worker 保持
@@ -163,7 +230,7 @@ Chrome 仍然可能停掉 worker：浏览器关闭时、扩展更新时，或内
 测量了什么、怎么测的，见
 [适配器的 README](../../packages/adapter-webextension)。
 
-## 7. 上线之前
+## 8. 上线之前
 
 - **权限要得越少越好。** 只要一个端点的主机权限，用 `activeTab` 而不是所有
   站点。商店审核会看清单。

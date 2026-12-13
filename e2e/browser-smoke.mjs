@@ -40,6 +40,11 @@ import {
 } from "./lifecycle-fixture.mjs";
 import { startModelEndpoint } from "./model-endpoint.mjs";
 import {
+  checkPageChat,
+  pageChatRoutes,
+  withPageChat,
+} from "./page-chat-fixture.mjs";
+import {
   checkExtensionProviders,
   checkWebProviders,
 } from "./provider-fixture.mjs";
@@ -111,6 +116,7 @@ try {
       headers: { "Content-Security-Policy": A2UI_POLICY },
     },
     ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
+    ...pageChatRoutes(),
   });
   const url = server.url;
   endpoint = await startModelEndpoint();
@@ -210,7 +216,10 @@ try {
     });
     // Simulate a user's page access grant for this loopback fixture in the test copy.
     const manifestPath = join(extension, "manifest.json");
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    // It also puts the page chat into the test's page without a click.
+    const manifest = withPageChat(
+      JSON.parse(await readFile(manifestPath, "utf8")),
+    );
     manifest.host_permissions = [
       ...(manifest.host_permissions || []),
       "http://127.0.0.1/*",
@@ -240,6 +249,21 @@ try {
     console.log(
       "PASS MV3 panel, background worker, content-script tool after an approval, and reconnect",
     );
+    const pageSession = await checkPageChat(page, url);
+    // The side panel is another client of the same host, and lists that session.
+    await panel.reload();
+    await openChat(panel, { background: true });
+    await panel
+      .getByTestId("sessions-toggle")
+      .evaluate((element) => element.click());
+    await panel
+      .getByTestId("session-item")
+      .filter({ hasText: pageSession })
+      .waitFor({ state: "attached" });
+    console.log(
+      "PASS chat inside a web page: a content-script client under a strict policy, a page tool after an approval, keys kept from the page, the same sessions as the panel",
+    );
+    await page.goto(`${url}/test-document`);
     await checkExtensionProviders(
       context,
       extensionId,

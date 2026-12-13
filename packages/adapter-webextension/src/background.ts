@@ -8,12 +8,27 @@ import {
 } from "@pi-web/protocol";
 import { createRuntimeHost } from "@pi-web/runtime-host";
 import {
+  CONTENT_PORT,
   endpointPattern,
   INVITE,
   PORT_NAME,
   record,
   TOOLS_PORT,
 } from "./wire.js";
+
+/**
+ * What a content-script client may not do unless the extension says
+ * otherwise: change a provider, its key or the default model. A page that
+ * took over its renderer could otherwise point a provider that has the
+ * user's key at an address of its own.
+ */
+export const CONTENT_CLIENT_REFUSED: readonly Command["type"][] = [
+  "provider.put",
+  "provider.delete",
+  "credential.set",
+  "credential.clear",
+  "model.setDefault",
+];
 
 export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
   databaseName?: string;
@@ -29,6 +44,24 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
    * extension does not have to ask for every site in its manifest.
    */
   contentTools?: boolean | { inject: string };
+  /**
+   * Let a content script connect as a client, with `connectContentClient`,
+   * to show interface such as the chat inside a web page. Off by default:
+   * the extension's own pages are then the only clients.
+   *
+   * A content script runs in the page's process, next to code the extension
+   * does not control. A page cannot reach a content script's variables, but
+   * a page that compromises its renderer can send what the content script
+   * could send. With this on, that is everything a client may do: read every
+   * session, start runs, answer the questions a run asks. Read the threat
+   * model before turning it on. An extension page in a frame is the more
+   * isolated way to put the chat into a page.
+   *
+   * `refuse` lists the commands a content-script client may not send.
+   * Default {@link CONTENT_CLIENT_REFUSED}: providers, keys and the default
+   * model stay with the extension's own pages. `refuse: []` allows them.
+   */
+  contentClients?: boolean | { refuse?: readonly Command["type"][] };
   /**
    * Keep the service worker awake while a run or a task is in progress, and
    * only then. Chrome stops a worker that has seen no extension event for 30
@@ -57,9 +90,16 @@ export function startExtensionHost(options: ExtensionHostOptions) {
   const {
     databaseName,
     contentTools = false,
+    contentClients = false,
     keepAlive = true,
     ...hostOptions
   } = options;
+  /** The commands a content-script client is refused, when it is admitted at all. */
+  const refused = new Set<string>(
+    typeof contentClients === "object"
+      ? (contentClients.refuse ?? CONTENT_CLIENT_REFUSED)
+      : CONTENT_CLIENT_REFUSED,
+  );
   let awake: ReturnType<typeof setInterval> | undefined;
   const inject =
     typeof contentTools === "object" ? contentTools.inject : undefined;
@@ -137,14 +177,18 @@ export function startExtensionHost(options: ExtensionHostOptions) {
 
   function attach(port: chrome.runtime.Port) {
     const sender = port.sender;
-    // A content script may open the tools port, and only that one.
+    // A content script may open the tools port, and the content client port
+    // when the extension allows it. The page port is for extension pages.
     const restricted = port.name === TOOLS_PORT;
-    if (!restricted && port.name !== PORT_NAME) return;
+    const inPage = port.name === CONTENT_PORT;
+    if (!restricted && !inPage && port.name !== PORT_NAME) return;
     const admitted =
       sender?.id === chrome.runtime.id &&
       (restricted
         ? Boolean(contentTools)
-        : Boolean(sender.url?.startsWith(extensionRoot)));
+        : inPage
+          ? Boolean(contentClients)
+          : Boolean(sender.url?.startsWith(extensionRoot)));
     if (!admitted) {
       port.disconnect();
       return;
@@ -233,6 +277,11 @@ export function startExtensionHost(options: ExtensionHostOptions) {
           throw new HarnessError(
             "FORBIDDEN",
             "A content script may provide tools and nothing else",
+          );
+        if (inPage && record(command) && refused.has(String(command.type)))
+          throw new HarnessError(
+            "FORBIDDEN",
+            `This extension does not let a content script send ${String(command.type)}`,
           );
         if (provides) {
           const owner = owners.get(provides.providerId);

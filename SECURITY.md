@@ -38,9 +38,10 @@ and runs with Trusted Types required. The policy to start from is in the
 [threat model](./docs/threat-model.md#hardening-a-page-that-holds-a-key).
 
 **Extensions isolate better than pages.** In an extension the host runs in the
-service worker, and only the extension's own pages can connect to it. Content
-scripts and web pages cannot. Keys live in the extension's origin, and the
-extension asks for host access to one endpoint at a time.
+service worker, and only the extension's own pages can connect to it. Web pages
+cannot, and content scripts cannot unless the extension says so. Keys live in
+the extension's origin, and the extension asks for host access to one endpoint
+at a time.
 
 **Conversations at rest are not encrypted.** Sessions, memory and provider
 profiles are stored in IndexedDB under the page's or the extension's origin.
@@ -130,6 +131,21 @@ trusted part of the extension. It is refused unless `contentTools` is on. Its
 connection is then refused every command but tool provision, receives no
 session and no setting, and is opened only when the background invites it. What
 its tools return is page content.
+
+**The chat inside a web page is part of that page.** With `contentClients` on,
+a content script can be a client and show the chat in the page. That is off by
+default, and even then a content script may not change a provider, a key or the
+default model unless the extension allows it. Know what it costs before you
+turn it on. The page's scripts can read an open shadow root, so put the chat
+in a closed one. A listener the page adds in the capture phase receives every
+key the user types in the chat. The page decides where the chat is and can
+cover it, and its custom properties reach into it. The page's Content Security
+Policy does not apply to the chat, so it protects nothing there. And a page
+that compromises its renderer can do what the content script can: read every
+session, run the agent on the user's key and answer its approval prompts. An
+extension page in a frame is the more isolated choice. The
+[threat model](./docs/threat-model.md#the-chat-inside-a-web-page) compares
+the two.
 
 **An MCP server is someone else's code, speaking to your model.** The
 descriptions of its tools and the results of its calls are read by the model.

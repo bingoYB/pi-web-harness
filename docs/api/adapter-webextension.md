@@ -9,8 +9,13 @@ one version to the next is in [versioning.md](../versioning.md).
 ### connectExtensionClient
 
 ```ts
+/**
+ * A client of the background host for an extension page: the side panel, a
+ * popup, the options page. It reconnects by itself when the background
+ * restarts, and loads the sessions it follows again.
+ */
 export declare function connectExtensionClient(): {
-    subscribe(listener: (event: HarnessEvent) => void): () => void;
+    subscribe(listener: (event: import("@pi-web/protocol").HarnessEvent) => void): () => void;
     hello(): Promise<import("@pi-web/protocol").HostInfo>;
     sessions: {
         create: () => Promise<import("@pi-web/protocol").Session>;
@@ -29,7 +34,7 @@ export declare function connectExtensionClient(): {
         }): Promise<void>;
     };
     tools: {
-        provide(tools: import("@pi-web/client").ClientTool[]): StopProviding;
+        provide(tools: import("@pi-web/client").ClientTool[]): import("@pi-web/client").StopProviding;
     };
     runs: {
         start(input: {
@@ -111,8 +116,13 @@ export declare function requestEndpointPermission(baseUrl: string): Promise<bool
 ### connectExtensionClient
 
 ```ts
+/**
+ * A client of the background host for an extension page: the side panel, a
+ * popup, the options page. It reconnects by itself when the background
+ * restarts, and loads the sessions it follows again.
+ */
 export declare function connectExtensionClient(): {
-    subscribe(listener: (event: HarnessEvent) => void): () => void;
+    subscribe(listener: (event: import("@pi-web/protocol").HarnessEvent) => void): () => void;
     hello(): Promise<import("@pi-web/protocol").HostInfo>;
     sessions: {
         create: () => Promise<import("@pi-web/protocol").Session>;
@@ -131,7 +141,7 @@ export declare function connectExtensionClient(): {
         }): Promise<void>;
     };
     tools: {
-        provide(tools: import("@pi-web/client").ClientTool[]): StopProviding;
+        provide(tools: import("@pi-web/client").ClientTool[]): import("@pi-web/client").StopProviding;
     };
     runs: {
         start(input: {
@@ -210,6 +220,18 @@ export declare function requestEndpointPermission(baseUrl: string): Promise<bool
 
 ## `@pi-web/adapter-webextension/background`
 
+### CONTENT_CLIENT_REFUSED
+
+```ts
+/**
+ * What a content-script client may not do unless the extension says
+ * otherwise: change a provider, its key or the default model. A page that
+ * took over its renderer could otherwise point a provider that has the
+ * user's key at an address of its own.
+ */
+export declare const CONTENT_CLIENT_REFUSED: readonly Command["type"][];
+```
+
 ### ExtensionHostOptions
 
 ```ts
@@ -228,6 +250,26 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
      */
     contentTools?: boolean | {
         inject: string;
+    };
+    /**
+     * Let a content script connect as a client, with `connectContentClient`,
+     * to show interface such as the chat inside a web page. Off by default:
+     * the extension's own pages are then the only clients.
+     *
+     * A content script runs in the page's process, next to code the extension
+     * does not control. A page cannot reach a content script's variables, but
+     * a page that compromises its renderer can send what the content script
+     * could send. With this on, that is everything a client may do: read every
+     * session, start runs, answer the questions a run asks. Read the threat
+     * model before turning it on. An extension page in a frame is the more
+     * isolated way to put the chat into a page.
+     *
+     * `refuse` lists the commands a content-script client may not send.
+     * Default {@link CONTENT_CLIENT_REFUSED}: providers, keys and the default
+     * model stay with the extension's own pages. `refuse: []` allows them.
+     */
+    contentClients?: boolean | {
+        refuse?: readonly Command["type"][];
     };
     /**
      * Keep the service worker awake while a run or a task is in progress, and
@@ -345,6 +387,111 @@ export declare function startExtensionHost(options: ExtensionHostOptions): {
 ### ClientTool
 
 Re-exported from `@pi-web/client`.
+
+### connectContentClient
+
+```ts
+/**
+ * A client of the background host for a content script that shows interface
+ * in the page, such as the chat in a panel of its own. It is the same client
+ * that `connectExtensionClient` gives an extension page: sessions, runs,
+ * approvals, tasks, providers and models. Pass it to `Chat` or `mountChat`.
+ *
+ * The background refuses it unless the extension turned `contentClients` on,
+ * and by default refuses it every change to providers, keys and the default
+ * model. Read what a page can see of interface in it, in the threat model,
+ * before you turn it on: an extension page in a frame is the more isolated
+ * choice.
+ *
+ * Create it when the interface opens and call `disconnect()` when it closes:
+ * a connected client wakes the background again whenever it goes to sleep.
+ * A dropped connection is opened again only while the page is visible, and
+ * not at all once the extension was updated or removed.
+ */
+export declare function connectContentClient(): {
+    subscribe(listener: (event: HarnessEvent) => void): () => void;
+    hello(): Promise<import("@pi-web/protocol").HostInfo>;
+    sessions: {
+        create: () => Promise<import("@pi-web/protocol").Session>;
+        get: (sessionId: string) => Promise<import("@pi-web/protocol").Session>;
+        list(options?: {
+            limit?: number;
+            cursor?: string;
+        }): Promise<import("@pi-web/protocol").SessionPage>;
+        rename(sessionId: string, title: string): Promise<void>;
+        delete(sessionId: string): Promise<void>;
+        subscribe(sessionId: string, listener: (update: import("@pi-web/client").SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
+    };
+    approvals: {
+        resolve(approvalId: string, decision: "allow" | "deny", options?: {
+            remember?: "session";
+        }): Promise<void>;
+    };
+    tools: {
+        provide(tools: ClientTool[]): StopProviding;
+    };
+    runs: {
+        start(input: {
+            sessionId: string;
+            input: import("@pi-web/protocol").RunInput;
+            requestId?: string;
+            model?: import("@pi-web/protocol").ModelRef;
+            a2ui?: import("@pi-web/protocol").A2uiCapabilities;
+            images?: import("@pi-web/protocol").ImageInput[];
+            toolProviders?: string[];
+            whenBusy?: "steer" | "follow-up" | "reject";
+        }): Promise<{
+            id: string;
+        }>;
+        resume(input: {
+            sessionId: string;
+            decisions?: Record<string, "retry" | "fail">;
+            requestId?: string;
+            model?: import("@pi-web/protocol").ModelRef;
+            a2ui?: import("@pi-web/protocol").A2uiCapabilities;
+            toolProviders?: string[];
+        }): Promise<{
+            id: string;
+        }>;
+        cancel(runId: string): Promise<void>;
+    };
+    attachments: {
+        get(sessionId: string, attachmentId: string): Promise<import("@pi-web/protocol").Attachment>;
+    };
+    tasks: {
+        list(): Promise<import("@pi-web/protocol").TaskInfo[]>;
+        run: <TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>, ...[input, options]: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
+        bind<TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>): (...args: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
+    };
+    providers: {
+        list(): Promise<import("@pi-web/protocol").ProviderInfo[]>;
+        put(provider: import("@pi-web/protocol").ProviderProfile): Promise<import("@pi-web/protocol").ProviderInfo>;
+        delete(providerId: string): Promise<void>;
+        setCredential(providerId: string, apiKey: string): Promise<void>;
+        clearCredential(providerId: string): Promise<void>;
+        test(providerId: string, modelId?: string): Promise<import("@pi-web/protocol").ProbeResult>;
+    };
+    models: {
+        list(options?: {
+            providerId?: string;
+            refresh?: boolean;
+        }): Promise<import("@pi-web/protocol").ModelInfo[]>;
+        getDefault(): Promise<import("@pi-web/protocol").ModelRef | null>;
+        setDefault(model: import("@pi-web/protocol").ModelRef | null): Promise<void>;
+    };
+    memory: {
+        put(entry: import("@pi-web/protocol").MemoryEntry): Promise<void>;
+        delete(scope: string, id: string): Promise<void>;
+        search(scope: string, query?: string, tags?: string[]): Promise<import("@pi-web/protocol").MemoryEntry[]>;
+    };
+    storage: {
+        usage(): Promise<import("@pi-web/protocol").StorageUsage>;
+        persist(): Promise<boolean>;
+    };
+} & {
+    disconnect(): void;
+};
+```
 
 ### provideContentTools
 

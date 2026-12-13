@@ -109,7 +109,7 @@ interface on the far side.
 | `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                                                                              |
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
 | `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                         |
-| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, host permission helpers                                                  |
+| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                   |
 | `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
 | `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
 | `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
@@ -223,6 +223,7 @@ flowchart LR
   H <--> DB[("IndexedDB, extension origin")]
   H -->|fetch| P["Model endpoint"]
   CS["Content script"] <-.->|"runtime.Port, named @pi-web/harness/tools/v1: tool provision only, when turned on"| BG
+  CC["Content script with interface"] <-.->|"runtime.Port, named @pi-web/harness/content/v1: a client, when turned on"| BG
 ```
 
 Extension pages are the side panel, a popup or the options page.
@@ -239,6 +240,12 @@ Chrome start the worker when a page connects.
   `tools.result` and gets `FORBIDDEN` for everything else. No session event and
   no settings event is sent to it. [Section 9](#9-tools) describes how it is
   used.
+- **Content-script clients.** With `contentClients` on, the host accepts a
+  third port name from its own content scripts, for interface inside a web
+  page: `connectContentClient` opens it. It is a client like a page, and is
+  refused the commands in `refuse`, by default every change to a provider, a
+  key or the default model. A content script that opens the page port is still
+  disconnected. [Section 9.3](#93-content-scripts) has more.
 - **Wire format.** Pages send `{ type: "request", id, command }`. The host
   answers `{ type: "result", id, value }` or `{ type: "failure", id, code,
   message }`, and pushes `{ type: "event", event }`.
@@ -1318,8 +1325,28 @@ sequenceDiagram
 - **It asks.** A provided tool asks the user unless the application's policy
   decides otherwise.
 
-An extension that wants interface inside a page embeds one of its own pages in
-a frame. That page is a full client, with the extension's origin.
+**Interface inside a page.** An extension can show the chat in the page the
+user is on in two ways:
+
+- **An extension page in a frame**, which the content script puts into the
+  page. It is a full client with the extension's origin and process, so the
+  page cannot read it or send as it. The page must be listed under
+  `web_accessible_resources`, which lets every site that list matches frame it.
+- **A content-script client.** With `contentClients` on, the content script
+  connects with `connectContentClient` and draws `Chat` or `mountChat` into a
+  shadow root of its own. It needs no web-accessible page and shares the page's
+  layout, and the page can observe it: the DOM of an open root, every key typed
+  through a capture listener, and, with a compromised renderer, everything the
+  client may do. It is refused what `refuse` lists, by default providers, keys
+  and the default model. The client opens a dropped port again only while its
+  page is visible, and not at all after the extension was updated, which a
+  content script outlives. The [threat model](./threat-model.md#the-chat-inside-a-web-page)
+  compares the two.
+
+The example does the second: `page-chat.js` is put into the tab from the
+context menu or a shortcut, draws the floating chat in a closed shadow root,
+and stops keyboard and input events at its host so the site's own shortcuts
+stay quiet. Runs it starts get the page tools the way the side panel's do.
 
 ### 9.4 Ready-made tools for extensions
 
@@ -1829,10 +1856,11 @@ results.
 | Client to host             | Commands are validated before dispatch. A client can only do what the protocol allows.                                                                                                                                                                   |
 | Client to task             | A client names a task and supplies its input. The prompt, the tools and the model come from host code, and `inputSchema` is checked before any of it runs.                                                                                               |
 | Client to credentials      | A client can replace or clear a key, and can ask whether one exists. No command and no event carries a key back.                                                                                                                                         |
-| Web page to extension host | Only the extension's own pages may connect as clients. A web page cannot reach the host. A content script can reach it only if the extension turned `contentTools` on, and then only to provide tools.                                                   |
+| Web page to extension host | Only the extension's own pages may connect as clients, unless the extension turns `contentClients` on. A web page cannot reach the host. A content script can reach it only if the extension turned `contentTools` or `contentClients` on.               |
 | Model output to tools      | Tool arguments come from the model and are untrusted. Schemas are validated by pi-agent-core, `beforeToolCall` can veto, and the policy can refuse a call or put it to the user. A tool checks its own arguments before it acts on them.                 |
 | Tool results to model      | Page content returned by a tool is data, and may contain text that tries to instruct the model. Tools with side effects need a policy that does not rely on the model behaving.                                                                          |
-| Content script to host     | A content script runs in a process a page can influence. Its port accepts tool provision and nothing else, and receives no session and no setting. What it provides asks the user by default.                                                            |
+| Content script to host     | A content script runs in a process a page can influence. Its tools port accepts tool provision and nothing else, and receives no session and no setting. What it provides asks the user by default.                                                      |
+| Content-script client      | Off by default. With `contentClients` on it is a client on a port of its own, refused what `refuse` lists, by default changes to providers, keys and the default model. A page that compromises its renderer can do the rest.                            |
 | Tool descriptions to model | The description of a provided tool or of an MCP tool is written outside the host and read by the model. Add only content scripts and servers you would let speak to the model.                                                                           |
 | MCP server to host         | A server sees the arguments of the calls the user allowed, and nothing else of the conversation. Its token is set in code, stays in the host, and is returned by no command. A redirect is not followed, so the token cannot be carried to another host. |
 | User to tool call          | The approval prompt shows what the host says about the call and the arguments, all as text. It cannot be answered by a click or a key that was already on its way, whoever draws it. A time limit can only answer no.                                    |
@@ -1920,6 +1948,16 @@ script's side with a stand-in for `chrome`. The MCP client is tested against a
 server behind `fetch`. The browser test asks, denies and allows on the tools
 page, runs a tool the page provides and a tool of a fixture MCP server, and in
 the extension reads a page through the content script after the panel asked.
+
+The content-script client is tested at both ends too. Adapter tests check that
+it is refused while `contentClients` is off and on the page port always, which
+commands it may send and which it is refused by default and by choice, which
+events it receives, and that it waits for a hidden page to be shown and stops
+once the extension is gone. In the browser the example's page chat runs in a
+page under a policy with no exception: it starts a run that reads the page
+after an approval, finds its session after a reload, reports no violation,
+and the side panel lists the same session. The page's own script records that
+a capture listener sees the keys and a bubbling one does not.
 
 The lifecycle work of v0.7 is tested the same way. Host tests cover input
 during a run in both modes, a resume with and without decisions, a session that
@@ -2042,6 +2080,7 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | Keeping the worker awake was measured with the demo model            | A run of 107 seconds, on one Chrome version. Real streams and longer runs were not measured                                       |
 | A question to the user does not outlive its host                     | Reloading the page that runs the agent interrupts the run. The call is recorded as not run, and what was allowed is asked again   |
 | An extension has the tools of one page at a time                     | The tab in front when the run starts. A run does not follow the user to another tab.                                              |
+| The chat inside a page is part of that page                          | A capture listener of the page sees what is typed, and a compromised renderer can use the client. A frame isolates better         |
 | MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                      |
 | A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                 |
 | The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                              |

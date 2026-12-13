@@ -90,6 +90,19 @@ it("admits extension pages and rejects content-script ports before attaching han
   expect(hostRequest).toHaveBeenCalledWith(stale);
   await host.dispose();
   expect(onConnect.listeners.size).toBe(0);
+
+  // A content script that may be a client has a port of its own. The page
+  // port still takes the extension's pages only, so it cannot get past the
+  // commands a content script is refused.
+  const open = startExtensionHost({
+    store: {},
+    contentClients: { refuse: [] },
+  } as unknown as ExtensionHostOptions);
+  const script = port("https://example.org/index.html");
+  onConnect.fire(script);
+  expect(script.disconnect).toHaveBeenCalledOnce();
+  expect(script.onMessage.listeners.size).toBe(0);
+  await open.dispose();
 });
 
 it("keeps the worker awake while the host has work, and not a moment longer", async () => {

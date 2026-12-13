@@ -36,12 +36,39 @@ startExtensionHost({
   // The page is read by a content script, which is put into the tab in front
   // when a run starts. The user is asked before each of its tools runs.
   contentTools: { inject: "content.js" },
+  // The chat inside a web page, `page-chat.js`, is a client of its own. It
+  // may do what the side panel does, except change providers and keys.
+  contentClients: true,
   responseFormats,
   // On by default: while a run is going the worker stays awake, and only then.
   // The measurement in `e2e/lifetime.mjs` turns it off through its copy of
   // the manifest, to show what happens without it.
   keepAlive: chrome.runtime.getManifest().version_name !== "no-keep-alive",
 });
+
+/**
+ * Put the chat into the page of a tab, or take it out again. The context
+ * menu and the shortcut both grant `activeTab` for that tab.
+ */
+function togglePageChat(tabId: number | undefined) {
+  if (tabId === undefined) return;
+  void chrome.scripting
+    .executeScript({ target: { tabId }, files: ["page-chat.js"] })
+    // A browser page, or a tab the extension may not access.
+    .catch(() => undefined);
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  chrome.contextMenus.create({
+    id: "page-chat",
+    title: "在网页中打开助手",
+    contexts: ["page", "selection"],
+  });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === "page-chat") togglePageChat(tab?.id);
+});
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === "page-chat") togglePageChat(tab?.id);
 });

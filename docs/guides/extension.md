@@ -10,11 +10,12 @@ A complete extension is in [examples/extension](../../examples/extension).
 
 ## How the parts fit
 
-| Part           | Runs                                   | May do                                                     |
-| -------------- | -------------------------------------- | ---------------------------------------------------------- |
-| Host           | In the service worker                  | Everything: the model loop, tools, storage, keys           |
-| Client         | In the side panel, popup, options page | Everything the protocol offers                             |
-| Content script | In a web page                          | Provide tools, and nothing else. Only if you turn that on. |
+| Part           | Runs                                   | May do                                                         |
+| -------------- | -------------------------------------- | -------------------------------------------------------------- |
+| Host           | In the service worker                  | Everything: the model loop, tools, storage, keys               |
+| Client         | In the side panel, popup, options page | Everything the protocol offers                                 |
+| Content script | In a web page                          | Provide tools, and nothing else. Only if you turn that on.     |
+| Page chat      | A content script that draws the chat   | Everything a client may, but settings. Only if you turn it on. |
 
 The service worker is the right place for the host. Model requests leave from
 there, so with host permission they are not subject to CORS, and the keys are
@@ -156,7 +157,80 @@ startExtensionHost({ /* ... */ tools: [listTabs()] });
 Each of those needs the permission its API needs. The package's
 [README](../../packages/extension-tools) lists them.
 
-## 6. Runs and the worker's lifetime
+## 6. The chat inside a web page
+
+An assistant can also sit inside the page the user is on, in a panel the
+extension draws there. A content script draws it, and connects as a client of
+the host once you allow that:
+
+```ts
+// background.ts
+startExtensionHost({
+  // ...
+  contentClients: true,
+});
+```
+
+```tsx
+// page-chat.tsx, a content script
+import { connectContentClient } from "@pi-web/adapter-webextension/content";
+import { Chat } from "@pi-web/ui-react";
+import { createRoot } from "react-dom/client";
+
+const host = document.createElement("my-extension-chat");
+// Closed: the page's scripts get no shadowRoot to read the conversation from.
+const shadow = host.attachShadow({ mode: "closed" });
+// What the user types does not set off the site's own shortcuts.
+for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input"])
+  host.addEventListener(type, (event) => event.stopPropagation());
+const container = document.createElement("div");
+shadow.append(container);
+document.documentElement.append(host);
+
+const client = connectContentClient();
+const root = createRoot(container);
+root.render(
+  <Chat
+    client={client}
+    layout="floating"
+    defaultOpen
+    // Providers and keys are changed on the options page.
+    features={{ settings: false }}
+  />,
+);
+// When the panel closes: root.unmount(), client.disconnect(), host.remove().
+```
+
+Without React, `mountChat(container, { client, layout: "floating" })` from
+`@pi-web/chat` does the same. With WXT, `createShadowRootUi` takes
+`mode: "closed"` and `isolateEvents`, and `Chat` goes into its container.
+
+- **The same client as a page**, except that the background refuses what
+  `refuse` lists. By default that is `CONTENT_CLIENT_REFUSED`: a change to a
+  provider, a key or the default model. So hide the chat's settings and keep
+  them on the options page. `contentClients: { refuse: [] }` allows them, and
+  you can add commands of your own to the list.
+- **Only while it is open.** A connected client wakes the worker each time it
+  goes to sleep. Create it when the panel opens and disconnect it when it
+  closes. It reconnects only while the page is visible, and stops for good
+  when the extension is updated: the page has to be reloaded.
+- **One classic file.** Build the script with React inside, like the tools
+  script, and define `process.env.NODE_ENV` in a library build. Put it into
+  the tab on demand with `scripting.executeScript` from a context menu or a
+  command, which grant `activeTab`, or declare it under `content_scripts`.
+- **Page tools.** Runs it starts get them as the side panel's do: with
+  `contentTools` on, the background invites the tab in front, which is this
+  one. The script can also provide tools itself with `client.tools.provide`.
+- **The page can see some of it.** A listener the page adds in the capture
+  phase receives every key the user types in the chat. The page can cover the
+  panel and change its colours through custom properties. The page's Content
+  Security Policy does not apply to it, so it protects nothing either. A page
+  that compromises its renderer can use the client: read the sessions, run the
+  agent, answer its questions. The
+  [threat model](../threat-model.md#the-chat-inside-a-web-page) has the
+  details, and the more isolated alternative: an extension page in a frame.
+
+## 7. Runs and the worker's lifetime
 
 Chrome stops a service worker that has seen no extension event for 30 seconds.
 A panel that is open keeps it awake. With the panel closed, the host keeps the
@@ -171,7 +245,7 @@ call that may have taken effect is not repeated without the user's decision.
 What was measured, and how, is in the
 [adapter's README](../../packages/adapter-webextension).
 
-## 7. Before you ship
+## 8. Before you ship
 
 - **Ask for as little as possible.** One endpoint's host, `activeTab` instead
   of every site. The store review reads the manifest.

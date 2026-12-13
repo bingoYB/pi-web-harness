@@ -2,12 +2,12 @@
   "name": "@pi-web/example-extension",
   "version": "0.1.0",
   "private": true,
-  "description": "Example Manifest V3 extension: a side-panel assistant that reads the active tab.",
+  "description": "Example Manifest V3 extension: a side-panel assistant that reads the active tab, and the same chat inside the page.",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "vite build && vite build --config vite.background.config.ts && vite build --config vite.content.config.ts",
-    "build:a2ui": "vite build --mode a2ui && vite build --mode a2ui --config vite.background.config.ts && vite build --config vite.content.config.ts --mode a2ui"
+    "build": "vite build && vite build --config vite.background.config.ts && vite build --config vite.content.config.ts && vite build --config vite.page-chat.config.ts",
+    "build:a2ui": "vite build --mode a2ui && vite build --mode a2ui --config vite.background.config.ts && vite build --config vite.content.config.ts --mode a2ui && vite build --config vite.page-chat.config.ts --mode a2ui"
   },
   "dependencies": {
     "@pi-web/a2ui": "workspace:*",

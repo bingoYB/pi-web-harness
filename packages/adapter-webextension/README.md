@@ -92,6 +92,41 @@ provideContentTools([
 
 [`@pi-web/extension-tools`](../extension-tools) has tools that read the page.
 
+## The chat inside a web page
+
+A content script can also be a client, to draw the chat in a panel inside the
+page. Turn `contentClients` on, then connect from the script:
+
+```ts
+// background.ts
+startExtensionHost({
+  // ...
+  contentClients: true,
+});
+```
+
+```tsx
+// page-chat.tsx, a content script
+import { connectContentClient } from "@pi-web/adapter-webextension/content";
+
+const client = connectContentClient();
+// Draw `Chat` or `mountChat` with it, inside a closed shadow root of your own.
+// When the panel closes:
+client.disconnect();
+```
+
+- It is the client an extension page gets, on a port of its own. The
+  background refuses it what `refuse` lists, by default
+  `CONTENT_CLIENT_REFUSED`: changing a provider, a key or the default model.
+  `contentClients: { refuse: [] }` allows those, and you can add others.
+- A dropped connection is opened again only while the page is visible, and
+  never once the extension was updated or removed.
+- The page can observe the chat in ways it cannot observe a side panel: the
+  DOM of an open shadow root, every key through a listener in the capture
+  phase, and, with a compromised renderer, everything the client may do. The
+  [threat model](../../docs/threat-model.md#the-chat-inside-a-web-page) says
+  what, and why an extension page in a frame is the more isolated choice.
+
 ## Reaching a model endpoint
 
 The service worker makes the model request, and needs host permission for the
@@ -131,15 +166,16 @@ port, because Chrome grants host access per host. Chrome only allows the request
 from a user gesture. With `canReach` set, a connection test answers
 `permission_required` when the grant is missing.
 
-| Entry point                               | For                                        |
-| ----------------------------------------- | ------------------------------------------ |
-| `@pi-web/adapter-webextension/background` | The service worker. Pulls in the runtime.  |
-| `@pi-web/adapter-webextension/client`     | Extension pages. No runtime in the bundle. |
+| Entry point                               | For                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------- |
+| `@pi-web/adapter-webextension/background` | The service worker. Pulls in the runtime.                                 |
+| `@pi-web/adapter-webextension/client`     | Extension pages. No runtime in the bundle.                                |
+| `@pi-web/adapter-webextension/content`    | Content scripts: tools for the host, and a client for interface in a page |
 
 Behaviour worth knowing:
 
 - The host accepts connections only from the extension's own pages. Content
-  scripts are refused.
+  scripts are refused, unless `contentTools` or `contentClients` is on.
 - The client reconnects with backoff when the worker restarts, then reloads the
   sessions it is subscribed to.
 - A request in flight when the port drops fails with `DISCONNECTED` and is not

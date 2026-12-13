@@ -1,6 +1,12 @@
 export const PORT_NAME = "@pi-web/harness/v1";
 /** The port of a content script. It carries tool provision and nothing else. */
 export const TOOLS_PORT = "@pi-web/harness/tools/v1";
+/**
+ * The port of a content script that is a client of its own, to show
+ * interface in a page. The background accepts it only when the extension
+ * turned `contentClients` on.
+ */
+export const CONTENT_PORT = "@pi-web/harness/content/v1";
 /** The message that asks the content script of a tab to offer its tools. */
 export const INVITE = "@pi-web/harness/tools/invite";
 

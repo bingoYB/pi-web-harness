@@ -1,8 +1,12 @@
 import type { HarnessEvent } from "@pi-web/protocol";
 import { afterEach, expect, it, vi } from "vitest";
-import { type ExtensionHostOptions, startExtensionHost } from "./background.js";
-import { provideContentTools } from "./content.js";
-import { INVITE, PORT_NAME, TOOLS_PORT } from "./wire.js";
+import {
+  CONTENT_CLIENT_REFUSED,
+  type ExtensionHostOptions,
+  startExtensionHost,
+} from "./background.js";
+import { connectContentClient, provideContentTools } from "./content.js";
+import { CONTENT_PORT, INVITE, PORT_NAME, TOOLS_PORT } from "./wire.js";
 
 const hostRequest = vi.hoisted(() =>
   vi.fn(async (_command: unknown): Promise<unknown> => null),
@@ -44,6 +48,8 @@ const root = "chrome-extension://demo/";
 const panelPort = () => port(PORT_NAME, { url: `${root}panel.html` });
 const contentPort = (tabId: number) =>
   port(TOOLS_PORT, { url: "https://example.org/", tab: { id: tabId } });
+const inPagePort = (tabId = 7) =>
+  port(CONTENT_PORT, { url: "https://example.org/", tab: { id: tabId } });
 const emit = (event: unknown) => {
   for (const listener of hostListeners) listener(event as HarnessEvent);
 };
@@ -406,4 +412,181 @@ it("connects a content script only when invited, runs its tool, and forgets when
   stop();
   expect(ports[1].disconnect).toHaveBeenCalledOnce();
   expect(onMessage.listeners.size).toBe(0);
+});
+
+it("refuses a content script as a client unless the extension turned that on", async () => {
+  // Tools from content scripts do not make a content script a client.
+  const { host, onConnect } = background({ contentTools: true });
+  const panel = inPagePort();
+  onConnect.fire(panel);
+  expect(panel.disconnect).toHaveBeenCalledOnce();
+  expect(panel.onMessage.listeners.size).toBe(0);
+  await host.dispose();
+  // Another extension's content script is refused even when it is on.
+  const second = background({ contentClients: true });
+  const foreign = port(CONTENT_PORT, {
+    id: "other",
+    url: "https://example.org/",
+    tab: { id: 7 },
+  });
+  second.onConnect.fire(foreign);
+  expect(foreign.disconnect).toHaveBeenCalledOnce();
+  await second.host.dispose();
+});
+
+it("serves a content-script client as a full client, without the provider settings", async () => {
+  const { host, onConnect } = background({ contentClients: true });
+  const panel = inPagePort();
+  onConnect.fire(panel);
+  expect(panel.disconnect).not.toHaveBeenCalled();
+  hostRequest.mockImplementation(async (command) =>
+    (command as { type: string }).type === "run.start" ? { id: "run" } : null,
+  );
+  const allowed = [
+    { v: 2, type: "hello" },
+    { v: 2, type: "session.list" },
+    { v: 2, type: "session.get", sessionId: "s" },
+    { v: 2, type: "run.start", sessionId: "s", requestId: "r", input: "Hi" },
+    { v: 2, type: "approval.resolve", approvalId: "a", decision: "allow" },
+    { v: 2, type: "provider.list" },
+    { v: 2, type: "provider.test", providerId: "p" },
+    { v: 2, type: "model.list" },
+    { v: 2, type: "task.run", id: "t", name: "echo", input: {} },
+    provide("page"),
+  ];
+  allowed.forEach((command, index) => {
+    panel.onMessage.fire({ type: "request", id: `a${index}`, command });
+  });
+  await vi.waitFor(() => expect(posted(panel)).toHaveLength(allowed.length));
+  for (const command of allowed)
+    expect(hostRequest).toHaveBeenCalledWith(command);
+  for (const message of posted(panel))
+    expect(message).toMatchObject({ type: "result" });
+
+  // Changing a provider, its key or the default model stays with the extension's pages.
+  expect(CONTENT_CLIENT_REFUSED).toEqual([
+    "provider.put",
+    "provider.delete",
+    "credential.set",
+    "credential.clear",
+    "model.setDefault",
+  ]);
+  hostRequest.mockClear();
+  const refused = [
+    { v: 2, type: "provider.put", provider: { id: "p" } },
+    { v: 2, type: "provider.delete", providerId: "p" },
+    { v: 2, type: "credential.set", providerId: "p", apiKey: "k" },
+    { v: 2, type: "credential.clear", providerId: "p" },
+    { v: 2, type: "model.setDefault", model: null },
+  ];
+  refused.forEach((command, index) => {
+    panel.onMessage.fire({ type: "request", id: `r${index}`, command });
+  });
+  await vi.waitFor(() =>
+    expect(posted(panel)).toHaveLength(allowed.length + refused.length),
+  );
+  for (const message of posted(panel).slice(allowed.length))
+    expect(message).toMatchObject({ type: "failure", code: "FORBIDDEN" });
+  expect(hostRequest).not.toHaveBeenCalled();
+
+  // It follows sessions and settings like any page, and gets the invocations of its own tools.
+  const before = posted(panel).length;
+  const invoke = {
+    kind: "tool.invoke",
+    providerId: "page",
+    invocationId: "i",
+    tool: "read_page_text",
+    args: {},
+  };
+  emit({ kind: "providers.changed" });
+  emit({ kind: "session.deleted", sessionId: "s", sequence: 3 });
+  emit(invoke);
+  emit({ ...invoke, providerId: "elsewhere" });
+  expect(posted(panel).slice(before)).toEqual([
+    { type: "event", event: { kind: "providers.changed" } },
+    {
+      type: "event",
+      event: { kind: "session.deleted", sessionId: "s", sequence: 3 },
+    },
+    { type: "event", event: invoke },
+  ]);
+  // What it provided goes with it.
+  panel.onDisconnect.fire();
+  expect(hostRequest).toHaveBeenCalledWith(provide("page", []));
+  await host.dispose();
+});
+
+it("lets the extension choose what a content-script client is refused", async () => {
+  const { host, onConnect } = background({
+    contentClients: { refuse: ["memory.put"] },
+  });
+  const panel = inPagePort();
+  onConnect.fire(panel);
+  const put = { v: 2, type: "provider.put", provider: { id: "p" } };
+  const memory = {
+    v: 2,
+    type: "memory.put",
+    entry: { id: "m", scope: "s", text: "Remember this", tags: [] },
+  };
+  panel.onMessage.fire({ type: "request", id: "p", command: put });
+  panel.onMessage.fire({ type: "request", id: "m", command: memory });
+  await vi.waitFor(() => expect(posted(panel)).toHaveLength(2));
+  expect(hostRequest).toHaveBeenCalledWith(put);
+  expect(hostRequest).not.toHaveBeenCalledWith(memory);
+  expect(posted(panel)).toContainEqual(
+    expect.objectContaining({ id: "m", code: "FORBIDDEN" }),
+  );
+  await host.dispose();
+});
+
+it("connects a content-script client on its own port, waits for a hidden page to be shown, and stops when the extension is gone", async () => {
+  vi.useFakeTimers();
+  const ports: Port[] = [];
+  const runtime: { id?: string; connect: ReturnType<typeof vi.fn> } = {
+    id: "demo",
+    connect: vi.fn(({ name }: { name: string }) => {
+      const next = port(name, {});
+      ports.push(next);
+      return next;
+    }),
+  };
+  const page = {
+    visibilityState: "visible",
+    listeners: new Set<() => void>(),
+    addEventListener(_type: string, fn: () => void) {
+      this.listeners.add(fn);
+    },
+    removeEventListener(_type: string, fn: () => void) {
+      this.listeners.delete(fn);
+    },
+    show(state: "visible" | "hidden") {
+      this.visibilityState = state;
+      for (const fn of [...this.listeners]) fn();
+    },
+  };
+  vi.stubGlobal("chrome", { runtime });
+  vi.stubGlobal("document", page);
+  const client = connectContentClient();
+  expect(runtime.connect).toHaveBeenCalledExactlyOnceWith({
+    name: CONTENT_PORT,
+  });
+
+  // The worker went to sleep while the page was in a tab behind.
+  page.visibilityState = "hidden";
+  ports[0].onDisconnect.fire();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(runtime.connect).toHaveBeenCalledOnce();
+  page.show("visible");
+  expect(runtime.connect).toHaveBeenCalledTimes(2);
+  expect(page.listeners.size).toBe(0);
+
+  // The extension was updated: the script can never reach it again.
+  const sessions = client.sessions.list();
+  runtime.id = undefined;
+  ports[1].onDisconnect.fire();
+  await expect(sessions).rejects.toMatchObject({ code: "DISCONNECTED" });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(runtime.connect).toHaveBeenCalledTimes(2);
+  await expect(client.sessions.list()).rejects.toThrow();
+  client.disconnect();
 });

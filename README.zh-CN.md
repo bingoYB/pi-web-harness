@@ -161,6 +161,9 @@ const client = connectExtensionClient();
 
 Host 只接受来自扩展自身页面的连接。内容脚本会被拒绝，除非你开启 `contentTools`，
 而开启之后它也只能提供工具，别的什么都做不了，见[工具](#工具)。
+要在网页里绘制聊天，开启 `contentClients`，并让内容脚本用 `connectContentClient`
+连接：它可以做页面能做的事，但不能修改提供方和密钥。开启之前先读
+[威胁模型](./docs/threat-model.zh-CN.md#网页里的聊天)。
 Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
 
 ### 对话应用
@@ -627,20 +630,20 @@ createWebHarness({
 
 ## 包
 
-| 包                                                                | 职责                                                                    |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                                  |
-| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                                |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                          |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                          |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型              |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调，也可以把 Host 放进 SharedWorker           |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及一个只能提供工具的内容脚本入口 |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                |
-| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React    |
-| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器    |
-| [`@pi-web/mcp`](./packages/mcp)                                   | 把 HTTP 上的 MCP 服务器变成 Host 的工具                                 |
-| [`@pi-web/extension-tools`](./packages/extension-tools)           | 给扩展用的现成工具：读取页面、读取选中内容、截取和切换标签页            |
+| 包                                                                | 职责                                                                          |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                                        |
+| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                                      |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                                |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                                |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型                    |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调，也可以把 Host 放进 SharedWorker                 |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及给内容脚本提供工具和页内界面用的入口 |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                      |
+| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React          |
+| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器          |
+| [`@pi-web/mcp`](./packages/mcp)                                   | 把 HTTP 上的 MCP 服务器变成 Host 的工具                                       |
+| [`@pi-web/extension-tools`](./packages/extension-tools)           | 给扩展用的现成工具：读取页面、读取选中内容、截取和切换标签页                  |
 
 ## 仓库结构
 

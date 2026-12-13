@@ -177,8 +177,12 @@ const client = connectExtensionClient();
 
 The host only accepts connections from the extension's own pages. A content
 script is refused, unless you turn `contentTools` on, and then it can provide
-tools and do nothing else: see [Tools](#tools). Code in the worker itself uses
-the `client` that `startExtensionHost` returns.
+tools and do nothing else: see [Tools](#tools). To draw the chat inside a web
+page, turn `contentClients` on and connect the content script with
+`connectContentClient`: it may do what a page does, except change providers
+and keys. Read the
+[threat model](./docs/threat-model.md#the-chat-inside-a-web-page) first. Code
+in the worker itself uses the `client` that `startExtensionHost` returns.
 
 ### The chat app
 
@@ -685,20 +689,20 @@ The list is in [packages/runtime-host](./packages/runtime-host#tracing).
 
 ## Packages
 
-| Package                                                           | Role                                                                                                |
-| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                                 |
-| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                               |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                 |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                             |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model             |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination, or with the host in a SharedWorker                    |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry that can only provide tools        |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                              |
-| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                     |
-| [`@pi-web/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat |
-| [`@pi-web/mcp`](./packages/mcp)                                   | MCP servers over HTTP as tools for the host                                                         |
-| [`@pi-web/extension-tools`](./packages/extension-tools)           | Ready-made tools for extensions: read the page, read the selection, capture and switch tabs         |
+| Package                                                           | Role                                                                                                 |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                                  |
+| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                                |
+| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                  |
+| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                              |
+| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model              |
+| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination, or with the host in a SharedWorker                     |
+| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry for tools and for in-page interface |
+| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                               |
+| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                      |
+| [`@pi-web/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat  |
+| [`@pi-web/mcp`](./packages/mcp)                                   | MCP servers over HTTP as tools for the host                                                          |
+| [`@pi-web/extension-tools`](./packages/extension-tools)           | Ready-made tools for extensions: read the page, read the selection, capture and switch tabs          |
 
 ## Repository layout
 

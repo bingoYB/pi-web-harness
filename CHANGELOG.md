@@ -173,6 +173,16 @@ then, anything may change between minor versions.
 
 ### Added
 
+- A content script can be a client of the extension host, to draw the chat
+  inside a web page: `contentClients` on `startExtensionHost`, off by default,
+  and `connectContentClient` from `@pi-web/adapter-webextension/content`. It is
+  refused the commands in `refuse`, by default `CONTENT_CLIENT_REFUSED`: every
+  change to a provider, a key or the default model. It reconnects only while
+  its page is visible, and stops once the extension was updated or removed.
+  The threat model and `SECURITY.md` say what a page can observe of it, and
+  name an extension page in a frame as the more isolated choice. The extension
+  example draws the chat in the page from its context menu or a shortcut, and
+  the browser test runs it under a strict Content Security Policy.
 - `onTrace` on the host: the times, outcomes and token counts of runs, model
   requests, tool calls, summaries and tasks, for the application's own
   tracing. No content, and nothing is sent anywhere by the harness.

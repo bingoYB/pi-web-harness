@@ -7,6 +7,12 @@
   "side_panel": { "default_path": "index.html" },
   "options_ui": { "page": "options.html", "open_in_tab": true },
   "background": { "service_worker": "background.js" },
-  "permissions": ["sidePanel", "activeTab", "scripting"],
+  "commands": {
+    "page-chat": {
+      "suggested_key": { "default": "Alt+Shift+A" },
+      "description": "在网页中打开助手"
+    }
+  },
+  "permissions": ["sidePanel", "activeTab", "scripting", "contextMenus"],
   "optional_host_permissions": ["https://*/*", "http://*/*"]
 }

@@ -195,6 +195,19 @@ console.log(
   `The SharedWorker page loads ${total(sharedPage)} gzip and no agent runtime. Its worker is ${total([...staticGraph(join(assets, worker))])}.`,
 );
 
+// The extension's chat inside a web page is a client. The runtime, the store
+// and the keys stay in the background.
+const pageChat = join(extension, "page-chat.js");
+assert.equal(runs(pageChat), false, "the page chat carries no agent runtime");
+assert.equal(
+  /indexedDB/.test(readFileSync(pageChat, "utf8")),
+  false,
+  "the page chat carries no storage",
+);
+console.log(
+  `The extension's page chat is ${kB(gzip(pageChat))} gzip, with no agent runtime and no storage.`,
+);
+
 // What each package ships, gzipped: every JavaScript file of its build. The
 // packages are not bundled, so this is their own code. `@pi-web/chat` is the
 // exception: it carries React and the A2UI renderer, and its first load has
@@ -203,7 +216,7 @@ console.log(
 const PACKAGE_BUDGETS = {
   a2ui: 15_000,
   "adapter-web": 5_700,
-  "adapter-webextension": 7_400,
+  "adapter-webextension": 9_400,
   chat: 260_000,
   client: 7_000,
   "extension-tools": 2_600,
