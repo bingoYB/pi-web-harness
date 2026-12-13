@@ -56,12 +56,15 @@ import {
 import type { ToolBridge } from "./tool-bridge.js";
 import { tracer } from "./trace.js";
 import type {
+  ApprovalPrompt,
+  ApprovalPromptSource,
   HostTool,
   InputDescription,
   ModelBinding,
   ModelResolver,
   ResponseFormatRun,
   RuntimeOptions,
+  ToolCallInfo,
 } from "./types.js";
 
 /**
@@ -86,6 +89,33 @@ const IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** Characters of text one tool result may add to the conversation, unless the host says otherwise. */
 const RESULT_LIMIT = 40_000;
+
+/** How long the host waits for the description of a call before it asks without it. */
+const DESCRIBE_TIMEOUT = 5000;
+/** The longest delay `setTimeout` keeps; a longer one fires at once. */
+const LONGEST_TIMER = 2_147_483_647;
+/** The characters each text of an approval prompt may have. */
+const PROMPT_LIMITS = { title: 200, target: 1000, description: 2000 } as const;
+
+/**
+ * The fields of a prompt that are what they should be, with texts cut to
+ * their limit. Anything else would make every client refuse the run that
+ * carries it.
+ */
+function promptOf(value: unknown): ApprovalPrompt {
+  if (typeof value !== "object" || value === null) return {};
+  const given = value as Record<string, unknown>;
+  const prompt: ApprovalPrompt = {};
+  for (const key of ["title", "target", "description"] as const) {
+    const text = given[key];
+    if (typeof text !== "string" || !text.trim()) continue;
+    const limit = PROMPT_LIMITS[key];
+    prompt[key] = text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+  }
+  for (const key of ["destructive", "remember"] as const)
+    if (typeof given[key] === "boolean") prompt[key] = given[key];
+  return prompt;
+}
 
 const NOT_RUN = "The run ended before this tool call was carried out.";
 const NO_OUTCOME =
@@ -244,6 +274,8 @@ export function createRuns(
     {
       sessionId: string;
       tool: string;
+      /** Whether the user may allow the tool for the rest of the session with this answer. */
+      remember: boolean;
       decide(decision: "allow" | "deny"): void;
     }
   >();
@@ -1270,8 +1302,67 @@ export function createRuns(
   }
 
   /**
+   * What the prompt for one call shows and offers: the tool's label, laid
+   * under what the tool says, laid under what the host says. A function that
+   * fails or is late adds nothing, and takes away the answer for the rest of
+   * the session, because what it would have said about that is not known.
+   */
+  async function promptFor(
+    call: ToolCallInfo,
+    tool: HostTool | undefined,
+    signal?: AbortSignal,
+  ): Promise<ApprovalPrompt> {
+    let failed = false;
+    // Made when a function is to be called, and shared by both, so that the
+    // two layers together take five seconds at most.
+    let patience: { signal: AbortSignal; late: Promise<undefined> } | undefined;
+    const bound = () => {
+      if (patience) return patience;
+      const over = AbortSignal.any([
+        lifetime,
+        AbortSignal.timeout(DESCRIBE_TIMEOUT),
+        ...(signal ? [signal] : []),
+      ]);
+      const late = new Promise<undefined>((resolve) => {
+        if (over.aborted) resolve(undefined);
+        else
+          over.addEventListener("abort", () => resolve(undefined), {
+            once: true,
+          });
+      });
+      patience = { signal: over, late };
+      return patience;
+    };
+    const read = async (source: ApprovalPromptSource | undefined) => {
+      if (typeof source !== "function") return promptOf(source);
+      const { signal: over, late } = bound();
+      const settled = await Promise.race([
+        Promise.resolve()
+          .then(() => source(call, over))
+          .then(
+            (value) => ({ value }),
+            () => undefined,
+          ),
+        late,
+      ]);
+      if (!settled) failed = true;
+      return promptOf(settled?.value);
+    };
+    const label =
+      tool?.label && tool.label !== tool.name ? { title: tool.label } : {};
+    const [own, host] = await Promise.all([
+      read(tool?.approval),
+      read(options.approvalPrompt),
+    ]);
+    const prompt: ApprovalPrompt = { ...promptOf(label), ...own, ...host };
+    if (failed) prompt.remember = false;
+    return prompt;
+  }
+
+  /**
    * Decide a tool call by its policy. For `ask` the run shows the call as an
-   * approval and waits for `approval.resolve`. Cancelling the run answers no.
+   * approval and waits for `approval.resolve`. Cancelling the run answers no,
+   * and so does the end of `approvalTimeoutMs`.
    * Returns nothing when the call may go ahead.
    */
   async function permit(
@@ -1283,26 +1374,38 @@ export function createRuns(
     signal?: AbortSignal,
   ) {
     const sessionId = live.record.id;
-    const provided = bridge.has(tool);
+    const own = tools.find((one) => one.name === tool);
+    const call: ToolCallInfo = {
+      sessionId,
+      runId: live.runId,
+      tool,
+      args,
+      provided: bridge.has(tool),
+    };
     const policy =
-      options.toolPolicy?.({
-        sessionId,
-        runId: live.runId,
-        tool,
-        args,
-        provided,
-      }) ??
-      tools.find((one) => one.name === tool)?.policy ??
-      (provided ? "ask" : "auto");
+      options.toolPolicy?.(call) ??
+      own?.policy ??
+      (call.provided ? "ask" : "auto");
     if (policy === "deny")
       return { block: true, reason: "This tool is not allowed here." };
-    if (policy !== "ask" || remembered.get(sessionId)?.has(tool))
-      return undefined;
+    if (policy !== "ask") return undefined;
+    const prompt = await promptFor(call, own, signal);
+    const remember = prompt.remember !== false;
+    if (remember && remembered.get(sessionId)?.has(tool)) return undefined;
+    const limit = options.approvalTimeoutMs;
+    const expires =
+      limit !== undefined && limit > 0 && Number.isFinite(limit)
+        ? Math.min(limit, LONGEST_TIMER)
+        : undefined;
+    const { remember: _remember, ...shown } = prompt;
     const approval: Approval = {
       id: crypto.randomUUID(),
       toolCallId,
       tool,
       args,
+      ...shown,
+      ...(remember ? {} : { remember: false }),
+      ...(expires ? { expiresAt: Date.now() + expires } : {}),
     };
     const show = (change: (list: Approval[]) => Approval[]) =>
       enqueue(live, async () => {
@@ -1313,13 +1416,23 @@ export function createRuns(
         setRun(live, next.length ? { ...run, approvals: next } : settled(run));
         await save(live);
       });
-    const decision = await new Promise<"allow" | "deny">((resolve) => {
-      if (signal?.aborted) return resolve("deny");
-      signal?.addEventListener("abort", () => resolve("deny"), { once: true });
-      waiting.set(approval.id, { sessionId, tool, decide: resolve });
-      show((list) => [...list, approval]).catch(() => resolve("deny"));
-    });
-    waiting.delete(approval.id);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const decision = await new Promise<"allow" | "deny" | "expired">(
+      (resolve) => {
+        // Taken out of `waiting` at once, so that an answer that arrives
+        // after the time is up is refused and remembers nothing.
+        const finish = (answer: "allow" | "deny" | "expired") => {
+          waiting.delete(approval.id);
+          resolve(answer);
+        };
+        if (signal?.aborted) return finish("deny");
+        signal?.addEventListener("abort", () => finish("deny"), { once: true });
+        waiting.set(approval.id, { sessionId, tool, remember, decide: finish });
+        if (expires) timer = setTimeout(() => finish("expired"), expires);
+        show((list) => [...list, approval]).catch(() => finish("deny"));
+      },
+    );
+    clearTimeout(timer);
     // The stored run says the question is open until the tool may start. A
     // host that finds this run without an owner relies on that to tell a call
     // that was not run from one that may have been.
@@ -1329,6 +1442,12 @@ export function createRuns(
         recorded = false;
       },
     );
+    if (decision === "expired")
+      return {
+        block: true,
+        reason:
+          "Nobody answered the question about this tool call in time, so it was not run.",
+      };
     if (decision !== "allow")
       return { block: true, reason: "The user did not allow this tool call." };
     return recorded
@@ -1732,7 +1851,8 @@ export function createRuns(
           "APPROVAL_NOT_FOUND",
           "No tool call waits for this answer here",
         );
-      if (c.decision === "allow" && c.remember === "session") {
+      // A prompt that offered no answer for the session gets a yes to this call alone.
+      if (c.decision === "allow" && c.remember === "session" && call.remember) {
         const allowed = remembered.get(call.sessionId) ?? new Set();
         remembered.set(call.sessionId, allowed.add(call.tool));
       }

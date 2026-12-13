@@ -283,6 +283,54 @@ createWebHarness({
 });
 ```
 
+**询问时说什么。** 工具名称是给模型看的。提示要用你的话说明这次调用做什么、作用在什么上、有什么后果。
+这些由 Host 来写，所以它能查到模型参数指向的东西。没有其他说明时，工具的 `label` 就是标题。
+参数仍留在提示上，点一下就能看到：
+
+```ts
+const deleteBookmark: HostTool = {
+  name: "delete_bookmark",
+  label: "删除书签",
+  description: "Move a bookmark to the trash.",
+  parameters: { type: "object", properties: { id: { type: "string" } } },
+  policy: "ask",
+  // Runs in the host, only for a call that asks. It may be async.
+  approval: async ({ args }) => {
+    const { id } = args as { id: string };
+    return {
+      target: (await bookmarks.get(id))?.title ?? id,
+      description: "移入回收站，可以在回收站恢复。",
+      destructive: true, // the yes looks like it
+      remember: false, // no "allow in this chat" for this tool
+    };
+  },
+  async execute(_callId, { id }) {
+    await trash(id);
+    return {
+      content: [{ type: "text", text: "Moved to the trash." }],
+      details: null,
+    };
+  },
+};
+
+createWebHarness({
+  tools: [deleteBookmark],
+  // For every tool, including those of MCP servers and those a page provides.
+  approvalPrompt: ({ tool }) =>
+    tool === "highlight_text" ? { title: "高亮一段文字" } : undefined,
+  // Answer no for the user after two minutes. Default: wait until the run ends.
+  approvalTimeoutMs: 120_000,
+});
+```
+
+提示里的一切都作为文本显示，因为说明可能引用模型写的内容。
+要按自己的设计绘制这个问题，把 `renderers.approval` 传给对话应用。
+它拿到审批、`armed` 和 `decide`；前 400 毫秒内 `decide` 什么也不做，这样一次已经在路上的点击不会成为回答：
+
+```tsx
+<Chat client={client} renderers={{ approval: MyApprovalCard }} />;
+```
+
 **在页面所在之处运行的工具。** 客户端可以在保持连接期间把自己的工具借给 Host。
 Host 在运行其中任何一个之前都会询问用户，除非你的策略另有决定：
 

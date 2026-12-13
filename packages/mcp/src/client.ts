@@ -11,6 +11,7 @@ const MAX_RESPONSE = 4_000_000;
 
 export interface McpToolInfo {
   name: string;
+  /** The display name: the tool's `title`, or else the title among its annotations. */
   title?: string;
   description?: string;
   inputSchema: Record<string, unknown>;
@@ -247,7 +248,13 @@ export function createMcpConnection(options: McpConnectionOptions) {
           if (record(tool) && typeof tool.name === "string")
             tools.push({
               name: tool.name,
-              ...(typeof tool.title === "string" ? { title: tool.title } : {}),
+              // The display name: `title`, then the title among the annotations.
+              ...(typeof tool.title === "string"
+                ? { title: tool.title }
+                : record(tool.annotations) &&
+                    typeof tool.annotations.title === "string"
+                  ? { title: tool.annotations.title }
+                  : {}),
               ...(typeof tool.description === "string"
                 ? { description: tool.description }
                 : {}),

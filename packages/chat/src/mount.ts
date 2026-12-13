@@ -1,4 +1,5 @@
 import {
+  type ApprovalProps,
   type ChatOptions,
   ChatView,
   chatRoot,
@@ -40,6 +41,12 @@ export interface DomRenderers {
   toolCall?: DomRenderer<ToolProps>;
   /** By tool name. */
   tools?: Record<string, DomRenderer<ToolProps>>;
+  /**
+   * Every question before a tool call, in place of the default prompt. It is
+   * called again when the prompt can be answered. Do not move the focus into
+   * it, and disable its buttons while `armed` is false.
+   */
+  approval?: DomRenderer<ApprovalProps>;
 }
 
 export interface MountOptions extends Omit<ChatOptions, "renderers"> {
@@ -91,6 +98,7 @@ function renderersOf(dom: DomRenderers | undefined): PartRenderers | undefined {
     ...(dom.text && { text: component(dom.text) }),
     ...(dom.thinking && { thinking: component(dom.thinking) }),
     ...(dom.toolCall && { toolCall: component(dom.toolCall) }),
+    ...(dom.approval && { approval: component(dom.approval) }),
     ...(dom.tools && {
       tools: Object.fromEntries(
         Object.entries(dom.tools).map(([name, render]) => [

@@ -130,9 +130,12 @@ export function createMcpTools(options: McpToolsOptions): McpTools {
 
   function wrap(entry: Entry, tool: McpToolInfo): HostTool {
     const { policy = "ask" } = entry.server;
+    const name = toolName(entry.server.name, tool.name);
     return {
-      name: toolName(entry.server.name, tool.name),
-      label: tool.title ?? tool.name,
+      name,
+      // Without a display name the label is the name, so that an approval
+      // prompt does not show the server's bare tool name as a title.
+      label: tool.title ?? name,
       description: tool.description ?? tool.title ?? tool.name,
       // A schema without a type is not one a model provider accepts.
       parameters: {

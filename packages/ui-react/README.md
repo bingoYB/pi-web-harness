@@ -29,7 +29,7 @@ application's React. For an application without React, see
 | `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                           |
 | `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                    |
 | `features`      | all on     | `{ sessions, settings, modelPicker, attachments }`. Set one to `false` to hide it.                                       |
-| `renderers`     |            | Your own drawing of a kind of part, or of one tool's calls                                                               |
+| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                |
 | `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                         |
 | `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.     |
 | `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                              |
@@ -104,6 +104,34 @@ function DocumentCard({ call, result }: ToolProps) {
 `renderers` also takes `text`, `thinking` and `toolCall`, which draws every
 tool call that has no renderer of its own.
 
+**Your own approval card.** `renderers.approval` draws the question before a
+tool call in place of the default prompt. It gets the `approval`, with the
+host's `title`, `target`, `description`, `destructive`, `remember` and
+`expiresAt` when it sent them, and `armed` and `decide`. `decide` does nothing
+while `armed` is false: for the first 400 ms, and once it was answered. Write
+every text as text, offer "allow in this chat" only when `approval.remember` is
+not `false`, and do not move the focus into the card.
+
+```tsx
+function ApprovalCard({ approval, armed, decide }: ApprovalProps) {
+  return (
+    <div>
+      <strong>{approval.title ?? approval.tool}</strong>
+      {approval.target && <p>{approval.target}</p>}
+      {approval.description && <p>{approval.description}</p>}
+      <button disabled={!armed} onClick={() => decide("allow")}>
+        Allow
+      </button>
+      <button disabled={!armed} onClick={() => decide("deny")}>
+        Don't allow
+      </button>
+    </div>
+  );
+}
+
+<Chat client={client} renderers={{ approval: ApprovalCard }} />;
+```
+
 ## What it does with model output
 
 A reply is untrusted. So is a tool result, which may quote a web page.
@@ -115,10 +143,14 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 - A remote image loads only from an origin in `media.allowedOrigins`, because
   loading an image address tells its server whatever the address contains.
 - Tool arguments and results are shown as preformatted text.
-- A tool call that waits for the user is shown with the tool's name and its
-  arguments as text. The buttons work a moment after the question appears, and
-  the question does not take the focus, so a click or a key that was already
-  on its way cannot answer it.
+- A tool call that waits for the user is shown with what the host says about
+  it (its title, target and consequence), the tool's name and its arguments,
+  all as text: the host's words may quote the model. With a target or a
+  consequence the arguments sit behind a disclosure. The buttons work a moment
+  after the question appears, and the question does not take the focus, so a
+  click or a key that was already on its way cannot answer it. A destructive
+  call has a yes that looks like it, and the prompt leaves out "allow in this
+  chat" when the host does, and says when the host will answer no by itself.
 - An image the user attached is one of four image types, checked when it is
   sent and again when it is read back, and drawn by an `<img>` from a `data:`
   address. A Content Security Policy has to allow `img-src data:` for it.
@@ -129,23 +161,23 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 
 ## Parts and hooks
 
-| Export                                                     | Purpose                                                                                                                 |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Chat`                                                     | The whole chat app, in a shadow root                                                                                    |
-| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.            |
-| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.                 |
-| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.           |
-| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                             |
-| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `resume`, `cancel`, `error`, `approvals`, `decide` |
-| `Approvals`                                                | The questions a run asks before it uses a tool. `Chat` shows it above the composer.                                     |
-| `ResumeRun`                                                | The offer to go on after an interrupted run, with a choice for each tool call whose outcome is unknown                  |
-| `readImage(file)`, `DraftImage`                            | Turn a chosen file into an image for `Composer` and `send`                                                              |
-| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.                      |
-| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                          |
-| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                           |
-| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                           |
-| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                           |
-| `provider-settings.css`                                    | The style sheet for a `ProviderSettings` that you place outside the chat. The chat itself needs none.                   |
+| Export                                                     | Purpose                                                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `Chat`                                                     | The whole chat app, in a shadow root                                                                                      |
+| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.              |
+| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.                   |
+| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.             |
+| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                               |
+| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `resume`, `cancel`, `error`, `approvals`, `decide`   |
+| `Approvals`, `ApprovalProps`                               | The questions a run asks before it uses a tool. `Chat` shows it above the composer. `renderer` replaces the default card. |
+| `ResumeRun`                                                | The offer to go on after an interrupted run, with a choice for each tool call whose outcome is unknown                    |
+| `readImage(file)`, `DraftImage`                            | Turn a chosen file into an image for `Composer` and `send`                                                                |
+| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.                        |
+| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                            |
+| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                             |
+| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                             |
+| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                             |
+| `provider-settings.css`                                    | The style sheet for a `ProviderSettings` that you place outside the chat. The chat itself needs none.                     |
 
 The model picker appears when the host has models to choose from. It follows
 the model of the session's last run until the user picks another. The settings

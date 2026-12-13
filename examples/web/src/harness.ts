@@ -20,6 +20,10 @@ interface Extras {
   toolPolicy?: RuntimeOptions["toolPolicy"];
   /** Tools found at run time, such as those of an MCP server. */
   toolSources?: RuntimeOptions["toolSources"];
+  /** What the question before a tool call says about the call. */
+  approvalPrompt?: RuntimeOptions["approvalPrompt"];
+  /** How long a question waits before the host answers no. Default: no limit. */
+  approvalTimeoutMs?: RuntimeOptions["approvalTimeoutMs"];
 }
 
 /**
@@ -34,6 +38,8 @@ export async function startHarness(
     database = "document",
     toolPolicy,
     toolSources,
+    approvalPrompt,
+    approvalTimeoutMs,
   }: Extras = {},
 ) {
   const query = new URLSearchParams(location.search);
@@ -87,6 +93,8 @@ export async function startHarness(
     responseFormats,
     toolPolicy,
     toolSources,
+    approvalPrompt,
+    approvalTimeoutMs,
     ...(contextWindow ? { compaction: { contextWindow } } : {}),
   });
   return { client, gatewayModel };

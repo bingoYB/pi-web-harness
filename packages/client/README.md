@@ -54,7 +54,9 @@ A run that waits for the user before a tool call says so in `session.run`:
 
 ```ts
 for (const approval of session.run?.approvals ?? []) {
-  // approval.tool, approval.args: model output, show them as text
+  // approval.tool, approval.args: model output, show them as text.
+  // title, target, description: the host's words, which may quote the model.
+  // remember: false means the host will not allow the tool for the session.
   await client.approvals.resolve(approval.id, "allow", { remember: "session" });
 }
 ```

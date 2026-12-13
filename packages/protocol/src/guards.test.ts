@@ -75,3 +75,60 @@ describe("what a client makes of a newer host", () => {
     expect(PROTOCOL_VERSION).toBe(2);
   });
 });
+
+describe("an approval", () => {
+  const runUpdated = (approval: Record<string, unknown>) => ({
+    kind: "run.updated",
+    sessionId: "s1",
+    sequence: 3,
+    run: {
+      id: "r1",
+      status: "running",
+      startedAt: 1,
+      approvals: [approval],
+    },
+  });
+  const bare = {
+    id: "a1",
+    toolCallId: "c1",
+    tool: "delete_bookmark",
+    args: {},
+  };
+
+  it("needs no more than the tool and its arguments, as from a 1.0 host", () => {
+    expect(isHarnessEvent(runUpdated(bare))).toBe(true);
+    expect(isHarnessEvent(runUpdated({ ...bare, tool: "" }))).toBe(false);
+    const { args: _args, ...noArgs } = bare;
+    expect(isHarnessEvent(runUpdated(noArgs))).toBe(false);
+  });
+
+  it("carries the host's description of the call, and what the prompt may offer", () => {
+    const described = {
+      ...bare,
+      title: "Delete bookmark",
+      target: "React performance notes",
+      description: "It moves to the trash, where it can be restored.",
+      destructive: true,
+      remember: false,
+      expiresAt: 1_700_000_120_000,
+    };
+    expect(isHarnessEvent(runUpdated(described))).toBe(true);
+    // A field of the wrong kind makes the event invalid, so it is not drawn.
+    for (const wrong of [
+      { title: 4 },
+      { target: null },
+      { description: ["a"] },
+      { destructive: "yes" },
+      { remember: 0 },
+      { expiresAt: -1 },
+      { expiresAt: "soon" },
+    ])
+      expect(isHarnessEvent(runUpdated({ ...described, ...wrong }))).toBe(
+        false,
+      );
+    // What a later host adds is ignored.
+    expect(isHarnessEvent(runUpdated({ ...described, severity: 3 }))).toBe(
+      true,
+    );
+  });
+});

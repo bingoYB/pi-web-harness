@@ -13,6 +13,8 @@ import { createMcpTools } from "./index.js";
 function server(
   tools: {
     name: string;
+    title?: string;
+    annotations?: Record<string, unknown>;
     description?: string;
     reply: (args: Record<string, unknown>) => unknown;
   }[] = [
@@ -49,8 +51,10 @@ function server(
       });
     if (body.method === "tools/list")
       return reply({
-        tools: tools.map(({ name, description }) => ({
+        tools: tools.map(({ name, title, annotations, description }) => ({
           name,
+          title,
+          annotations,
           description,
           inputSchema: {
             type: "object",
@@ -119,6 +123,27 @@ describe("MCP tools", () => {
     expect(result.content).toEqual([{ type: "text", text: "Result for pi" }]);
     await mcp.dispose();
     expect(fake.calls.at(-1)?.method).toBe("DELETE");
+  });
+
+  it("labels a tool with its display name, as the specification orders it", async () => {
+    const reply = () => ({ content: [] });
+    const fake = server([
+      { name: "plain", reply },
+      { name: "titled", title: "Titled", annotations: { title: "No" }, reply },
+      { name: "annotated", annotations: { title: "Annotated" }, reply },
+    ]);
+    const mcp = createMcpTools({
+      servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
+      fetch: fake.fetch,
+    });
+    const tools = await mcp.tools(signal());
+    // The label is what an approval prompt shows as its title by default.
+    expect(tools.map((tool) => tool.label)).toEqual([
+      "docs_plain",
+      "Titled",
+      "Annotated",
+    ]);
+    await mcp.dispose();
   });
 
   it("turns a tool's own error into a failed call, and names an image instead of keeping it", async () => {

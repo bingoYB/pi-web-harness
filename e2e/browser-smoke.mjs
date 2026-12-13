@@ -45,6 +45,7 @@ import {
 } from "./provider-fixture.mjs";
 import { serveStatic } from "./static-server.mjs";
 import {
+  checkApprovalPrompts,
   checkApprovals,
   checkExtensionTools,
   checkProvidedTools,
@@ -174,6 +175,10 @@ try {
   await checkProvidedTools(page, url);
   console.log(
     "PASS a tool the page provides and a tool of an MCP server, each after an approval",
+  );
+  await checkApprovalPrompts(page, url);
+  console.log(
+    "PASS approval prompt: in the host's words, a no when nobody answers in time, the application's own card",
   );
   await checkResume(page, url);
   console.log(

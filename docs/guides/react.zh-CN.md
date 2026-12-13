@@ -112,6 +112,26 @@ createWebHarness({
 });
 ```
 
+询问里说的是宿主告诉它的话，用的是你的措辞：给工具一个 `approval`，或者给宿主
+一个对所有工具（包括客户端提供的工具）生效的 `approvalPrompt`。两者都可以是调用
+的函数，并且可以去查数据：
+
+```ts
+const replaceSelection: HostTool = {
+  // ...
+  label: "替换选中的文字",
+  policy: "ask",
+  approval: ({ args }) => ({
+    target: editor.getSelectedText(),
+    description: `替换为 ${String((args as { text?: string }).text ?? "").length} 个字符。`,
+    remember: false, // asked about every time
+  }),
+};
+```
+
+`<Chat renderers={{ approval: MyCard }} />` 用你自己的卡片绘制这个问题。它的
+`decide` 在前 400 毫秒内什么也不做，这样一次已经在路上的点击不会成为回答。
+
 属于某个组件的工具由客户端提供，在组件挂载期间有效。宿主在运行这种工具之前会
 先询问用户，除非你的 `toolPolicy` 另有规定。
 
@@ -244,6 +264,8 @@ function OwnChat() {
 - **阅读[威胁模型](../threat-model.zh-CN.md)。** 它说明了持有密钥的页面应该
   发送怎样的内容安全策略。
 - **决定哪些工具要先询问。** 会改变某些东西、或者会把东西发出去的工具都应该。
+  在它的 `approval` 里说明这次调用做什么、作用在什么上；如果一次“允许”不该覆盖下
+  一次调用，就不要提供“在本次对话中允许”。
 - **标签页关闭时运行会停止**，除非宿主在 SharedWorker 里。README 在
   [长时间的运行与长会话](../../README.zh-CN.md#长时间的运行与长会话)中说明了做法。
 - 应用关闭 agent 时**调用 `harness.dispose()`**。

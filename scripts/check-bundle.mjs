@@ -211,7 +211,7 @@ const PACKAGE_BUDGETS = {
   "model-pi-ai": 10_500,
   persistence: 10_400,
   protocol: 4_500,
-  "runtime-host": 32_000,
+  "runtime-host": 33_500,
   "ui-react": 49_700,
 };
 /** Every file under a directory. */

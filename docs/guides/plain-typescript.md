@@ -72,7 +72,9 @@ through custom properties, on the element or any ancestor:
 ```
 
 Your own drawing of a tool call is a function that fills an element. It is
-called again whenever the part changes.
+called again whenever the part changes. `renderers.approval` draws the
+question before a tool call the same way. It is called again when the question
+can be answered, with `armed` true; its `decide` does nothing before that.
 
 ```ts
 mountChat(element, {
@@ -136,9 +138,16 @@ A tool call that waits for the user is on the run:
 
 ```ts
 for (const approval of session.run?.approvals ?? []) {
-  // Show `approval.tool` and `approval.args` as text, and let the user decide.
+  // All of it as text: `title`, `target` and `description` are the host's
+  // words, which may quote the model, and `args` is what the model wrote.
+  heading.textContent = approval.title ?? approval.tool;
+  target.textContent = approval.target ?? "";
+  detail.textContent = approval.description ?? "";
+  // Keep the buttons disabled for a moment, so a click on its way cannot answer.
   allowButton.onclick = () => client.approvals.resolve(approval.id, "allow");
   denyButton.onclick = () => client.approvals.resolve(approval.id, "deny");
+  // Offer "allow in this chat" only when the host does.
+  alwaysButton.hidden = approval.remember === false;
 }
 ```
 

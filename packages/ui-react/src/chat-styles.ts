@@ -275,6 +275,15 @@ export const chatStyles = `
   margin: 4px 0 0; padding: 6px 8px; max-height: 9em; overflow: auto; border-radius: 6px;
   background: var(--_code); font-family: var(--_mono); font-size: 0.88em; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+.pi-approval[data-destructive] { border-color: var(--_danger); }
+.pi-approval-tool { display: block; padding: 0 4px; font-family: var(--_mono); font-size: 0.82em; color: var(--_muted); overflow-wrap: anywhere; }
+.pi-approval-target { margin: 6px 4px 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pi-approval-description { margin: 4px 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pi-approval-arguments { margin: 6px 4px 0; color: var(--_muted); }
+.pi-approval-arguments > summary { cursor: pointer; width: fit-content; border-radius: 4px; font-size: 0.88em; }
+.pi-approval-arguments pre { color: var(--_text); }
+.pi-approval-expires { margin: 6px 4px 0; font-size: 0.85em; color: var(--_muted); }
+.pi-approval-custom { margin: 8px 0 0; min-width: 0; }
 .pi-approval-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pi-resume-call { margin-top: 6px; }
 .pi-resume-call label { display: inline-flex; align-items: center; gap: 4px; margin: 4px 14px 0 0; }

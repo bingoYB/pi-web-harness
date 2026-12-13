@@ -1,4 +1,9 @@
-import type { A2uiCapabilities, Message, Part } from "@pi-web/protocol";
+import type {
+  A2uiCapabilities,
+  Approval,
+  Message,
+  Part,
+} from "@pi-web/protocol";
 import type { ComponentType } from "react";
 
 export type TextPart = Extract<Part, { type: "text" }>;
@@ -21,9 +26,33 @@ export interface ToolProps {
 }
 
 /**
- * How the transcript draws each kind of part. Anything left out is drawn the
- * default way. `tools` picks a renderer by tool name, which is how an
- * application shows its own card for one of its tools.
+ * One tool call that waits for the user, as an approval renderer gets it.
+ * The prompt must not take the focus when it appears, so that a key the user
+ * was typing cannot answer it.
+ */
+export interface ApprovalProps {
+  /**
+   * The question. `args` is model output, and the host's `title`, `target`
+   * and `description` may quote it: write all of them as text.
+   */
+  approval: Approval;
+  /**
+   * False for the first 400 milliseconds of the prompt, and once it is
+   * answered. Disable the buttons while it is false: `decide` does nothing then.
+   */
+  armed: boolean;
+  /**
+   * Answer the question. `remember` allows the tool for the rest of the chat.
+   * It is dropped when `approval.remember` is false, so offer it only then.
+   */
+  decide(decision: "allow" | "deny", remember?: boolean): void;
+}
+
+/**
+ * How the transcript draws each kind of part, and how the chat asks before a
+ * tool call. Anything left out is drawn the default way. `tools` picks a
+ * renderer by tool name, which is how an application shows its own card for
+ * one of its tools.
  */
 export interface PartRenderers {
   text?: ComponentType<PartProps<TextPart>>;
@@ -31,6 +60,8 @@ export interface PartRenderers {
   /** Every tool call that has no renderer of its own in `tools`. */
   toolCall?: ComponentType<ToolProps>;
   tools?: Record<string, ComponentType<ToolProps>>;
+  /** Every question before a tool call, in place of the default prompt. */
+  approval?: ComponentType<ApprovalProps>;
 }
 
 /** The few sentences a renderer of generated interface shows, in the chat's language. */

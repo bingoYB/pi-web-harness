@@ -1,4 +1,5 @@
 export type {
+  ApprovalProps,
   ChatFeatures,
   Locale,
   MessageKey,

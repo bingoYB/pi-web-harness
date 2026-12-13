@@ -308,7 +308,13 @@ const isApproval = (a: unknown): a is Approval =>
   identifier(a.id) &&
   identifier(a.toolCallId) &&
   identifier(a.tool) &&
-  "args" in a;
+  "args" in a &&
+  optional(a.title, text) &&
+  optional(a.target, text) &&
+  optional(a.description, text) &&
+  optional(a.destructive, flag) &&
+  optional(a.remember, flag) &&
+  optional(a.expiresAt, count);
 
 function isRun(r: unknown): r is Run {
   return (

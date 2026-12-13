@@ -72,7 +72,7 @@ export interface ChatOptions {
   /** `"auto"` follows the system setting. Default `"auto"`. */
   theme?: "light" | "dark" | "auto";
   features?: ChatFeatures;
-  /** Your own drawing of a kind of part, or of one tool's calls. */
+  /** Your own drawing of a kind of part, of one tool's calls, or of the question before a call. */
   renderers?: PartRenderers;
   /** Images in replies load only from these origins, for example `https://cdn.example.com`. */
   media?: { allowedOrigins?: readonly string[] };
@@ -487,6 +487,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     onDecide={(approval, decision, remember) =>
                       chat.decide(approval.id, decision, remember)
                     }
+                    renderer={renderers?.approval}
                   />
                   <Composer
                     value={draft}

@@ -18,9 +18,12 @@ const call = (name: string, args: Record<string, string> = {}) =>
 
 function setup(
   replies: Parameters<typeof createScriptedModel>[0],
-  options: Partial<RuntimeOptions> & { policy?: HostTool["policy"] } = {},
+  options: Partial<RuntimeOptions> & {
+    policy?: HostTool["policy"];
+    approval?: HostTool["approval"];
+  } = {},
 ) {
-  const { policy, ...rest } = options;
+  const { policy, approval, ...rest } = options;
   const model = createScriptedModel(replies);
   let executed = 0;
   const tool: HostTool = {
@@ -29,6 +32,7 @@ function setup(
     description: "Send a mail",
     parameters: { type: "object", properties: { to: { type: "string" } } },
     policy,
+    approval,
     async execute() {
       executed++;
       return { content: [{ type: "text", text: "Sent." }], details: null };
@@ -254,6 +258,280 @@ describe("tool policy", () => {
     expect(JSON.stringify(model.requests[1].messages).length).toBeLessThan(
       5000,
     );
+    await host.dispose();
+  });
+});
+
+describe("the approval prompt", () => {
+  it("names the call by the tool's label, with what the tool and the host say about it", async () => {
+    const seen: unknown[] = [];
+    const { host, client } = setup(
+      [
+        call("send_mail", { to: "<img src=x onerror=alert(1)>" }),
+        fauxAssistantMessage("Done"),
+      ],
+      {
+        policy: "ask",
+        // The tool looks up what the model's arguments point at.
+        approval: async ({ args }, signal) => {
+          expect(signal).toBeInstanceOf(AbortSignal);
+          return {
+            title: "Send a mail",
+            target: `To ${(args as { to: string }).to}`,
+            description: "It cannot be called back once it is sent.",
+          };
+        },
+        // The host's word wins, field by field.
+        approvalPrompt: (info) => {
+          seen.push(info);
+          return { title: "Send mail now", destructive: true };
+        },
+      },
+    );
+    const { id } = await client.sessions.create();
+    const run = await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await asked(client, id);
+    expect(approval).toMatchObject({
+      tool: "send_mail",
+      title: "Send mail now",
+      // What the model wrote reaches the client as text, for it to show as text.
+      target: "To <img src=x onerror=alert(1)>",
+      description: "It cannot be called back once it is sent.",
+      destructive: true,
+    });
+    expect(approval).not.toHaveProperty("remember");
+    expect(approval).not.toHaveProperty("expiresAt");
+    expect(seen).toEqual([
+      {
+        sessionId: id,
+        runId: run.id,
+        tool: "send_mail",
+        args: { to: "<img src=x onerror=alert(1)>" },
+        provided: false,
+      },
+    ]);
+    await client.approvals.resolve(approval.id, "allow");
+    expect((await ended(client, id)).run?.status).toBe("completed");
+    await host.dispose();
+
+    // Without a description the label is the title. A label that is only the
+    // name says nothing more, so it is left out.
+    const plain = setup([call("send_mail"), fauxAssistantMessage("Done")], {
+      policy: "ask",
+    });
+    const other = await plain.client.sessions.create();
+    await plain.client.runs.start({ sessionId: other.id, input: "Send it" });
+    const labelled = await asked(plain.client, other.id);
+    expect(labelled.title).toBe("Send");
+    expect(labelled).not.toHaveProperty("target");
+    await plain.client.approvals.resolve(labelled.id, "deny");
+    await ended(plain.client, other.id);
+    await plain.host.dispose();
+  });
+
+  it("cuts long texts and drops what is not text, so that every client can read the run", async () => {
+    const { host, client } = setup(
+      [call("send_mail"), fauxAssistantMessage("Done")],
+      {
+        policy: "ask",
+        approval: () =>
+          ({
+            title: "t".repeat(500),
+            target: 42,
+            description: "   ",
+            destructive: "yes",
+          }) as never,
+      },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await asked(client, id);
+    expect(approval.title).toHaveLength(200);
+    expect(approval.title?.endsWith("…")).toBe(true);
+    for (const key of ["target", "description", "destructive"])
+      expect(approval).not.toHaveProperty(key);
+    await client.approvals.resolve(approval.id, "deny");
+    await ended(client, id);
+    await host.dispose();
+  });
+
+  it("never allows a tool for the session when its prompt says not to", async () => {
+    const { host, client, executed } = setup(
+      [
+        call("send_mail"),
+        fauxAssistantMessage("Once"),
+        call("send_mail"),
+        fauxAssistantMessage("Twice"),
+      ],
+      { policy: "ask", approval: { remember: false } },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    const first = await asked(client, id);
+    expect(first.remember).toBe(false);
+    // A client that offers it anyway gets a yes to this call alone.
+    await client.approvals.resolve(first.id, "allow", { remember: "session" });
+    expect((await ended(client, id)).run?.status).toBe("completed");
+    await client.runs.start({ sessionId: id, input: "Again" });
+    const second = await asked(client, id);
+    await client.approvals.resolve(second.id, "allow");
+    expect((await ended(client, id)).run?.status).toBe("completed");
+    expect(executed()).toBe(2);
+    await host.dispose();
+  });
+
+  it("asks about a call that may not be remembered, even when the tool was allowed for the session", async () => {
+    const { host, client, executed } = setup(
+      [
+        call("send_mail", { to: "ada@example.com" }),
+        fauxAssistantMessage("One"),
+        call("send_mail", { to: "everyone@example.com" }),
+        fauxAssistantMessage("All"),
+      ],
+      {
+        policy: "ask",
+        approvalPrompt: ({ args }) => ({
+          remember: !(args as { to: string }).to.startsWith("everyone"),
+        }),
+      },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send one" });
+    await client.approvals.resolve((await asked(client, id)).id, "allow", {
+      remember: "session",
+    });
+    await ended(client, id);
+    await client.runs.start({ sessionId: id, input: "Send to all" });
+    const asking = await asked(client, id);
+    expect(asking.remember).toBe(false);
+    expect(executed()).toBe(1);
+    await client.approvals.resolve(asking.id, "deny");
+    await ended(client, id);
+    expect(executed()).toBe(1);
+    await host.dispose();
+  });
+
+  it("asks without a description that fails, and offers no answer for the session then", async () => {
+    const { host, client, executed } = setup(
+      [call("send_mail"), fauxAssistantMessage("Done")],
+      {
+        policy: "ask",
+        approval: () => {
+          throw new Error("The bookmark store is closed");
+        },
+        approvalPrompt: () => ({ description: "From the host." }),
+      },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await asked(client, id);
+    expect(approval).toMatchObject({
+      title: "Send",
+      description: "From the host.",
+      remember: false,
+    });
+    expect(executed()).toBe(0);
+    await client.approvals.resolve(approval.id, "allow");
+    await ended(client, id);
+    expect(executed()).toBe(1);
+    await host.dispose();
+  });
+
+  it("asks without a description that is late", {
+    timeout: 15000,
+  }, async () => {
+    const { host, client } = setup(
+      [call("send_mail"), fauxAssistantMessage("Done")],
+      {
+        policy: "ask",
+        approval: (_call, signal) =>
+          new Promise((resolve) =>
+            signal.addEventListener("abort", () =>
+              resolve({ title: "Too late" }),
+            ),
+          ),
+        // The host's layer is read at the same time, and is not held up.
+        approvalPrompt: async () => ({ description: "From the host." }),
+      },
+    );
+    const { id } = await client.sessions.create();
+    const started = Date.now();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    await expect
+      .poll(async () => (await client.sessions.get(id)).run?.approvals, {
+        timeout: 8000,
+      })
+      .toMatchObject([
+        { title: "Send", description: "From the host.", remember: false },
+      ]);
+    // Five seconds for both layers together, not one after the other.
+    expect(Date.now() - started).toBeLessThan(8000);
+    await client.runs.cancel((await client.sessions.get(id)).run?.id ?? "");
+    await ended(client, id);
+    await host.dispose();
+  });
+
+  it("answers no by itself when nobody answers in time, and says so to the model", async () => {
+    const { model, host, client, executed } = setup(
+      [call("send_mail"), fauxAssistantMessage("Nobody answered")],
+      { policy: "ask", approvalTimeoutMs: 300 },
+    );
+    const { id } = await client.sessions.create();
+    const before = Date.now();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await asked(client, id);
+    expect(approval.expiresAt).toBeGreaterThanOrEqual(before + 300);
+    expect(approval.expiresAt).toBeLessThanOrEqual(Date.now() + 300);
+    const session = await ended(client, id);
+    expect(session.run?.status).toBe("completed");
+    expect(session.run?.approvals).toBeUndefined();
+    expect(executed()).toBe(0);
+    expect(results(session)).toMatchObject([
+      { isError: true, text: expect.stringContaining("in time") },
+    ]);
+    expect(JSON.stringify(model.requests[1].messages)).toContain("in time");
+    // An answer after the time is up is refused, and remembers nothing.
+    await expect(
+      client.approvals.resolve(approval.id, "allow", { remember: "session" }),
+    ).rejects.toMatchObject({ code: "APPROVAL_NOT_FOUND" });
+    await host.dispose();
+  });
+
+  it("keeps waiting under a limit longer than the longest timer", async () => {
+    const days30 = 30 * 24 * 60 * 60 * 1000;
+    const { host, client, executed } = setup(
+      [call("send_mail"), fauxAssistantMessage("Sent")],
+      { policy: "ask", approvalTimeoutMs: days30 },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    const approval = await asked(client, id);
+    expect(approval.expiresAt).toBeLessThan(Date.now() + days30);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await client.sessions.get(id)).run?.approvals).toHaveLength(1);
+    await client.approvals.resolve(approval.id, "allow");
+    await ended(client, id);
+    expect(executed()).toBe(1);
+    await host.dispose();
+  });
+
+  it("is not asked for when the policy does not ask", async () => {
+    let described = 0;
+    const { host, client, executed } = setup(
+      [call("send_mail"), fauxAssistantMessage("Done")],
+      {
+        policy: "auto",
+        approvalPrompt: () => {
+          described++;
+          return {};
+        },
+      },
+    );
+    const { id } = await client.sessions.create();
+    await client.runs.start({ sessionId: id, input: "Send it" });
+    await ended(client, id);
+    expect(executed()).toBe(1);
+    expect(described).toBe(0);
     await host.dispose();
   });
 });

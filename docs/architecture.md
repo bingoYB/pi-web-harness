@@ -531,6 +531,7 @@ policy and the tool bridge. [Section 9](#9-tools) describes what they are for.
 | Addition | Shape                                                                                       | Meaning                                                                                                                                |
 | -------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `Run`    | `approvals?: { id; toolCallId; tool; args }[]`                                              | Tool calls that wait for the user. A client reads them from the run, so one that connects late sees the question too.                  |
+| Approval | `title?`, `target?`, `description?`, `destructive?`, `remember?`, `expiresAt?`              | What the host says about the call, whether the prompt offers "allow in this chat", and when the host answers no by itself              |
 | Command  | `approval.resolve` with `approvalId`, `decision: "allow" \| "deny"`, `remember?: "session"` | The user's answer. `APPROVAL_NOT_FOUND` if nothing waits for it at this host.                                                          |
 | Command  | `tools.provide` with `providerId`, `tools: { name; description; parameters }[]`             | The tools this client offers, replacing what it offered before. An empty list withdraws them. `INVALID_TOOL` for a name that is taken. |
 | Command  | `tools.result` with `invocationId`, `text`, `isError`                                       | What a provided tool returned                                                                                                          |
@@ -1180,10 +1181,54 @@ sequenceDiagram
   reload or a restarted worker asks again.
 - **Ending the run ends the question.** A cancel answers no. If the host is
   lost, recovery marks the run `interrupted` and drops the question.
-- **The prompt.** The chat app shows the tool's name and its arguments as text.
-  Its buttons work a moment after it appears, and it does not take the focus,
-  so that a click or a key that was on its way cannot answer it. It is
-  announced to a screen reader instead.
+- **Not for the rest of the chat.** A prompt can leave out "allow in this
+  chat": the tool or the host says `remember: false` for the call. The host
+  then takes `remember: "session"` as a yes to that call alone, so an older
+  client that still offers it does no harm. A call that may not be remembered
+  is asked about even when the tool was allowed for the session before, which
+  keeps a rule such as "one item may be remembered, a batch never" true.
+- **Nobody answers.** A question waits until the run ends, unless
+  `approvalTimeoutMs` sets a limit. Then the host answers no for the user, the
+  model reads that nobody answered in time, and the run goes on. A limit can
+  only deny. The approval carries `expiresAt`, so the prompt says until when it
+  waits. An extension may want one: a question keeps its service worker busy.
+- **What the prompt says.** A tool's name is what the model calls it. The user
+  needs to know what the call does, to what, and with which consequence. The
+  host writes that, because it can look up what the model's arguments point
+  at: `title` ("Delete bookmark"), `target` (the bookmark's title, found by the
+  id the model gave) and `description` ("It moves to the trash, where it can be
+  restored"). `destructive: true` makes the yes look like what it is. These come
+  from three layers, field by field, the later one winning: the tool's `label`
+  as the title when it is not the name, the tool's own `approval`, and the
+  host's `approvalPrompt(call)`. The host's hook is the one that reaches the
+  tools the application does not define itself: those of an MCP server and
+  those a client provides. Either may be a function of the call, and may be
+  async. One that throws, or takes more than five seconds, leaves the prompt
+  with what the other layers said and without "allow in this chat", because
+  what it would have said about that is not known. A prompt is computed only
+  for a call that asks.
+- **The prompt.** The chat app shows the host's words and the arguments, all
+  as text, because the host's words may quote the model: a lookup that finds
+  nothing falls back to the id the model wrote. When the host names a target or
+  a consequence, the arguments are one click away; otherwise they are shown at
+  once. The tool's name stays on the prompt when a title takes its place in the
+  question. The buttons work a moment after the prompt appears, and it does not
+  take the focus, so that a click or a key that was on its way cannot answer
+  it. It is announced to a screen reader instead. An application can draw the
+  question itself with `renderers.approval`
+  ([section 12.2](#122-the-chat-app)). The chat then still holds back an
+  answer given in the first 400 milliseconds.
+
+This follows what established agent harnesses do. A tool has a display name,
+as MCP's `title`. The description is computed from the call, as in LangChain's
+human-in-the-loop middleware, and shown next to the arguments, as Claude Code
+shows a description next to the command. Drawing the question is left to the
+application, as in the Vercel AI SDK and the OpenAI Agents SDK. "Allow in this
+chat" can be withheld per call, as Claude Code offers "don't ask again" only
+where it can show what that covers. MCP's risk hints are not read: the
+specification calls them untrusted, and here the policy decides, while
+`destructive` only changes the look. None of those harnesses gives up on a
+question by itself, so the limit is off by default.
 
 ### 9.2 Tools a client provides
 
@@ -1558,9 +1603,12 @@ The design holds to these rules:
   one.
 - **Parts are drawn through a registry.** `renderers` replaces the drawing of
   text, of thinking, of every tool call, or of the calls of one tool by name,
-  which is how an application shows its own card for one of its tools. In
-  React a renderer is a component. With `mountChat` it is a function that fills
-  an element. The registry is also where A2UI will plug in.
+  which is how an application shows its own card for one of its tools.
+  `renderers.approval` replaces the question before a tool call. It is given
+  the approval, whether it can be answered yet, and a function that answers,
+  which does nothing until it can. In React a renderer is a component. With
+  `mountChat` it is a function that fills an element. The registry is also
+  where A2UI will plug in.
 - **It loads in pieces.** Reply formatting, code highlighting and the settings
   are separate chunks, loaded on first use. A script in CI holds the first load
   of `@pi-web/chat` to a budget, currently 92 kB gzipped, of which about 60 kB
@@ -1595,13 +1643,13 @@ own, when a language misses a key, and when a key is no longer used.
 
 What the window contains:
 
-| Area       | Today                                                                                                                                                                                              | Later                                                    |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                                                                                        |                                                          |
-| Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage, attached images, a mark where earlier messages were summarized | Images in tool results                                   |
-| Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going                                                                                                 | Files other than images                                  |
-| Approvals  |                                                                                                                                                                                                    | A prompt in the transcript when a tool asks first (v0.6) |
-| Settings   | Providers, keys, connection test, models, default model                                                                                                                                            |                                                          |
+| Area       | Today                                                                                                                                                                                              | Later                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                                                                                        |                         |
+| Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage, attached images, a mark where earlier messages were summarized | Images in tool results  |
+| Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going                                                                                                 | Files other than images |
+| Approvals  | A prompt above the composer: the host's words for the call, the arguments as text, allow, allow in this chat, don't allow, until when it waits. Or the application's own card.                     |                         |
+| Settings   | Providers, keys, connection test, models, default model                                                                                                                                            |                         |
 
 Pi Web's file browser, Git views, terminal and plugin management depend on a
 server and a file system. They have no counterpart here.
@@ -1787,7 +1835,7 @@ results.
 | Content script to host     | A content script runs in a process a page can influence. Its port accepts tool provision and nothing else, and receives no session and no setting. What it provides asks the user by default.                                                            |
 | Tool descriptions to model | The description of a provided tool or of an MCP tool is written outside the host and read by the model. Add only content scripts and servers you would let speak to the model.                                                                           |
 | MCP server to host         | A server sees the arguments of the calls the user allowed, and nothing else of the conversation. Its token is set in code, stays in the host, and is returned by no command. A redirect is not followed, so the token cannot be carried to another host. |
-| User to tool call          | The approval prompt shows the tool and its arguments as text. It cannot be answered by a click or a key that was already on its way.                                                                                                                     |
+| User to tool call          | The approval prompt shows what the host says about the call and the arguments, all as text. It cannot be answered by a click or a key that was already on its way, whoever draws it. A time limit can only answer no.                                    |
 | Summary to model           | The summary of a long session is written by the model from whatever the session contained, including text that tools returned. It is asked to follow no instruction in it, which is a request and not a guarantee. A UI shows the summary as text.       |
 | Attached image to page     | An input takes PNG, JPEG, GIF and WebP only, checked when it arrives and again when it is read back. The chat draws one with an `<img>`, which runs no script. Count and size are limited by the host.                                                   |
 | Interrupted tool call      | A call whose outcome is unknown is never made again by the harness. Going on needs the user's decision for each, and a call the model makes again passes the policy like any other.                                                                      |

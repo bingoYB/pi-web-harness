@@ -309,6 +309,58 @@ createWebHarness({
 });
 ```
 
+**What the question says.** A tool's name is for the model. The prompt says in
+your words what the call does, to what, and with which consequence. The host
+writes it, so it can look up what the model's arguments point at. The tool's
+`label` is the title when nothing else is said. The arguments stay on the
+prompt, one click away:
+
+```ts
+const deleteBookmark: HostTool = {
+  name: "delete_bookmark",
+  label: "Delete bookmark",
+  description: "Move a bookmark to the trash.",
+  parameters: { type: "object", properties: { id: { type: "string" } } },
+  policy: "ask",
+  // Runs in the host, only for a call that asks. It may be async.
+  approval: async ({ args }) => {
+    const { id } = args as { id: string };
+    return {
+      target: (await bookmarks.get(id))?.title ?? id,
+      description: "It moves to the trash, where it can be restored.",
+      destructive: true, // the yes looks like it
+      remember: false, // no "allow in this chat" for this tool
+    };
+  },
+  async execute(_callId, { id }) {
+    await trash(id);
+    return {
+      content: [{ type: "text", text: "Moved to the trash." }],
+      details: null,
+    };
+  },
+};
+
+createWebHarness({
+  tools: [deleteBookmark],
+  // For every tool, including those of MCP servers and those a page provides.
+  approvalPrompt: ({ tool }) =>
+    tool === "highlight_text" ? { title: "Highlight a passage" } : undefined,
+  // Answer no for the user after two minutes. Default: wait until the run ends.
+  approvalTimeoutMs: 120_000,
+});
+```
+
+Everything in the prompt is shown as text, because a description may quote
+what the model wrote. To draw the question in your own design, pass
+`renderers.approval` to the chat. It gets the approval, `armed`, and `decide`,
+which does nothing for the first 400 ms, so that a click on its way cannot
+answer:
+
+```tsx
+<Chat client={client} renderers={{ approval: MyApprovalCard }} />;
+```
+
 **Tools that run where the page is.** A client can lend the host its tools for
 as long as it is connected. The host asks the user before it runs one, unless
 your policy says otherwise:

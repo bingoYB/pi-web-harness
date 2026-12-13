@@ -116,6 +116,27 @@ createWebHarness({
 });
 ```
 
+The question says what the host tells it, in your words: give the tool an
+`approval`, or the host an `approvalPrompt` for every tool, including those a
+client provides. Either may be a function of the call, and look things up:
+
+```ts
+const replaceSelection: HostTool = {
+  // ...
+  label: "Replace the selection",
+  policy: "ask",
+  approval: ({ args }) => ({
+    target: editor.getSelectedText(),
+    description: `Replaced by ${String((args as { text?: string }).text ?? "").length} characters.`,
+    remember: false, // asked about every time
+  }),
+};
+```
+
+`<Chat renderers={{ approval: MyCard }} />` draws the question with your own
+card. Its `decide` does nothing for the first 400 ms, so that a click on its
+way cannot answer it.
+
 A tool that belongs to a component is provided by the client, for as long as
 the component is mounted. The host asks the user before it runs one, unless
 your `toolPolicy` says otherwise.
@@ -250,7 +271,9 @@ you did not allow. `safeLink` and `Markdown` do this for you.
 - **Read the [threat model](../threat-model.md).** It says what a page that
   holds keys should send as its Content Security Policy.
 - **Decide which tools ask first.** A tool that changes something, or that
-  sends something out, should.
+  sends something out, should. Say in its `approval` what the call does and to
+  what, and leave out "allow in this chat" where one yes should not cover the
+  next call.
 - **A run stops when its tab closes**, unless the host is in a SharedWorker.
   The README shows how under
   [Long runs and long sessions](../../README.md#long-runs-and-long-sessions).

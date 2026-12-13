@@ -60,6 +60,10 @@ sessions.
   the model. A server can try to steer it. Add servers you trust with that.
 - Every tool asks before it runs unless you set `policy`. What a server says
   about its own tools, such as a read-only hint, is not used to decide.
+- A tool's label is its display name, as the specification orders it: `title`,
+  then the title among its annotations, then the tool's name here. The approval prompt
+  shows the label as its title, next to the tool's name. It is the server's
+  text, shown as text. Use the host's `approvalPrompt` to say it in your words.
 - A token in `headers` is in your code. Do not ship your own token to other
   people's browsers. No protocol command returns it, and a redirect is not
   followed, so it is not carried to another host.

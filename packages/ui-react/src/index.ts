@@ -40,6 +40,7 @@ export type {
   A2uiLabels,
   A2uiPartProps,
   A2uiRenderer,
+  ApprovalProps,
   PartProps,
   PartRenderers,
   TextPart,

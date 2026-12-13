@@ -6,6 +6,10 @@ one version to the next is in [versioning.md](../versioning.md).
 
 ## `@pi-web/chat`
 
+### ApprovalProps
+
+Re-exported from `@pi-web/ui-react`.
+
 ### ChatElement
 
 ```ts
@@ -75,6 +79,12 @@ export interface DomRenderers {
     toolCall?: DomRenderer<ToolProps>;
     /** By tool name. */
     tools?: Record<string, DomRenderer<ToolProps>>;
+    /**
+     * Every question before a tool call, in place of the default prompt. It is
+     * called again when the prompt can be answered. Do not move the focus into
+     * it, and disable its buttons while `armed` is false.
+     */
+    approval?: DomRenderer<ApprovalProps>;
 }
 ```
 

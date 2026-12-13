@@ -45,7 +45,11 @@ export interface RunError {
   message: string;
 }
 
-/** A tool call that waits for the user to allow or deny it. */
+/**
+ * A tool call that waits for the user to allow or deny it. The fields after
+ * `args` come from the host. Its descriptions may quote what the model wrote,
+ * so a client shows every one of them as text.
+ */
 export interface Approval {
   id: string;
   toolCallId: string;
@@ -53,6 +57,22 @@ export interface Approval {
   tool: string;
   /** The arguments as the model wrote them. They are model output: show them as text. */
   args: unknown;
+  /** What the call does, in a few words: "Delete bookmark". Absent when the host has nothing better than the tool's name. */
+  title?: string;
+  /** What the call acts on, as the host found it: the title of the bookmark whose id the model gave. */
+  target?: string;
+  /** What happens when it is allowed, such as whether it can be undone. */
+  description?: string;
+  /** The host marked the call as one that removes or overwrites something. A client makes the yes look like it. */
+  destructive?: boolean;
+  /**
+   * `false` when the host does not let the user allow this tool for the rest
+   * of the session. It then takes `remember: "session"` as a yes to this call
+   * alone. Absent means the user may.
+   */
+  remember?: boolean;
+  /** When the host answers no by itself, in milliseconds since the epoch. Absent: it waits until the run ends. */
+  expiresAt?: number;
 }
 
 /** A tool a client offers to the host for as long as the client is connected. */

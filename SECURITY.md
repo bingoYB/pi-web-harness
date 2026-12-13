@@ -113,6 +113,17 @@ only read, and for servers you run yourself. A tool also checks its own
 arguments before it acts on them: a schema says what the model should write,
 not what it wrote.
 
+**Tell the user what a call does, and let them check it.** Describe a call
+with `approvalPrompt` on the host, or `approval` on a tool: what it does, what
+it acts on, what happens. The host can look up what the model's ids point at,
+which the chat cannot. The description may quote what the model wrote, so the
+chat shows it as text, next to the tool's name and the arguments. A card you
+draw with `renderers.approval` must do the same, and must not take the focus.
+For a call that should be asked about every time, say `remember: false`: the
+host then never allows that tool for the rest of the chat from that answer.
+`approvalTimeoutMs` makes the host answer no when nobody answers in time. It
+never allows.
+
 **A content script can provide tools and nothing else.** It runs in a process
 that the page can influence, so the extension host treats it as the least
 trusted part of the extension. It is refused unless `contentTools` is on. Its

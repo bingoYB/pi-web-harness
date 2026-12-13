@@ -376,12 +376,17 @@ describe("Composer", () => {
 });
 
 describe("Approvals", () => {
-  const render = (approvals: Parameters<typeof Approvals>[0]["approvals"]) =>
+  const render = (
+    approvals: Parameters<typeof Approvals>[0]["approvals"],
+    more: Partial<Parameters<typeof Approvals>[0]> = {},
+    locale: "en" | "zh-CN" = "en",
+  ) =>
     renderToStaticMarkup(
-      <TextContext.Provider value={createTranslator("en")}>
-        <Approvals approvals={approvals} onDecide={() => {}} />
+      <TextContext.Provider value={createTranslator(locale)}>
+        <Approvals approvals={approvals} onDecide={() => {}} {...more} />
       </TextContext.Provider>,
     );
+  const hostile = "<img src=x onerror=alert(1)>";
 
   it("asks about a waiting tool call, with its arguments as text and buttons that are not armed yet", () => {
     const markup = render([
@@ -410,5 +415,130 @@ describe("Approvals", () => {
       { id: "a", toolCallId: "c", tool: "read_selection", args: {} },
     ]);
     expect(markup).not.toContain("approval-arguments");
+  });
+
+  it("asks in the host's words, as text, and keeps the arguments one click away", () => {
+    const markup = render([
+      {
+        id: "a",
+        toolCallId: "c",
+        tool: "delete_bookmark",
+        args: { id: hostile },
+        title: `Delete ${hostile}`,
+        target: hostile,
+        description: `Moves ${hostile} to the trash.`,
+      },
+    ]);
+    expect(markup).toContain(
+      "Allow “Delete &lt;img src=x onerror=alert(1)&gt;”?",
+    );
+    // The tool's own name stays on the prompt, so a title cannot hide it.
+    expect(markup).toMatch(/data-testid="approval-tool"[^>]*>delete_bookmark</);
+    expect(markup).toMatch(
+      /data-testid="approval-target"[^>]*>&lt;img src=x onerror=alert\(1\)&gt;</,
+    );
+    expect(markup).toContain(
+      "Moves &lt;img src=x onerror=alert(1)&gt; to the trash.",
+    );
+    expect(markup).not.toContain("<img");
+    // The arguments are behind a disclosure, closed, and still text.
+    expect(markup).toMatch(
+      /<details class="pi-approval-arguments"><summary>Arguments<\/summary>/,
+    );
+    expect(markup).toContain('data-testid="approval-arguments"');
+    // Without the host's words the arguments are shown at once.
+    const titled = render([
+      {
+        id: "b",
+        toolCallId: "c",
+        tool: "read_document",
+        args: { page: 2 },
+        title: "Read the document",
+      },
+    ]);
+    expect(titled).not.toContain("<details");
+    expect(titled).toContain('data-testid="approval-arguments"');
+  });
+
+  it("marks a destructive call, offers no answer for the chat when the host says so, and tells when it gives up", () => {
+    const expiresAt = new Date(2026, 11, 13, 14, 2, 37).getTime();
+    const markup = render(
+      [
+        {
+          id: "a",
+          toolCallId: "c",
+          tool: "delete_bookmark",
+          args: {},
+          title: "删除书签",
+          destructive: true,
+          remember: false,
+          expiresAt,
+        },
+      ],
+      {},
+      "zh-CN",
+    );
+    expect(markup).toContain("允许“删除书签”吗？");
+    expect(markup).toContain("data-destructive");
+    expect(markup).toMatch(/data-danger="" data-testid="approval-allow"/);
+    expect(markup).not.toContain("approval-always");
+    expect(markup.match(/disabled=""/g)).toHaveLength(2);
+    expect(markup).toContain('data-testid="approval-expires"');
+    expect(markup).toContain(
+      new Date(expiresAt).toLocaleTimeString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    );
+    // A question from a host that says none of this looks as it did.
+    const plain = render([
+      { id: "b", toolCallId: "c", tool: "send_mail", args: {} },
+    ]);
+    for (const absent of [
+      "data-destructive",
+      "data-danger",
+      "approval-expires",
+      "approval-tool",
+    ])
+      expect(plain).not.toContain(absent);
+    expect(plain).toContain("approval-always");
+  });
+
+  it("lets the application draw the question, and ignores an answer given before the prompt can be answered", () => {
+    const answers: unknown[] = [];
+    const seen: unknown[] = [];
+    const markup = render(
+      [
+        {
+          id: "a",
+          toolCallId: "c",
+          tool: "delete_bookmark",
+          args: { id: "b1" },
+          title: "Delete bookmark",
+        },
+      ],
+      {
+        onDecide: (...answer) => answers.push(answer),
+        renderer: ({ approval, armed, decide }) => {
+          seen.push({ title: approval.title, armed });
+          // Too early: the prompt has not been on screen yet.
+          decide("allow", true);
+          return (
+            <p data-armed={armed}>
+              {approval.title} {approval.args ? hostile : ""}
+            </p>
+          );
+        },
+      },
+    );
+    expect(seen).toEqual([{ title: "Delete bookmark", armed: false }]);
+    expect(answers).toEqual([]);
+    // The application's drawing sits in the same place, under the same name.
+    expect(markup).toContain('data-testid="approval"');
+    expect(markup).toContain('data-tool="delete_bookmark"');
+    expect(markup).toContain('aria-live="polite"');
+    expect(markup).not.toContain("approval-allow");
+    expect(markup).toContain("&lt;img src=x");
   });
 });

@@ -82,6 +82,9 @@ which is how the tools of an MCP server arrive
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `tools[].policy`        | `"auto"`, `"ask"` or `"deny"`. Without it a host tool runs, and a tool that a client provides asks.                 |
 | `toolPolicy(call)`      | Decides one call, before the tool's policy: `{ sessionId, runId, tool, args, provided }`. Return nothing to pass.   |
+| `tools[].approval`      | What the prompt says about a call of this tool: an `ApprovalPrompt`, or a function of the call, which may be async. |
+| `approvalPrompt`        | The same for every tool, including those of MCP servers and those a client provides. Laid over the tool's own.      |
+| `approvalTimeoutMs`     | How long a question waits before the host answers no. Default: until the run ends.                                  |
 | `toolSources`           | `{ tools(signal) }[]`. A source that throws or is late adds no tools to that run.                                   |
 | `toolSourceTimeoutMs`   | How long the sources may take when a run starts. Default 5 000.                                                     |
 | `toolResultLimit`       | Characters of text one result may add to the conversation. Default 40 000. What is over is cut, and a line says so. |
@@ -90,7 +93,25 @@ which is how the tools of an MCP server arrive
 
 For `"ask"` the run waits with the call in `run.approvals`, until a client
 answers with `approval.resolve`. A no, and a `"deny"`, reach the model as a
-tool error, and the run goes on. Cancelling the run answers no.
+tool error, and the run goes on. Cancelling the run answers no, and so does
+the end of `approvalTimeoutMs`, after which the model reads that nobody
+answered in time.
+
+An `ApprovalPrompt` has these fields, each optional. Every text is shown as
+text, because it may quote the model:
+
+| Field         | Meaning                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `title`       | What the call does, in a few words: "Delete bookmark". Default: the tool's `label`, when it is not the name. |
+| `target`      | What it acts on, looked up by the host: the title of the bookmark whose id the model gave                    |
+| `description` | What happens when it is allowed: "It moves to the trash, where it can be restored."                          |
+| `destructive` | The call removes or overwrites something. The prompt makes the yes look like it.                             |
+| `remember`    | `false`: no "allow in this chat". The host enforces it, and asks about such a call every time.               |
+
+The layers are merged field by field: the label, then the tool's `approval`,
+then the host's `approvalPrompt`. A function that throws or takes more than
+five seconds adds nothing and takes away "allow in this chat" for that call.
+Nothing is computed for a call that does not ask.
 
 ## Input during a run
 

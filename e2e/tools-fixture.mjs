@@ -41,6 +41,19 @@ export async function checkApprovals(page, baseUrl) {
   await question.waitFor();
   assert.equal(await question.getAttribute("data-tool"), "read_document");
   assert.match(await question.textContent(), /read_document/);
+  // In the host's words: the tool's label, what it acts on, what happens.
+  assert.match(
+    await question.locator("legend").textContent(),
+    /读取编辑器文档/,
+  );
+  assert.equal(
+    await page.getByTestId("approval-target").textContent(),
+    "页面上的这篇文档",
+  );
+  assert.match(
+    await page.getByTestId("approval-description").textContent(),
+    /助手会读到全文（\d+ 个字）/,
+  );
   assert.equal(await status(page).getAttribute("data-status"), "running");
   assert.equal(await results(page).count(), 0, "nothing ran before the answer");
   // The question does not take the focus, so typing cannot answer it.
@@ -75,6 +88,92 @@ export async function checkApprovals(page, baseUrl) {
   await settle(page, previous);
   assert.equal(await approvals(page).count(), 0);
   assert.equal(await results(page).count(), 3);
+}
+
+/**
+ * Whether the element with `testId` was disabled when it first appeared, in
+ * the chat's shadow root. Read with `window.__firstDisabled`.
+ */
+async function watchFirstState(page, testId) {
+  await page.evaluate((testId) => {
+    const roots = [
+      document,
+      ...[...document.querySelectorAll("*")].flatMap((element) =>
+        element.shadowRoot ? [element.shadowRoot] : [],
+      ),
+    ];
+    window.__firstDisabled = undefined;
+    const check = () => {
+      for (const root of roots) {
+        const found = root.querySelector(`[data-testid="${testId}"]`);
+        if (found && window.__firstDisabled === undefined)
+          window.__firstDisabled = found.disabled;
+      }
+    };
+    for (const root of roots)
+      new MutationObserver(check).observe(root, {
+        subtree: true,
+        childList: true,
+      });
+  }, testId);
+}
+
+/**
+ * The rest of what a prompt can be: the host answers no when nobody answers
+ * in time, and an application draws the question with its own card, which
+ * cannot be answered before the prompt can.
+ */
+export async function checkApprovalPrompts(page, baseUrl) {
+  await page.goto(`${baseUrl}/tools.html?approvalTimeout=1500`);
+  await openChat(page);
+  await page.getByTestId("chat-new").click();
+  let previous = await send(page, "读取文档");
+  await approvals(page).waitFor();
+  assert.match(
+    await page.getByTestId("approval-expires").textContent(),
+    /如果 .+ 前没有答复，将视为不允许。/,
+  );
+  await settle(page, previous);
+  assert.equal(await approvals(page).count(), 0);
+  assert.equal(await results(page).count(), 1);
+  assert.equal(await results(page).last().getAttribute("data-error"), "true");
+  assert.match(await results(page).last().textContent(), /in time/);
+
+  await page.goto(`${baseUrl}/tools.html?card=custom`);
+  await openChat(page);
+  await page.getByTestId("chat-new").click();
+  await watchFirstState(page, "custom-approval-yes");
+  previous = await send(page, "读取文档");
+  const card = page.getByTestId("custom-approval");
+  await card.waitFor();
+  // The application's card, in place of the default one, with the host's words.
+  assert.equal(await page.getByTestId("approval-allow").count(), 0);
+  assert.equal(
+    await approvals(page).getAttribute("data-tool"),
+    "read_document",
+  );
+  assert.match(await card.textContent(), /读取编辑器文档/);
+  assert.match(await card.textContent(), /页面上的这篇文档/);
+  assert.equal(
+    await page.evaluate(() => window.__firstDisabled),
+    true,
+    "the card could be answered as soon as it appeared",
+  );
+  assert.equal(
+    await card.evaluate((element) =>
+      element.contains(element.getRootNode().activeElement),
+    ),
+    false,
+  );
+  const yes = page.getByTestId("custom-approval-yes");
+  await page.waitForFunction(
+    (element) => !element.disabled,
+    await yes.elementHandle(),
+  );
+  await yes.click();
+  await settle(page, previous);
+  assert.equal(await results(page).last().getAttribute("data-error"), "false");
+  assert.match(await results(page).last().textContent(), /Web Locks/);
 }
 
 const said = (message) =>
@@ -208,7 +307,16 @@ export async function checkProvidedTools(page, baseUrl) {
   const question = approvals(page);
   await question.waitFor();
   assert.equal(await question.getAttribute("data-tool"), "highlight_text");
-  // The arguments are shown as the model wrote them.
+  // The host describes a tool the page provides too, quoting the model's
+  // passage as text, and asks about it every time.
+  assert.match(await question.locator("legend").textContent(), /高亮一段文字/);
+  assert.equal(
+    await page.getByTestId("approval-target").textContent(),
+    "“Web Locks”",
+  );
+  assert.equal(await question.getByTestId("approval-always").count(), 0);
+  // The arguments are kept as the model wrote them, behind a disclosure.
+  assert.equal(await page.getByTestId("approval-arguments").isVisible(), false);
   assert.match(
     await page.getByTestId("approval-arguments").textContent(),
     /"text": "Web Locks"/,
@@ -232,6 +340,15 @@ export async function checkProvidedTools(page, baseUrl) {
   );
 
   previous = await send(page, "lookup");
+  const lookup = page.locator(
+    '[data-testid="approval"][data-tool="docs_lookup"]',
+  );
+  await lookup.waitFor();
+  assert.match(await lookup.locator("legend").textContent(), /查询文档服务器/);
+  assert.equal(
+    await lookup.getByTestId("approval-target").textContent(),
+    "locks",
+  );
   await answerApproval(page, "allow", { tool: "docs_lookup" });
   await settle(page, previous);
   assert.match(

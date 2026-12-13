@@ -21,10 +21,43 @@ import type { TraceEvent } from "./trace.js";
 /** Whether a tool call runs at once, waits for the user's yes, or is refused. */
 export type ToolPolicy = "auto" | "ask" | "deny";
 
+/**
+ * What the approval prompt shows of one call, and what it offers. The host
+ * writes it, but it may quote what the model wrote, such as an id it could not
+ * find. A client shows every text of it as text, next to the arguments.
+ */
+export interface ApprovalPrompt {
+  /** What the call does, in a few words: "Delete bookmark". Default: the tool's `label`, when it is not the name. */
+  title?: string;
+  /** What the call acts on, looked up by the host: the title of the bookmark whose id the model gave. */
+  target?: string;
+  /** What happens when it is allowed: "It moves to the trash, where it can be restored." */
+  description?: string;
+  /** The call removes or overwrites something. The prompt makes the yes look like it. */
+  destructive?: boolean;
+  /**
+   * Whether the user may allow the tool for the rest of the session. Default
+   * true. With `false` the prompt offers no such answer, and the host takes
+   * one as a yes to this call alone. A call whose prompt says `false` is
+   * asked about even when the tool was allowed for the session before.
+   */
+  remember?: boolean;
+}
+
+/** An `ApprovalPrompt`, or a function that makes one for a call. It may look things up. */
+export type ApprovalPromptSource =
+  | ApprovalPrompt
+  | ((
+      call: ToolCallInfo,
+      signal: AbortSignal,
+    ) => ApprovalPrompt | undefined | Promise<ApprovalPrompt | undefined>);
+
 // biome-ignore lint/suspicious/noExplicitAny: a host registers tools with heterogeneous parameter schemas
 export type HostTool = AgentTool<any> & {
   /** Default `"auto"`. `"ask"` shows the call to the user first. */
   policy?: ToolPolicy;
+  /** How the approval prompt shows a call of this tool. Read only when the call asks. */
+  approval?: ApprovalPromptSource;
 };
 
 /** Tools that are found while the host runs, such as those of an MCP server. */
@@ -265,6 +298,21 @@ export interface RuntimeOptions {
    * a client provides asks the user.
    */
   toolPolicy?: (call: ToolCallInfo) => ToolPolicy | undefined;
+  /**
+   * How the approval prompt shows a call that asks, for any tool, including
+   * those of an MCP server and those a client provides. What it returns is
+   * laid over the tool's own `approval`, field by field. A function that
+   * throws, or takes longer than five seconds, leaves the prompt with what
+   * the tool says, and without the answer for the rest of the session.
+   */
+  approvalPrompt?: ApprovalPromptSource;
+  /**
+   * How long a call waits for the user's answer, in milliseconds. When the
+   * time is up the host answers no, and the model is told that nobody
+   * answered. Default: no limit, the call waits until the run ends. Values
+   * above about 24.8 days (the longest timer) are cut to it.
+   */
+  approvalTimeoutMs?: number;
   /**
    * Characters of text one tool result may add to the conversation. What is
    * over is cut, with a line that says so. Default 40 000.

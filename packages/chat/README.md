@@ -75,6 +75,12 @@ mountChat(element, {
 });
 ```
 
+The question before a tool call is drawn the same way with
+`renderers.approval`. It gets `{ approval, armed, decide }` and is called again
+when `armed` turns true. `decide` does nothing before that, so a click on its
+way cannot answer. Write the approval's texts with `textContent`, and do not
+move the focus into the element.
+
 ## Good to know
 
 - **Styles stay apart.** The chat lives in a shadow root. A page's stylesheet
