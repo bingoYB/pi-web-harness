@@ -71,7 +71,8 @@ export interface ApprovalProps {
     armed: boolean;
     /**
      * Answer the question. `remember` allows the tool for the rest of the chat.
-     * It is dropped when `approval.remember` is false, so offer it only then.
+     * It is dropped when `approval.remember` is false, so offer that answer
+     * only when `approval.remember` is not false.
      */
     decide(decision: "allow" | "deny", remember?: boolean): void;
 }

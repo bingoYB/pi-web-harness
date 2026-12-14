@@ -51,7 +51,11 @@ import {
 } from "./page-chat-fixture.mjs";
 import { checkWebProviders } from "./provider-fixture.mjs";
 import { serveStatic } from "./static-server.mjs";
-import { checkApprovals, checkProvidedTools } from "./tools-fixture.mjs";
+import {
+  checkApprovalPrompts,
+  checkApprovals,
+  checkProvidedTools,
+} from "./tools-fixture.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const webRoot = resolve(root, "examples/web/dist");
@@ -232,6 +236,10 @@ try {
   await checkProvidedTools(page, url);
   console.log(
     "PASS a tool the page provides and a tool of an MCP server, each after an approval",
+  );
+  await checkApprovalPrompts(page, url);
+  console.log(
+    "PASS approval prompt: in the host's words, a no when nobody answers in time, the application's own card",
   );
   await checkResume(page, url);
   console.log(

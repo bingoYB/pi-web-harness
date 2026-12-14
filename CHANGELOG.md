@@ -7,35 +7,6 @@ then, anything may change between minor versions.
 
 ## Unreleased
 
-### Added
-
-- A readable approval prompt. The host can say what a call does, what it acts
-  on and what happens when it is allowed: `HostTool.approval` for one tool and
-  `RuntimeOptions.approvalPrompt` for every tool, including those of MCP
-  servers and those a client provides. Either is an `ApprovalPrompt`, or a
-  function of the call that may look things up and may be async. A tool's
-  `label` is the title when nothing else is said. `Approval` carries the
-  result as `title`, `target` and `description`, all optional, and the chat
-  shows them as text, with the tool's name and the arguments one click away.
-- `destructive: true` on a prompt makes the yes look like it.
-- `remember: false` on a prompt leaves out "allow in this chat" for that call.
-  The host enforces it: it takes `remember: "session"` as a yes to that call
-  alone, and asks about such a call even when the tool was allowed for the
-  session before.
-- `approvalTimeoutMs`: the host answers no when nobody answers in time, and the
-  model reads that nobody did. Off by default. `Approval.expiresAt` says when,
-  and the chat shows it.
-- `renderers.approval` for `Chat` and `mountChat`: the application draws the
-  question with its own card. It gets `armed` and `decide`, and an answer given
-  in the first 400 milliseconds is ignored, as on the default card.
-  `ApprovalProps` is exported from `@pi-web/ui-react` and `@pi-web/chat`.
-
-### Changed
-
-- `@pi-web/mcp` labels a tool by its display name in the order the MCP
-  specification gives: `title`, then `annotations.title`, then the tool's name
-  as the host knows it, `<server>_<tool>`.
-
 ### Removed
 
 - `SessionPanel` and `@pi-web/ui-react/styles.css`, as announced. `Chat`
@@ -76,6 +47,9 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- `@pi-web/mcp` labels a tool by its display name in the order the MCP
+  specification gives: `title`, then `annotations.title`, then the tool's name
+  as the host knows it, `<server>_<tool>`.
 - A run that was told to stop ends as `cancelled`, also when the provider
   answered the stopped request with an error.
 - A client accepts a message with a part of a kind it does not know, and a
@@ -173,6 +147,26 @@ then, anything may change between minor versions.
 
 ### Added
 
+- A readable approval prompt. The host can say what a call does, what it acts
+  on and what happens when it is allowed: `HostTool.approval` for one tool and
+  `RuntimeOptions.approvalPrompt` for every tool, including those of MCP
+  servers and those a client provides. Either is an `ApprovalPrompt`, or a
+  function of the call that may look things up and may be async. A tool's
+  `label` is the title when nothing else is said. `Approval` carries the
+  result as `title`, `target` and `description`, all optional, and the chat
+  shows them as text, with the tool's name and the arguments one click away.
+- `destructive: true` on a prompt makes the yes look like it.
+- `remember: false` on a prompt leaves out "allow in this chat" for that call.
+  The host enforces it: it takes `remember: "session"` as a yes to that call
+  alone, and asks about such a call even when the tool was allowed for the
+  session before.
+- `approvalTimeoutMs`: the host answers no when nobody answers in time, and the
+  model reads that nobody did. Off by default. `Approval.expiresAt` says when,
+  and the chat shows it.
+- `renderers.approval` for `Chat` and `mountChat`: the application draws the
+  question with its own card. It gets `armed` and `decide`, and an answer given
+  in the first 400 milliseconds is ignored, as on the default card.
+  `ApprovalProps` is exported from `@pi-web/ui-react` and `@pi-web/chat`.
 - A content script can be a client of the extension host, to draw the chat
   inside a web page: `contentClients` on `startExtensionHost`, off by default,
   and `connectContentClient` from `@pi-web/adapter-webextension/content`. It is
