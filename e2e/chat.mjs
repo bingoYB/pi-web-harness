@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 
+/**
+ * The React example with a document and a floating chat, which most checks
+ * drive. The tool site at `/` has checks of its own, in site-fixture.mjs.
+ */
+export const APP_PAGE = "/react.html";
+
 // A real click needs the tab in front. The extension case keeps another tab there.
 const press = (locator, background) =>
   background ? locator.evaluate((element) => element.click()) : locator.click();

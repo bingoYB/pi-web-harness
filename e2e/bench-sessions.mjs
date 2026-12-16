@@ -23,7 +23,7 @@ import { serveStatic } from "./static-server.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const DATABASE = "pi-web-document-demo";
 // A model that reads everything, so that summarizing is not what is measured.
-const QUERY = "/?context=1000000000";
+const QUERY = "/react.html?context=1000000000";
 const sizes = process.argv
   .slice(2)
   .map(Number)

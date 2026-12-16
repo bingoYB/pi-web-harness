@@ -18,7 +18,7 @@ import {
   checkA2uiEmbed,
   checkExtensionA2ui,
 } from "./a2ui-fixture.mjs";
-import { checkSession, completeRun, openChat } from "./chat.mjs";
+import { APP_PAGE, checkSession, completeRun, openChat } from "./chat.mjs";
 import {
   A2UI_POLICY,
   checkAccessibility,
@@ -48,6 +48,7 @@ import {
   checkExtensionProviders,
   checkWebProviders,
 } from "./provider-fixture.mjs";
+import { checkSite, checkSiteCsp } from "./site-fixture.mjs";
 import { serveStatic } from "./static-server.mjs";
 import {
   checkApprovalPrompts,
@@ -99,12 +100,12 @@ try {
     },
     // The same application, served under a policy that allows no outside connection.
     "/strict-csp": {
-      file: "/index.html",
+      file: APP_PAGE,
       headers: { "Content-Security-Policy": "connect-src 'self'" },
     },
     // Both ways to embed the chat, under a policy with no exception at all.
     "/csp": {
-      file: "/index.html",
+      file: APP_PAGE,
       headers: { "Content-Security-Policy": STRICT_POLICY },
     },
     "/csp-embed": {
@@ -114,6 +115,11 @@ try {
     "/csp-a2ui": {
       file: "/a2ui.html",
       headers: { "Content-Security-Policy": A2UI_POLICY },
+    },
+    // The tool site, under the same policy with no exception.
+    "/csp-site": {
+      file: "/index.html",
+      headers: { "Content-Security-Policy": STRICT_POLICY },
     },
     ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
     ...pageChatRoutes(),
@@ -129,7 +135,7 @@ try {
     }),
   });
   const page = await context.newPage();
-  await page.goto(url);
+  await page.goto(`${url}${APP_PAGE}`);
   const marker = "Web document marker 3792";
   await page.getByTestId("document").fill(marker);
   await completeRun(page, marker);
@@ -190,7 +196,7 @@ try {
   console.log(
     "PASS interrupted run: the chat offers to go on, knows a call that was only asked about was not run, asks about one that was running, and runs nothing before a yes",
   );
-  await checkImages(page, url, `${url}/csp`);
+  await checkImages(page, `${url}${APP_PAGE}`, `${url}/csp`);
   console.log(
     "PASS image with a message: chosen, removed, sent, drawn from the store, same after reload, also under a strict Content Security Policy",
   );
@@ -202,14 +208,22 @@ try {
   console.log(
     "PASS SharedWorker host: input during a run, the run survives the tab that started it, a page's tool runs in that page",
   );
-  await checkKeyboard(page, url);
+  await checkKeyboard(page, `${url}${APP_PAGE}`);
   console.log(
     "PASS keyboard only: open, write, send, reach every control, close",
   );
-  await checkFollowing(page, url);
+  await checkFollowing(page, `${url}${APP_PAGE}`);
   console.log("PASS transcript follows output until the reader scrolls away");
   await checkAccessibility(page, url);
   console.log("PASS automated accessibility check, every view, light and dark");
+  await checkSite(page, url);
+  console.log(
+    "PASS tool site: tools, an assistant that reads without asking and asks before each change, a no, undo, reload, settings, theme, language, keyboard, accessibility of the whole page",
+  );
+  await checkSiteCsp(context, url);
+  console.log(
+    "PASS tool site under a strict Content Security Policy without an exception",
+  );
   if (!webOnly) {
     await cp(resolve(root, "examples/extension/dist"), extension, {
       recursive: true,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { completeRun } from "./chat.mjs";
+import { APP_PAGE, completeRun } from "./chat.mjs";
 
 /** Exercise the production pi-ai OpenAI stream parser against a local SSE fixture. */
 export async function checkGateway(page, baseUrl) {
@@ -57,7 +57,7 @@ export async function checkGateway(page, baseUrl) {
         "data: [DONE]\n\n",
     });
   });
-  await page.goto(`${baseUrl}/?model=${model}`);
+  await page.goto(`${baseUrl}${APP_PAGE}?model=${model}`);
   await page.getByTestId("document").fill("fixture-document");
   // The fixture's answer does not quote the document. Its tool result does.
   await completeRun(page, "", {

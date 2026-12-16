@@ -1,4 +1,4 @@
-@import "../../shared/demo.css";
+@import "./pages.css";
 
 /* The inline chat fills this element, so the element decides its size. */
 .assistant {

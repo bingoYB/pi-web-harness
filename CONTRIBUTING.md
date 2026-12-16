@@ -16,7 +16,7 @@ pnpm check
 
 | Command                | What it does                                                               |
 | ---------------------- | -------------------------------------------------------------------------- |
-| `pnpm dev:web`         | Run the web example with hot reload                                        |
+| `pnpm dev:web`         | Run the web example, the tool site and its integration pages, hot reloaded |
 | `pnpm build:extension` | Build the extension example into `examples/extension/dist`                 |
 | `pnpm lint`            | Check formatting and lint rules with Biome                                 |
 | `pnpm format`          | Apply formatting and safe fixes                                            |

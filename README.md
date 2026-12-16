@@ -101,15 +101,24 @@ pnpm install
 pnpm dev:web
 ```
 
-Open the URL that Vite prints, edit the document, open the assistant with the
-button in the corner and send a message. Until you add a provider the example
-uses an offline demo model, so no key is needed: it calls the `read_document`
-tool and quotes what it read. To use a real model, open the settings in the
-assistant's header, add a provider, test it and pick its model next to the send
-button. The page must be a secure context, which `localhost` is. Two more pages
-show the same chat without a framework: `/embed.html` with a function call and
-`/element.html` with a custom element. `/tools.html` asks before every tool
-call, and `/a2ui.html` answers with a form.
+Open the URL that Vite prints. It is Pi 工具箱 (Pi Toolbox), a small tool site:
+a JSON formatter, Base64 and URL encoding, a regex tester, a Markdown preview, a
+text diff, a timestamp converter and a color converter, all in the page, with
+the whole chat docked beside them as an assistant. Press a question under a
+tool, such as "这段 JSON 哪里有错？": the assistant reads the tool without asking
+and answers in Markdown. Press "填入示例": it asks before it replaces the input,
+in words that say which input and with what, and the page offers to undo the
+change. Until you add a provider an offline demo model answers, so no key is
+needed. To use a real model, open the settings with the gear in the assistant's
+header, add a provider, test it and pick its model next to the send button. The
+page must be a secure context, which `localhost` is. The site switches between
+Chinese and English, and between light and dark.
+
+Six integration pages, listed at `/#/examples`, each show one way to embed the
+chat: `/react.html` with a floating window in a React application,
+`/embed.html` with a function call, `/element.html` with a custom element,
+`/tools.html` asking before every tool call, `/a2ui.html` answering with a
+form, and `/shared.html` with the host in a SharedWorker.
 
 For the extension:
 

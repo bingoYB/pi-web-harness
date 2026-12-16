@@ -7,15 +7,19 @@
     <link rel="stylesheet" href="/src/embed.css" />
   </head>
   <body>
+    <nav class="example-bar" aria-label="示例导航">
+      <a href="./">Pi 工具箱</a>
+      <span aria-hidden="true">/</span>
+      <a href="./#/examples">集成示例</a>
+      <span aria-hidden="true">/</span>
+      <span>SharedWorker</span>
+    </nav>
     <main>
       <header>
         <h1>SharedWorker 示例</h1>
         <p>
           这个页面里，助手的运行时在一个 SharedWorker
-          里，同一来源的所有标签页共用它。发起运行的标签页关掉之后，只要还有别的标签页开着，运行就会继续。试试：发送“慢慢数”，再打开这个页面的第二个标签页，然后关掉第一个。运行中也可以继续发消息，助手会在当前运行里读到它。<a
-            href="./"
-            >返回 React 示例</a
-          >
+          里，同一来源的所有标签页共用它。发起运行的标签页关掉之后，只要还有别的标签页开着，运行就会继续。试试：发送“慢慢数”，再打开这个页面的第二个标签页，然后关掉第一个。运行中也可以继续发消息，助手会在当前运行里读到它。<a href="./#/examples">所有集成示例</a>
         </p>
       </header>
       <article id="document" data-testid="shared-document">

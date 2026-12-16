@@ -116,7 +116,8 @@ console.log(
   `@pi-web/chat/a2ui adds ${kB([...chatA2ui].filter((file) => !initial.has(file)).reduce((sum, file) => sum + gzip(file), 0))} gzip, only when imported`,
 );
 const web = join(root, "examples/web/dist");
-for (const page of ["index.html", "embed.html", "element.html"])
+// index.html is the tool site; react.html is the React example with a document.
+for (const page of ["index.html", "react.html", "embed.html", "element.html"])
   assert.deepEqual(
     pageGraph(web, page).filter(has),
     [],
@@ -147,7 +148,13 @@ console.log(
 // and the content script stays small, since it is put into other people's pages.
 const MCP = "mcp-protocol-version";
 const carries = (file) => readFileSync(file, "utf8").includes(MCP);
-for (const page of ["index.html", "embed.html", "element.html", "a2ui.html"])
+for (const page of [
+  "index.html",
+  "react.html",
+  "embed.html",
+  "element.html",
+  "a2ui.html",
+])
   assert.equal(
     pageGraph(web, page).some(carries),
     false,
@@ -191,6 +198,7 @@ assert.ok(
 );
 // The check can tell: a page that runs the host itself has it.
 assert.ok(pageGraph(web, "index.html").some(runs));
+assert.ok(pageGraph(web, "react.html").some(runs));
 console.log(
   `The SharedWorker page loads ${total(sharedPage)} gzip and no agent runtime. Its worker is ${total([...staticGraph(join(assets, worker))])}.`,
 );

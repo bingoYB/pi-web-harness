@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { completeRun, openChat, openSettings } from "./chat.mjs";
+import { APP_PAGE, completeRun, openChat, openSettings } from "./chat.mjs";
 import { closedPort, FIXTURE_KEY, FIXTURE_MODEL } from "./model-endpoint.mjs";
 
 const MODEL_OPTION = `fixture/${FIXTURE_MODEL}`;
@@ -62,7 +62,7 @@ function readDatabase(page, name) {
 /** Direct model access in the web example: add, test, pick, run, and every way a test can fail. */
 export async function checkWebProviders(page, appUrl, endpoint) {
   const open = `${endpoint.url}/open/v1`;
-  await page.goto(appUrl);
+  await page.goto(`${appUrl}${APP_PAGE}`);
   // The settings are a page of the chat itself.
   await openSettings(page);
   await addProvider(page, "Fixture", open, FIXTURE_KEY);
@@ -155,7 +155,7 @@ export async function checkWebProviders(page, appUrl, endpoint) {
   await page.getByTestId("provider-url").waitFor();
   for (const model of ["", FIXTURE_MODEL])
     assert.equal(await probeAt(page, open, model), "blocked_by_csp");
-  await page.goto(appUrl);
+  await page.goto(`${appUrl}${APP_PAGE}`);
   await openSettings(page);
   await page.getByTestId("provider-url").waitFor();
   assert.equal(await probeAt(page, open, FIXTURE_MODEL), "ok");

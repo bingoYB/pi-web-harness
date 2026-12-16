@@ -1,7 +1,7 @@
 import { Chat } from "@pi-web/ui-react";
 import { createRoot } from "react-dom/client";
-import "../../shared/demo.css";
-import { startHarness } from "./harness";
+import "./pages.css";
+import { documentTool, startHarness } from "./harness";
 
 // The page's own content: a document the user edits. The assistant floats over it.
 let documentText =
@@ -11,7 +11,9 @@ const container = document.getElementById("root");
 if (!container) throw new Error("Missing #root element");
 const root = createRoot(container);
 async function start() {
-  const { client, gatewayModel } = await startHarness(() => documentText);
+  const { client, gatewayModel } = await startHarness({
+    tools: [documentTool(() => documentText)],
+  });
   root.render(
     <>
       <header>

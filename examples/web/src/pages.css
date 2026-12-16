@@ -1,0 +1,94 @@
+/* The integration pages: each shows one way to embed the chat, in the tool
+   site's colours, light or dark as the system is. */
+
+:root {
+  --bg: #f5f7f4;
+  --surface: #ffffff;
+  --text: #1c2926;
+  --muted: #45564f;
+  --border: #c6d3cc;
+  --field: #87988e;
+  --accent: #13654b;
+  color-scheme: light;
+  font-family:
+    system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111513;
+    --surface: #171b19;
+    --text: #e8ece9;
+    --muted: #a9b4ae;
+    --border: #3a4440;
+    --field: #6d7a73;
+    --accent: #58c79c;
+    color-scheme: dark;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--accent);
+}
+.example-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px clamp(0.85rem, 4vw, 3rem);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+.example-bar a {
+  text-decoration: none;
+}
+.example-bar a:first-child {
+  font-weight: 700;
+}
+.example-bar span {
+  color: var(--muted);
+}
+main {
+  max-width: 64rem;
+  margin: auto;
+  padding: clamp(0.85rem, 4vw, 3rem);
+}
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(1.5rem, 4vw, 2.2rem);
+}
+header p {
+  color: var(--muted);
+}
+.pi-document,
+article#document {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+}
+.pi-document label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+.pi-document textarea {
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid var(--field);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: normal;
+  line-height: 1.6;
+  resize: vertical;
+}

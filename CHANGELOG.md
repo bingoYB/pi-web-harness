@@ -144,9 +144,21 @@ then, anything may change between minor versions.
 - Package sources are split into one module per concern behind an unchanged
   public API.
 - Shared dependency versions moved to the pnpm catalog.
+- The web example opens on a tool site, Pi 工具箱: seven tools that run in the
+  page, in Chinese or English, light or dark, with the whole chat docked beside
+  them as an assistant. It reads the tool on screen without asking and asks,
+  in the site's words, before it changes anything, and the page can undo what
+  it changed. The React page with a document and a floating chat moved from
+  `/` to `/react.html`. It and the other five pages are listed as integration
+  examples at `/#/examples`.
 
 ### Added
 
+- Browser checks of the example tool site: the tools the page provides, the
+  question before each change, a no that changes nothing, the undo, a reload,
+  the settings, theme and language, the keyboard, axe on the whole page in
+  both themes, and the site under a policy with no exception. Unit tests of
+  its tools run with the packages' tests.
 - A readable approval prompt. The host can say what a call does, what it acts
   on and what happens when it is allowed: `HostTool.approval` for one tool and
   `RuntimeOptions.approvalPrompt` for every tool, including those of MCP

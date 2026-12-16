@@ -3,7 +3,7 @@ import type { ApprovalPrompt, ToolCallInfo } from "@pi-web/runtime-host";
 import { type ApprovalProps, Chat } from "@pi-web/ui-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { startHarness } from "./harness";
+import { documentTool, startHarness } from "./harness";
 
 // Tools with a question before each call. This page is the only one that
 // imports `@pi-web/mcp`, so the other pages do not carry its code.
@@ -64,7 +64,8 @@ function describe({ tool, args }: ToolCallInfo): ApprovalPrompt | undefined {
   return undefined;
 }
 
-const { client } = await startHarness(() => article.textContent ?? "", {
+const { client } = await startHarness({
+  tools: [documentTool(() => article.textContent ?? "")],
   database: "tools",
   // Every tool call waits for the user's answer.
   toolPolicy: () => "ask",

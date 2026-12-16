@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkA2ui, checkA2uiCsp, checkA2uiEmbed } from "./a2ui-fixture.mjs";
-import { checkSession, completeRun, openChat } from "./chat.mjs";
+import { APP_PAGE, checkSession, completeRun, openChat } from "./chat.mjs";
 import {
   A2UI_POLICY,
   checkAccessibility,
@@ -50,6 +50,7 @@ import {
   withPageChat,
 } from "./page-chat-fixture.mjs";
 import { checkWebProviders } from "./provider-fixture.mjs";
+import { checkSite, checkSiteCsp } from "./site-fixture.mjs";
 import { serveStatic } from "./static-server.mjs";
 import {
   checkApprovalPrompts,
@@ -152,11 +153,11 @@ try {
       body: "<title>Test document</title><article>Extension document marker 7281</article>",
     },
     "/strict-csp": {
-      file: "/index.html",
+      file: APP_PAGE,
       headers: { "Content-Security-Policy": "connect-src 'self'" },
     },
     "/csp": {
-      file: "/index.html",
+      file: APP_PAGE,
       headers: { "Content-Security-Policy": STRICT_POLICY },
     },
     "/csp-embed": {
@@ -167,6 +168,11 @@ try {
       file: "/a2ui.html",
       headers: { "Content-Security-Policy": A2UI_POLICY },
     },
+    // The tool site, under the same policy with no exception.
+    "/csp-site": {
+      file: "/index.html",
+      headers: { "Content-Security-Policy": STRICT_POLICY },
+    },
     ...isolationPages(await readFile(resolve(webRoot, "embed.html"), "utf8")),
     ...pageChatRoutes(),
     // Tab past the page's last control, here one in the chat's shadow root,
@@ -175,7 +181,7 @@ try {
     // check runs on the same page with a control after the chat, as most
     // pages have.
     "/keyboard": {
-      body: (await readFile(resolve(webRoot, "index.html"), "utf8")).replace(
+      body: (await readFile(resolve(webRoot, `.${APP_PAGE}`), "utf8")).replace(
         "</main>",
         '</main><button type="button">After the chat</button>',
       ),
@@ -186,7 +192,7 @@ try {
   context = await launchFirefox(join(temp, "profile-web"));
   console.log(`Firefox ${context.browser()?.version() ?? ""}`.trim());
   const page = await driveFirefox(context);
-  await page.goto(url);
+  await page.goto(`${url}${APP_PAGE}`);
   const marker = "Web document marker 3792";
   await page.getByTestId("document").fill(marker);
   await completeRun(page, marker);
@@ -245,7 +251,7 @@ try {
   console.log(
     "PASS interrupted run: the chat offers to go on, and runs nothing before a yes",
   );
-  await checkImages(page, url, `${url}/csp`);
+  await checkImages(page, `${url}${APP_PAGE}`, `${url}/csp`);
   console.log(
     "PASS image with a message, drawn from the store, also under a strict Content Security Policy",
   );
@@ -261,10 +267,18 @@ try {
   console.log(
     "PASS keyboard only: open, write, send, reach every control, close",
   );
-  await checkFollowing(page, url);
+  await checkFollowing(page, `${url}${APP_PAGE}`);
   console.log("PASS transcript follows output until the reader scrolls away");
   await checkAccessibility(page, url);
   console.log("PASS automated accessibility check, every view, light and dark");
+  await checkSite(page, url);
+  console.log(
+    "PASS tool site: tools, an assistant that reads without asking and asks before each change, a no, undo, reload, settings, theme, language, keyboard, accessibility of the whole page",
+  );
+  await checkSiteCsp(context, url);
+  console.log(
+    "PASS tool site under a strict Content Security Policy without an exception",
+  );
   await context.close();
   context = undefined;
   if (!webOnly) {

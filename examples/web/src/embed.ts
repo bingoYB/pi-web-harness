@@ -1,5 +1,5 @@
 import { mountChat } from "@pi-web/chat";
-import { startHarness } from "./harness";
+import { documentTool, startHarness } from "./harness";
 
 // A page without a framework. `mountChat` brings what the chat draws with.
 const field = document.querySelector<HTMLTextAreaElement>("#document");
@@ -9,9 +9,9 @@ if (!field || !target) throw new Error("Missing page elements");
 // `?a2ui=1` turns generated interface on at both ends. Both halves load on
 // demand, so the page carries none of that code otherwise.
 const generated = new URLSearchParams(location.search).get("a2ui") === "1";
-const { client } = await startHarness(
-  () => field.value,
-  generated
+const { client } = await startHarness({
+  tools: [documentTool(() => field.value)],
+  ...(generated
     ? {
         database: "embed-a2ui",
         responseFormats: [
@@ -19,8 +19,8 @@ const { client } = await startHarness(
         ],
         demoReply: (await import("../../shared/a2ui-demo")).a2uiDemoReply,
       }
-    : {},
-);
+    : {}),
+});
 const chat = mountChat(target, {
   client,
   // The renderer comes from the chat package, built against the React it carries.

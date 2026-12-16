@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { completeRun, openSettings } from "./chat.mjs";
+import { APP_PAGE, completeRun, openSettings } from "./chat.mjs";
 
 export const axePath = createRequire(import.meta.url).resolve(
   "axe-core/axe.min.js",
@@ -513,7 +513,7 @@ export async function audit(page, host, state, { text = true } = {}) {
 export async function checkAccessibility(page, url) {
   for (const scheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto(url);
+    await page.goto(`${url}${APP_PAGE}`);
     await page.addScriptTag({ path: axePath });
     const host = "[data-pi-web-chat]";
     // A closed chat is one button with an icon, so there is no text to measure.

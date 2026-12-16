@@ -1957,6 +1957,12 @@ script's side with a stand-in for `chrome`. The MCP client is tested against a
 server behind `fetch`. The browser test asks, denies and allows on the tools
 page, runs a tool the page provides and a tool of a fixture MCP server, and in
 the extension reads a page through the content script after the panel asked.
+On the example's tool site it uses the tools that page provides: a read that
+runs without a question, a replacement whose question names the input and the
+size of the change, a no that leaves the input as it was, a yes and the page's
+undo, a tool opened and a tool run with other options, all of it after a
+reload, then the whole page through axe in both themes and the same run under
+a policy with no exception.
 
 The content-script client is tested at both ends too. Adapter tests check that
 it is refused while `contentClients` is off and on the page port always, which

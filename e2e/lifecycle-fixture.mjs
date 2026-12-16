@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { answerApproval, openChat } from "./chat.mjs";
+import { APP_PAGE, answerApproval, openChat } from "./chat.mjs";
 import { audit, axePath } from "./chat-fixture.mjs";
 
 const status = (page) => page.getByTestId("run-status");
@@ -223,7 +223,7 @@ export async function checkImages(page, baseUrl, policyUrl) {
  * summarized, the run completes, and the transcript shows where.
  */
 export async function checkCompaction(page, baseUrl) {
-  await page.goto(`${baseUrl}/?context=1200`);
+  await page.goto(`${baseUrl}${APP_PAGE}?context=1200`);
   await openChat(page);
   await fresh(page);
   const marker = "Compaction marker 5150";
