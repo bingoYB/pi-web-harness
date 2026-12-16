@@ -13,6 +13,8 @@ is called straight from there.
 There is no agent backend to build. Users point the agent at their own model
 endpoint with their own key.
 
+![Pi Toolbox, the web example: the JSON formatter reports an error on line 3, and the assistant docked on the right has read the tool, shown as a completed read_tool call, and answered in Markdown with the line and a caret in a code block.](./docs/images/toolbox-assistant.en.webp)
+
 > **Status: v1.0 is built and not released.** The runtime, both adapters, the
 > chat app and the examples work and are covered by tests in Chrome, and in
 > Firefox except for the extension's own pages. The
@@ -113,6 +115,24 @@ needed. To use a real model, open the settings with the gear in the assistant's
 header, add a provider, test it and pick its model next to the send button. The
 page must be a secure context, which `localhost` is. The site switches between
 Chinese and English, and between light and dark.
+
+Before it changes a tool, the assistant asks in the site's words. A
+replacement of text you typed is marked, and is asked about every time:
+
+![The assistant asks before it replaces the JSON input: a question titled Allow “Replace the input”? names the tool and the input, says how many characters are replaced by how many and how the new text starts, and offers Allow and Don't allow.](./docs/images/toolbox-approval.en.webp)
+
+Providers are a page of the chat. The connection test lists the endpoint's
+models, and the key is never shown again:
+
+<img src="./docs/images/toolbox-settings.en.webp" width="420" alt="The chat's settings with a provider named Example at https://api.example.com/v1: OpenAI compatible, key saved, two models found by a passing connection test.">
+
+The site and the chat follow the system's theme, or the one you pick:
+
+![The site in the dark theme: the color converter with the shades of a green, and the assistant's answer about its contrast in Markdown.](./docs/images/toolbox-dark.en.webp)
+
+These pictures come from `pnpm screenshots`, which drives the built example
+with the offline demo model. The script answers for the example provider
+itself, so nothing leaves the machine.
 
 Six integration pages, listed at `/#/examples`, each show one way to embed the
 chat: `/react.html` with a floating window in a React application,
@@ -262,6 +282,8 @@ With [A2UI](https://a2ui.org) the model can answer with a form or a set of
 buttons instead of asking in text, and what the user does there is the input of
 the next run. It is off unless you turn it on at both ends, and until then none
 of its code is in your bundle.
+
+![The generated-interface page of the web example, whose text is in Chinese: the offline demo model answered with a feedback form, drawn in the chat between two lines of text.](./docs/images/a2ui.zh-CN.webp)
 
 ```ts
 // Where the host is created.

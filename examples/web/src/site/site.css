@@ -523,6 +523,7 @@ h1:focus {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  container-type: inline-size;
 }
 .pane-title {
   margin: 0;
@@ -691,6 +692,12 @@ h1:focus {
   font-family: var(--mono);
   font-size: 0.72rem;
   text-align: center;
+}
+/* Six labels do not fit a narrow pane: two rows of three. */
+@container (max-width: 520px) {
+  .shades {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .output.markdown {
   font-size: 0.95rem;

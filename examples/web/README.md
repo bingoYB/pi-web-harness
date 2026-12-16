@@ -12,6 +12,10 @@ pnpm dev:web
 Open the URL that Vite prints. No key is needed: until you add a provider, an
 offline demo model answers.
 
+The pictures in the repository's README are of this site. After `pnpm build`,
+`pnpm screenshots` retakes them at a fixed size, clock and time zone, so that a
+change to the site shows up as a change to the pictures in `docs/images`.
+
 ## The tool site
 
 `index.html` and `src/site/`. The route is in the hash, so the built site works

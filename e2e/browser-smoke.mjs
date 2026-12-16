@@ -6,7 +6,6 @@
 // CHROMIUM_PATH selects the executable. The MV3 case needs a browser that can
 // load unpacked extensions over CDP, which branded Chrome builds may refuse.
 
-import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -31,6 +30,7 @@ import {
   isolationPages,
   STRICT_POLICY,
 } from "./chat-fixture.mjs";
+import { findChromium } from "./chromium.mjs";
 import { checkGateway } from "./gateway-fixture.mjs";
 import {
   checkCompaction,
@@ -62,33 +62,6 @@ const webRoot = resolve(root, "examples/web/dist");
 const temp = await mkdtemp(join(tmpdir(), "pi-browser-test-"));
 const extension = join(temp, "extension");
 const webOnly = process.argv.includes("--web-only");
-
-function findChromium() {
-  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
-  const candidates =
-    {
-      linux: [
-        "/usr/bin/chromium",
-        "/usr/bin/chromium-browser",
-        "/usr/bin/google-chrome",
-      ],
-      darwin: [
-        "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-      ],
-      win32: [
-        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-      ],
-    }[process.platform] ?? [];
-  const found = candidates.find((path) => existsSync(path));
-  if (!found)
-    throw new Error(
-      "No Chromium-based browser found. Set CHROMIUM_PATH to its executable.",
-    );
-  return found;
-}
 
 let context;
 let endpoint;

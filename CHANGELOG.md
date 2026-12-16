@@ -154,6 +154,9 @@ then, anything may change between minor versions.
 
 ### Added
 
+- Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
+  and `pnpm screenshots`, which retakes them from the built web example with
+  the offline demo model, at a fixed size, clock and time zone, as WebP.
 - Browser checks of the example tool site: the tools the page provides, the
   question before each change, a no that changes nothing, the undo, a reload,
   the settings, theme and language, the keyboard, axe on the whole page in
