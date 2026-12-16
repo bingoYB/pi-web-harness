@@ -1008,6 +1008,9 @@ taken.
   `pnpm screenshots` retakes.
 - **A live test.** `pnpm test:live` runs the host against a model the
   developer names in environment variables. It is not part of CI.
+- **Reasoning levels.** A host default, a level for one run and one for one
+  task, and a choice in the chat behind `features.thinking`. All off by
+  default, and a model that does not reason is asked for none.
 
 **The measurement**
 

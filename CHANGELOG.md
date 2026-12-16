@@ -232,8 +232,8 @@ then, anything may change between minor versions.
 - `pnpm test:live`: the harness against a real model named by `AI_ENDPOINT`,
   `AI_MODEL` and `AI_KEY`, with a PASS, FAIL or SKIP line for each of
   connection tests, streaming, approvals, client tools, tasks, cancelling,
-  steering, compaction, tracing, errors and images, and the requests and
-  tokens it cost. `--browser` adds a chat and a page tool call in Chrome. It
+  steering, compaction, tracing, errors, images and reasoning levels
+  (`AI_REASONING=0` skips those), and the requests and tokens it cost. `--browser` adds a chat and a page tool call in Chrome. It
   skips without the variables, and neither `pnpm check` nor CI runs it.
 - `onTrace` on the host: the times, outcomes and token counts of runs, model
   requests, tool calls, summaries and tasks, for the application's own

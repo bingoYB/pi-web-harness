@@ -51,19 +51,20 @@ Every other test uses the offline demo model or a mock endpoint.
 `pnpm test:live` runs the host in Node against a model you name, with the
 built packages (`pnpm build:packages` first) and IndexedDB from
 fake-indexeddb. It checks connection tests, streaming, tool approvals,
-client tools, tasks, cancelling, steering, compaction, tracing, errors and
-images, and prints one PASS, FAIL or SKIP line for each. It reads:
+client tools, tasks, cancelling, steering, compaction, tracing, errors,
+images and reasoning levels, and prints one PASS, FAIL or SKIP line for each. It reads:
 
-| Variable      | What it is                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------ |
-| `AI_ENDPOINT` | The base URL: up to `/v1` for an OpenAI-compatible endpoint, the host for an Anthropic one |
-| `AI_MODEL`    | The model id the endpoint knows                                                            |
-| `AI_KEY`      | The API key. Leave it unset for an endpoint that needs none                                |
-| `AI_KIND`     | `openai-compatible` (default) or `anthropic-compatible`                                    |
-| `AI_IMAGES`   | `0` skips the image check, for a model that reads only text                                |
+| Variable       | What it is                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| `AI_ENDPOINT`  | The base URL: up to `/v1` for an OpenAI-compatible endpoint, the host for an Anthropic one |
+| `AI_MODEL`     | The model id the endpoint knows                                                            |
+| `AI_KEY`       | The API key. Leave it unset for an endpoint that needs none                                |
+| `AI_KIND`      | `openai-compatible` (default) or `anthropic-compatible`                                    |
+| `AI_IMAGES`    | `0` skips the image check, for a model that reads only text                                |
+| `AI_REASONING` | `0` skips the reasoning checks, for a model that does not reason                           |
 
 Without `AI_ENDPOINT` and `AI_MODEL` it prints that it skipped and exits 0.
-It costs tokens: about 30 short model requests, and it prints how many it made
+It costs tokens: about 35 short model requests, and it prints how many it made
 and how many tokens the provider reported. That is why neither `pnpm check`
 nor CI runs it, and CI has no key to run it with. The key goes to the harness
 through `credential.set` only, and the script prints `***` wherever the key's

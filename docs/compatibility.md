@@ -50,8 +50,11 @@ One OpenAI-compatible endpoint was run with a real key on 2026-12-16, by
 `pnpm test:live`: a gateway on the developer's machine in front of a hosted
 model. Every scenario that endpoint allowed passed: the connection test, a
 streamed run, approvals, tools a client provides, tasks in both output modes,
-cancelling, input during a run, a summary, an image, and a run from a web page,
-which the gateway allowed by CORS. The gateway ignored the output token limit
+cancelling, input during a run, a summary, an image, a reasoning level on a run
+and on a task (sent as `reasoning_effort`, and not sent to a model whose profile
+does not say it reasons), and a run from a web page, which the gateway allowed
+by CORS. The gateway streamed what the model thought only now and then, so a
+thinking part is counted there, not required. The gateway ignored the output token limit
 and accepted any key, so neither could be checked there. No hosted API was
 called directly with a real key, and no Anthropic-compatible endpoint was run.
 Those remain the open item of the v0.2 milestone.

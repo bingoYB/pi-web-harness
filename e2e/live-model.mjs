@@ -12,10 +12,12 @@
 //   AI_KEY       The API key. Leave it unset for an endpoint that needs none.
 //   AI_KIND      `openai-compatible` (default) or `anthropic-compatible`.
 //   AI_IMAGES    `0` to skip the image check for a model that reads only text.
+//   AI_REASONING `0` to skip the reasoning checks for a model that does not
+//                reason. Otherwise the model is also added as one that does.
 //
 // Without AI_ENDPOINT and AI_MODEL it prints that it skipped and exits 0. It
 // is not part of `pnpm check` or CI: it needs a key and it costs tokens, about
-// 30 small model requests. It runs in Node, against the built packages, with
+// 35 small model requests. It runs in Node, against the built packages, with
 // IndexedDB from fake-indexeddb, the way the unit tests run the host.
 //
 // `--browser` also opens the web example's tools page in Chrome, from the
@@ -44,6 +46,7 @@ const config = {
   key: env.AI_KEY ?? "",
   kind: env.AI_KIND?.trim() || "openai-compatible",
   images: env.AI_IMAGES !== "0",
+  reasoning: env.AI_REASONING !== "0",
   browser: process.argv.includes("--browser"),
 };
 
@@ -132,6 +135,20 @@ const meter = { requests: 0, input: 0, output: 0, total: 0, unreported: 0 };
 const reading = new Set();
 /** The output cap the last model request asked for, as the provider reads it. */
 let lastCap;
+/**
+ * The reasoning fields of the last model request, by name. These are the
+ * names pi-ai 1.8.0 writes for a level: `reasoning_effort` and `reasoning` for
+ * OpenAI-compatible endpoints, `thinking` for Anthropic-compatible ones, and
+ * the rest for the hosts that pi recognizes by their address.
+ */
+let lastReasoning = {};
+const REASONING_FIELDS = [
+  "reasoning_effort",
+  "reasoning",
+  "thinking",
+  "enable_thinking",
+  "thinking_budget",
+];
 
 /** Find the usage in a response body: an SSE stream or one JSON document. */
 function usageOf(body) {
@@ -176,8 +193,14 @@ async function metered(input, init) {
     try {
       const body = JSON.parse(String(init?.body));
       lastCap = body.max_completion_tokens ?? body.max_tokens;
+      lastReasoning = Object.fromEntries(
+        REASONING_FIELDS.filter((name) => body[name] !== undefined).map(
+          (name) => [name, body[name]],
+        ),
+      );
     } catch {
       lastCap = undefined;
+      lastReasoning = {};
     }
   }
   const response = await fetch(input, init);
@@ -209,6 +232,8 @@ async function metered(input, init) {
 
 const PROVIDER = "live";
 const WRONG_KEY_PROVIDER = "live-wrong-key";
+/** The same endpoint and key, with the model marked as one that reasons. */
+const REASONING_PROVIDER = "live-reasoning";
 /** Made up. It has nothing to do with the real key. */
 const WRONG_KEY = "pi-web-live-test-made-up-key-0000";
 const UNKNOWN_MODEL = "pi-web-live-test-no-such-model";
@@ -323,7 +348,7 @@ const extractContactText = defineTask({
 // reply, and the caller checks the reply and asks once more with the reason.
 const bookmarkField = defineTask({
   name: "bookmark_field",
-  prepare: ({ ask, maxTokens, rejected, model }) => ({
+  prepare: ({ ask, maxTokens, rejected, model, thinkingLevel }) => ({
     systemPrompt:
       "You fill in one field of a bookmark. Reply with the value only: no quotes, no label, no explanation.",
     prompt: [
@@ -336,6 +361,7 @@ const bookmarkField = defineTask({
     ].join("\n\n"),
     maxTokens,
     ...(model ? { model } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
   }),
 });
 
@@ -1034,12 +1060,116 @@ await scenario("image input", async () => {
   return `answer: "${short(answer)}"`;
 });
 
+// --- Reasoning --------------------------------------------------------------
+
+const reasoningModel = {
+  providerId: REASONING_PROVIDER,
+  modelId: config.model,
+};
+/** Runs that asked for reasoning, and how many of them streamed what they thought. */
+const reasoned = { asked: 0, streamed: 0 };
+const fields = (sent) =>
+  Object.entries(sent)
+    .map(([name, value]) => `${name}: ${JSON.stringify(value)}`)
+    .join(", ");
+
+/** One run, and the reasoning fields of its last model request. */
+async function reasonRun(input, options) {
+  const { id } = await client.sessions.create();
+  const watching = watch(client, id);
+  const { id: runId } = await client.runs.start({
+    sessionId: id,
+    input,
+    ...options,
+  });
+  const session = await watching.ended(runId);
+  watching.off();
+  assert.equal(
+    session.run.status,
+    "completed",
+    JSON.stringify(session.run.error),
+  );
+  const answer = lastAssistant(session);
+  return {
+    sent: lastReasoning,
+    answer: textOf(answer),
+    thought: answer.parts.some((part) => part.type === "thinking"),
+  };
+}
+
+if (config.reasoning) {
+  await client.providers.put({
+    id: REASONING_PROVIDER,
+    name: "Live endpoint, reasoning",
+    kind: config.kind,
+    baseUrl: config.endpoint,
+    models: [
+      { id: config.model, maxTokens: RUN_MAX_TOKENS * 2, reasoning: true },
+    ],
+  });
+  if (config.key)
+    await client.providers.setCredential(REASONING_PROVIDER, config.key);
+}
+
+await scenario("thinking level on a run", async () => {
+  if (!config.reasoning) skip("AI_REASONING=0");
+  const question = "What is 17 × 23? Reply with the number only.";
+  // No level: the request must be what it was before levels existed.
+  const none = await reasonRun(question, { model: reasoningModel });
+  assert.deepEqual(none.sent, {}, `sent without a level: ${fields(none.sent)}`);
+  const low = await reasonRun(question, {
+    model: reasoningModel,
+    thinkingLevel: "low",
+  });
+  assert.ok(
+    Object.keys(low.sent).length > 0,
+    "the request with a level had no reasoning field",
+  );
+  assert.ok(/391/.test(low.answer), `answer: "${short(low.answer)}"`);
+  reasoned.asked++;
+  if (low.thought) reasoned.streamed++;
+  return `no level: no field; "low": ${fields(low.sent)}; answer "${short(low.answer, 20)}"${low.thought ? ", thinking streamed" : ", no thinking streamed"}`;
+});
+
+await scenario("thinking level on a task", async () => {
+  if (!config.reasoning) skip("AI_REASONING=0");
+  // A task's result and events carry only the answer, so whether the model
+  // thought cannot be seen here: only that it was asked to.
+  const result = await client.tasks.run(bookmarkField, {
+    ask: "A title of at most eight words.",
+    maxTokens: RUN_MAX_TOKENS,
+    model: reasoningModel,
+    thinkingLevel: "low",
+  });
+  const sent = lastReasoning;
+  assert.ok(
+    Object.keys(sent).length > 0,
+    "the task's request had no reasoning field",
+  );
+  assert.ok(String(result.output).trim().length > 0, "the task had no answer");
+  return `${fields(sent)}; "${short(result.output, 50)}"`;
+});
+
+await scenario("thinking level on a model that does not reason", async () => {
+  if (!config.reasoning) skip("AI_REASONING=0");
+  // The main provider's profile does not say `reasoning: true`, so a level
+  // must not reach the endpoint, and asking for one is no error.
+  const run = await reasonRun("Say OK.", { model, thinkingLevel: "medium" });
+  assert.deepEqual(run.sent, {}, `sent: ${fields(run.sent)}`);
+  return `no reasoning field sent; answer "${short(run.answer, 20)}"`;
+});
+
 await scenario("thinking parts", async () => {
   if (!thinking.size)
     skip(
-      "no run had a thinking part: the host asks for no reasoning, and the endpoint streamed none",
+      reasoned.asked
+        ? `no reply had a thinking part, though ${reasoned.asked} asked for reasoning: the endpoint streamed none`
+        : "no run had a thinking part: none asked for reasoning, and the endpoint streamed none",
     );
-  return `${thinking.size} replies had thinking streamed apart from their text`;
+  const asked = reasoned.asked
+    ? `; ${reasoned.streamed} of the ${reasoned.asked} that asked for reasoning`
+    : "";
+  return `${thinking.size} replies had thinking streamed apart from their text${asked}`;
 });
 
 await scenario("onTrace events, without content", async () => {
