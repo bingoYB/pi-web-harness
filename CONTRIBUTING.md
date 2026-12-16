@@ -27,6 +27,7 @@ pnpm check
 | `pnpm build`           | Build every package and example                                            |
 | `pnpm test:browser`    | Run the browser smoke test against the built examples                      |
 | `pnpm test:firefox`    | Run the web checks and the extension's Firefox builds in Firefox           |
+| `pnpm test:live`       | Run the harness against a real model that you name. Costs tokens           |
 | `pnpm check`           | Lint, type-check, test, build, and check the bundles and the API reference |
 | `pnpm check:packages`  | Pack every package and use the archives outside the workspace              |
 | `pnpm docs:api`        | Write `docs/api` again from the build                                      |
@@ -44,6 +45,32 @@ BiDi, which cannot open an extension's own pages, so the extension is checked
 through the chat inside a page. `e2e/firefox-driver.mjs` says what the test
 does differently from the Chrome one, and why.
 
+### Against a real model
+
+Every other test uses the offline demo model or a mock endpoint.
+`pnpm test:live` runs the host in Node against a model you name, with the
+built packages (`pnpm build:packages` first) and IndexedDB from
+fake-indexeddb. It checks connection tests, streaming, tool approvals,
+client tools, tasks, cancelling, steering, compaction, tracing, errors and
+images, and prints one PASS, FAIL or SKIP line for each. It reads:
+
+| Variable      | What it is                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `AI_ENDPOINT` | The base URL: up to `/v1` for an OpenAI-compatible endpoint, the host for an Anthropic one |
+| `AI_MODEL`    | The model id the endpoint knows                                                            |
+| `AI_KEY`      | The API key. Leave it unset for an endpoint that needs none                                |
+| `AI_KIND`     | `openai-compatible` (default) or `anthropic-compatible`                                    |
+| `AI_IMAGES`   | `0` skips the image check, for a model that reads only text                                |
+
+Without `AI_ENDPOINT` and `AI_MODEL` it prints that it skipped and exits 0.
+It costs tokens: about 30 short model requests, and it prints how many it made
+and how many tokens the provider reported. That is why neither `pnpm check`
+nor CI runs it, and CI has no key to run it with. The key goes to the harness
+through `credential.set` only, and the script prints `***` wherever the key's
+value would appear. `pnpm test:live --browser` also runs one chat and one
+allowed page tool call in the web example's tools page, in Chrome with a
+temporary profile, which shows whether the endpoint allows CORS.
+
 ## Layout
 
 ```text
@@ -51,7 +78,7 @@ packages/<name>/src/index.ts   Public API. Re-exports only.
 packages/<name>/src/*.ts       Implementation, one concern per file.
 packages/<name>/src/*.test.ts  Unit tests, next to what they test.
 examples/<name>/               A runnable app that uses the packages as a consumer would.
-e2e/                           Browser tests for the built examples.
+e2e/                           Browser tests for the built examples, and the live model test.
 docs/                          Architecture and roadmap.
 ```
 

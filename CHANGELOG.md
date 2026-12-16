@@ -213,6 +213,12 @@ then, anything may change between minor versions.
   builds through the chat inside a page, with a run of a minute that no client
   watches. CI has a Firefox job. The extension guide, the compatibility page
   and the READMEs say what differs and what was run.
+- `pnpm test:live`: the harness against a real model named by `AI_ENDPOINT`,
+  `AI_MODEL` and `AI_KEY`, with a PASS, FAIL or SKIP line for each of
+  connection tests, streaming, approvals, client tools, tasks, cancelling,
+  steering, compaction, tracing, errors and images, and the requests and
+  tokens it cost. `--browser` adds a chat and a page tool call in Chrome. It
+  skips without the variables, and neither `pnpm check` nor CI runs it.
 - `onTrace` on the host: the times, outcomes and token counts of runs, model
   requests, tool calls, summaries and tasks, for the application's own
   tracing. No content, and nothing is sent anywhere by the harness.
