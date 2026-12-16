@@ -46,8 +46,15 @@ The web app column was the same in Firefox 159 on 2026-12-14, by
 `pnpm test:firefox`. The extension column was not checked in Firefox: the
 provider settings are an extension page, which the Firefox test cannot open.
 
-No hosted endpoint has been checked with a real key yet. That run is the open
-item of the v0.2 milestone.
+One OpenAI-compatible endpoint was run with a real key on 2026-12-16, by
+`pnpm test:live`: a gateway on the developer's machine in front of a hosted
+model. Every scenario that endpoint allowed passed: the connection test, a
+streamed run, approvals, tools a client provides, tasks in both output modes,
+cancelling, input during a run, a summary, an image, and a run from a web page,
+which the gateway allowed by CORS. The gateway ignored the output token limit
+and accepted any key, so neither could be checked there. No hosted API was
+called directly with a real key, and no Anthropic-compatible endpoint was run.
+Those remain the open item of the v0.2 milestone.
 
 ## Hosted endpoints: CORS preflight only
 

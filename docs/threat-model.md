@@ -209,8 +209,9 @@ point above is known. It is not in the test.
 
 ## Not covered
 
-- A real model was never part of a test, so how often a given model follows an
-  instruction in a page is not known here.
+- A real model was run only to check that the harness works with it
+  (`pnpm test:live`), not to measure prompt injection. How often a given model
+  follows an instruction in a page is not known here.
 - No penetration test and no outside review has been done.
 - The accessibility of the approval prompt was checked by axe-core, not with a
   screen reader. A prompt that cannot be understood cannot be answered well.

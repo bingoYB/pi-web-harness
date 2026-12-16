@@ -142,7 +142,9 @@ Why this order:
 
 **Status.** Built. One item is open before the milestone is done: a
 compatibility run against hosted endpoints with real keys. So far the hosted
-APIs were only checked with a keyless CORS preflight. The results are in
+APIs were only checked with a keyless CORS preflight. After v1.0,
+`pnpm test:live` ran one OpenAI-compatible endpoint with a real key: a local
+gateway in front of a hosted model. The results are in
 [compatibility.md](./compatibility.md).
 
 **Outcome.** A user adds a provider in a settings screen, tests it, picks a
@@ -202,14 +204,14 @@ provider, and cannot be read back through the SDK.
 
 **Done when**
 
-| Criterion                                                                                                                                  | State                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| In both examples, a user can add an OpenAI-compatible endpoint, pass the connection test, pick a model and complete a run that uses a tool | Done against a local fixture endpoint. The browser smoke test does it on both targets.           |
-| No protocol command returns a stored key, and a test asserts it                                                                            | Done                                                                                             |
-| The probe returns the right reason for each failure, against fixture servers with and without CORS headers                                 | Done, in unit tests and in a real browser                                                        |
-| The extension requests host permission for exactly the origin entered                                                                      | Done for the scheme and host. Chrome's prompt cannot be automated, so the test records the call. |
-| A compatibility table lists the endpoints checked, by target, with the date                                                                | Partly. The table has keyless preflight results. Completions with real keys are open.            |
-| An existing v0.1 database opens after the upgrade                                                                                          | Done                                                                                             |
+| Criterion                                                                                                                                  | State                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| In both examples, a user can add an OpenAI-compatible endpoint, pass the connection test, pick a model and complete a run that uses a tool | Done against a local fixture endpoint. The browser smoke test does it on both targets.                                                        |
+| No protocol command returns a stored key, and a test asserts it                                                                            | Done                                                                                                                                          |
+| The probe returns the right reason for each failure, against fixture servers with and without CORS headers                                 | Done, in unit tests and in a real browser                                                                                                     |
+| The extension requests host permission for exactly the origin entered                                                                      | Done for the scheme and host. Chrome's prompt cannot be automated, so the test records the call.                                              |
+| A compatibility table lists the endpoints checked, by target, with the date                                                                | Partly. The table has keyless preflight results, and one OpenAI-compatible gateway run with a real key. Hosted APIs called directly are open. |
+| An existing v0.1 database opens after the upgrade                                                                                          | Done                                                                                                                                          |
 
 **Left for later milestones**
 
@@ -1000,6 +1002,12 @@ taken.
     exists, the host runs in Firefox's event page, and the example builds for
     Manifest V2 and V3. `pnpm test:firefox` runs a stock Firefox, and CI has a
     job for it.
+- **A web example that is an application.** The web example is a tool site
+  with the chat docked as its assistant, which acts on the tool in view and
+  asks before it changes anything. The README shows it in pictures that
+  `pnpm screenshots` retakes.
+- **A live test.** `pnpm test:live` runs the host against a model the
+  developer names in environment variables. It is not part of CI.
 
 **The measurement**
 
@@ -1030,7 +1038,9 @@ measures storage and drawing and not what a model would be sent.
   not run yet.
 - An approval card that an application draws through `mountChat`. It is
   type-checked, and the same card through React is drawn in the browser test.
-- A real model, as in every milestone before.
+- A real model beyond one OpenAI-compatible gateway, which `pnpm test:live`
+  ran after v1.0. No hosted API was called directly, and no
+  Anthropic-compatible endpoint was run.
 - That the size limit before validation is enough against the open `zod`
   advisory. It was reasoned.
 - The guides' code as a whole. Each call in them is in the API reference, and
