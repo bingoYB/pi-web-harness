@@ -36,6 +36,7 @@ const Markdown = lazy(() => import("./markdown-view.js"));
 /** How many messages are drawn at first. Earlier ones are a click away. */
 const WINDOW = 60;
 const NO_ORIGINS: readonly string[] = [];
+const NO_WAITING: ReadonlySet<string> = new Set();
 
 /** Providers count cached input apart. To a reader it is all input. */
 export function usageText(t: Translate, usage: Usage) {
@@ -70,13 +71,15 @@ function ResultView({ result }: { result: ToolResultPart }) {
 }
 
 /** A tool call and its result, folded. Both are untrusted and stay plain text. */
-function ToolCard({ call, result }: ToolProps) {
+function ToolCard({ call, result, waiting }: ToolProps) {
   const t = useText();
   return (
     <details>
       <summary>
         <span className="pi-tool-name">{call.name}</span>
-        <span className="pi-tool-status">{t(`tool.${call.status}`)}</span>
+        <span className="pi-tool-status">
+          {waiting ? t("tool.waiting") : t(`tool.${call.status}`)}
+        </span>
       </summary>
       <span className="pi-tool-label">{t("tool.arguments")}</span>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a block that scrolls has to be reachable by keyboard */}
@@ -168,6 +171,8 @@ interface MessageProps {
   results: (ToolResultPart | undefined)[];
   /** Ids of tool calls that are drawn with their call, so their result is not drawn twice. */
   paired: ReadonlySet<string>;
+  /** Ids of tool calls that wait for the user's answer to an approval prompt. */
+  waiting: ReadonlySet<string>;
   renderers: PartRenderers;
   allowedOrigins: readonly string[];
   generated?: Generated;
@@ -179,6 +184,7 @@ const MessageView = memo(
     message,
     results,
     paired,
+    waiting,
     renderers,
     allowedOrigins,
     generated,
@@ -220,6 +226,11 @@ const MessageView = memo(
         case "tool-call": {
           const result = results[call++];
           const Custom = renderers.tools?.[part.name] ?? renderers.toolCall;
+          // The host marks a call as started before it asks the user. Until
+          // the answer, it has not run, whatever its status says.
+          const asking =
+            waiting.has(part.id) &&
+            (part.status === "pending" || part.status === "running");
           return (
             <div
               key={key}
@@ -227,11 +238,22 @@ const MessageView = memo(
               data-part="tool-call"
               data-tool={part.name}
               data-status={part.status}
+              data-waiting={asking ? "" : undefined}
             >
               {Custom ? (
-                <Custom call={part} result={result} message={message} />
+                <Custom
+                  call={part}
+                  result={result}
+                  message={message}
+                  waiting={asking}
+                />
               ) : (
-                <ToolCard call={part} result={result} message={message} />
+                <ToolCard
+                  call={part}
+                  result={result}
+                  message={message}
+                  waiting={asking}
+                />
               )}
             </div>
           );
@@ -308,6 +330,7 @@ const MessageView = memo(
   (before, after) =>
     before.message === after.message &&
     before.paired === after.paired &&
+    before.waiting === after.waiting &&
     before.renderers === after.renderers &&
     before.allowedOrigins === after.allowedOrigins &&
     before.generated === after.generated &&
@@ -421,6 +444,19 @@ export function Transcript({
       if (part.type === "tool-result") resultOf.set(part.toolCallId, part);
 
   const run = session?.run;
+  // The calls the approval prompt asks about. The set changes only when a
+  // question is asked or answered.
+  const asked = JSON.stringify(
+    run?.approvals?.map((approval) => approval.toolCallId) ?? [],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` stands for the approvals that matter
+  const waiting = useMemo(
+    () =>
+      run?.approvals?.length
+        ? new Set(run.approvals.map((approval) => approval.toolCallId))
+        : NO_WAITING,
+    [asked],
+  );
   return (
     <div className="pi-main-body">
       <section
@@ -460,6 +496,14 @@ export function Transcript({
                 part.type === "tool-call" ? [resultOf.get(part.id)] : [],
               )}
               paired={paired}
+              // Only a message with a call that is asked about is drawn again.
+              waiting={
+                message.parts.some(
+                  (part) => part.type === "tool-call" && waiting.has(part.id),
+                )
+                  ? waiting
+                  : NO_WAITING
+              }
               renderers={renderers}
               allowedOrigins={allowedOrigins}
               generated={generated}

@@ -261,6 +261,7 @@ export const chatStyles = `
 .pi-tool-name { font-family: var(--_mono); font-size: 0.92em; font-weight: 600; }
 .pi-tool-status { margin-inline-start: auto; font-size: 0.85em; color: var(--_muted); }
 .pi-tool[data-status="failed"] .pi-tool-status, .pi-tool[data-status="unknown"] .pi-tool-status { color: var(--_danger); }
+.pi-tool[data-waiting] .pi-tool-status { color: var(--_accent); font-weight: 600; }
 .pi-tool-label { display: block; padding: 4px 10px 0; font-size: 0.8em; color: var(--_muted); background: var(--_code); }
 .pi-tool-name.pi-tool-label { padding: 6px 10px; background: var(--_surface); }
 .pi-tool [data-error="true"] pre { color: var(--_danger); }

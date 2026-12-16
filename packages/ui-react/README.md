@@ -92,9 +92,12 @@ of them by key, or pass all of them to add a language.
 
 **Your own tool cards.** A renderer receives the call and, once there is one,
 its result. Both are model output or page content: show them as text.
+`waiting` is true while the call waits for the user's answer to its approval
+prompt. `call.status` can already say `running` then: the call has not run.
 
 ```tsx
-function DocumentCard({ call, result }: ToolProps) {
+function DocumentCard({ result, waiting }: ToolProps) {
+  if (waiting) return <p>Waiting for your answer</p>;
   return <p>{result ? `Read ${result.text.length} characters` : "Reading…"}</p>;
 }
 

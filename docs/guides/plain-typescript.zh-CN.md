@@ -79,10 +79,15 @@ mountChat(element, {
   client,
   renderers: {
     tools: {
-      read_document(element, { call, result }) {
+      read_document(element, { call, result, waiting }) {
         // The arguments and the result are model output and tool output.
-        // Write them with `textContent`, never as HTML.
-        element.textContent = result ? "已读取文档" : "正在读取…";
+        // Write them with `textContent`, never as HTML. `waiting`: the call
+        // waits for the user's answer to its approval prompt.
+        element.textContent = waiting
+          ? "等待你确认"
+          : result
+            ? "已读取文档"
+            : "正在读取…";
       },
     },
   },

@@ -23,6 +23,13 @@ export interface ToolProps {
   /** The tool's result, once there is one. */
   result?: ToolResultPart;
   message: Message;
+  /**
+   * True while the call waits for the user's answer to its approval prompt.
+   * `call.status` may already say `running` then, because the host marks a
+   * call as started before it asks. It turns false once the question is
+   * answered, and `call.status` is what counts again.
+   */
+  waiting?: boolean;
 }
 
 /**

@@ -1,4 +1,10 @@
-import type { Message, Part, Session } from "@pi-web/protocol";
+import type {
+  Approval,
+  Message,
+  Part,
+  Session,
+  ToolStatus,
+} from "@pi-web/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Approvals } from "./approvals.js";
@@ -119,6 +125,81 @@ describe("the transcript", () => {
     expect(out).toContain("<u>DONE.</u>");
     // What the user wrote is never handed to a renderer for replies.
     expect(out).toContain('<p class="pi-text">read it</p>');
+  });
+
+  it("says that a call waits for the user while it is asked about, and what it is once answered", () => {
+    const call = (status: ToolStatus): Message =>
+      message("assistant", {
+        type: "tool-call",
+        id: "c1",
+        name: "set_input",
+        args: { text: "hi" },
+        status,
+      });
+    const asked: Approval = {
+      id: "a1",
+      toolCallId: "c1",
+      tool: "set_input",
+      args: { text: "hi" },
+    };
+    const run = (approvals?: Approval[]): Session["run"] => ({
+      id: "r",
+      status: "running",
+      startedAt: 1,
+      approvals,
+    });
+    const statusOf = (out: string) =>
+      out.match(/class="pi-tool-status">([^<]*)</)?.[1];
+
+    // The host marks the call as started before it asks.
+    const waiting = html(session([call("running")], run([asked])));
+    expect(statusOf(waiting)).toBe("Waiting for your answer");
+    expect(waiting).toContain('data-status="running" data-waiting=""');
+    expect(statusOf(html(session([call("pending")], run([asked]))))).toBe(
+      "Waiting for your answer",
+    );
+
+    // Answered: the part says again what the call is doing.
+    const allowed = html(session([call("running")], run([])));
+    expect(statusOf(allowed)).toBe("Running");
+    expect(allowed).not.toContain("data-waiting");
+    expect(statusOf(html(session([call("completed")], run())))).toBe("Done");
+    expect(statusOf(html(session([call("failed")], run())))).toBe("Failed");
+    // A call that has an outcome is never shown as waiting.
+    expect(statusOf(html(session([call("completed")], run([asked]))))).toBe(
+      "Done",
+    );
+    // A question about another call leaves this one alone.
+    expect(
+      statusOf(
+        html(session([call("running")], run([{ ...asked, toolCallId: "c2" }]))),
+      ),
+    ).toBe("Running");
+
+    // An application's renderer is told too.
+    const renderers: PartRenderers = {
+      toolCall: ({ call, waiting }) => (
+        <i>
+          {call.status}:{String(waiting)}
+        </i>
+      ),
+    };
+    expect(html(session([call("running")], run([asked])), renderers)).toContain(
+      "<i>running:true</i>",
+    );
+    expect(html(session([call("running")], run([])), renderers)).toContain(
+      "<i>running:false</i>",
+    );
+
+    expect(
+      statusOf(
+        renderToStaticMarkup(
+          <TextContext.Provider value={createTranslator("zh-CN")}>
+            <Transcript session={session([call("running")], run([asked]))} />
+          </TextContext.Provider>,
+        ),
+      ),
+    ).toBe("等待你确认");
   });
 
   it("draws the latest messages of a long session and offers the earlier ones", () => {

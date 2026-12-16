@@ -697,7 +697,9 @@ overwrite the session.
 
 Tool calls are tracked on the run and on the tool-call part of their message:
 `pending` when the model asks, `running` when the tool starts, then `completed`
-or `failed`.
+or `failed`. A call that asks the user first is `running` while the question is
+open, because the agent reports the start before it checks the call. The chat
+draws it as waiting for the answer for as long as `run.approvals` names it.
 
 ### 6.4 Completion
 
@@ -1639,7 +1641,8 @@ The design holds to these rules:
   one.
 - **Parts are drawn through a registry.** `renderers` replaces the drawing of
   text, of thinking, of every tool call, or of the calls of one tool by name,
-  which is how an application shows its own card for one of its tools.
+  which is how an application shows its own card for one of its tools. A tool
+  card is also told whether the call waits for the user's answer.
   `renderers.approval` replaces the question before a tool call. It is given
   the approval, whether it can be answered yet, and a function that answers,
   which does nothing until it can. In React a renderer is a component. With

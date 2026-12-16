@@ -15,6 +15,11 @@ then, anything may change between minor versions.
 
 ### Fixed
 
+- A tool call that waited for the user's answer said "Running" in the chat,
+  because the host marks a call as started before it asks. While the approval
+  prompt asks about it, the call says "Waiting for your answer" (message
+  `tool.waiting`). Once it is answered, it shows its status again. Nothing
+  stored changes.
 - Input that a run took but the model had not read yet was lost when the host
   went away. It is stored with the session and is part of the history when the
   run is continued.
@@ -182,6 +187,10 @@ then, anything may change between minor versions.
   question with its own card. It gets `armed` and `decide`, and an answer given
   in the first 400 milliseconds is ignored, as on the default card.
   `ApprovalProps` is exported from `@pi-web/ui-react` and `@pi-web/chat`.
+- `waiting` on `ToolProps`: true while the call waits for the user's answer to
+  its approval prompt, so that a tool card of `renderers.toolCall` or
+  `renderers.tools`, in `Chat` and in `mountChat`, can say so instead of that
+  it runs.
 - A content script can be a client of the extension host, to draw the chat
   inside a web page: `contentClients` on `startExtensionHost`, off by default,
   and `connectContentClient` from `@pi-web/adapter-webextension/content`. It is

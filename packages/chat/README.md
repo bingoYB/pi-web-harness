@@ -57,18 +57,22 @@ too.
 ## Your own tool cards, without React
 
 A renderer here is a function that fills an element. It is called again when
-the part changes, after the function it returned has run.
+the part changes, after the function it returned has run. `waiting` is true
+while the call waits for the user's answer to its approval prompt, and the
+renderer is called again once it is answered.
 
 ```ts
 mountChat(element, {
   client,
   renderers: {
     tools: {
-      read_document(element, { call, result }) {
+      read_document(element, { result, waiting }) {
         // The result is page content. Write it as text, never as HTML.
-        element.textContent = result
-          ? `Read ${result.text.length} characters`
-          : "Reading…";
+        element.textContent = waiting
+          ? "Waiting for your answer"
+          : result
+            ? `Read ${result.text.length} characters`
+            : "Reading…";
       },
     },
   },

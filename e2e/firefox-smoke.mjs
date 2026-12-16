@@ -237,7 +237,7 @@ try {
   console.log("PASS generated interface in a page without a framework");
   await checkApprovals(page, url);
   console.log(
-    "PASS tool approval: nothing runs before the answer, a no is a tool error, a yes for the chat is asked once",
+    "PASS tool approval: nothing runs before the answer and the call reads as waiting, a no is a tool error, a yes for the chat is asked once",
   );
   await checkProvidedTools(page, url);
   console.log(

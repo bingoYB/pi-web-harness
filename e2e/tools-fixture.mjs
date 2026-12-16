@@ -30,8 +30,9 @@ async function settle(page, previous) {
 
 /**
  * A tool that asks first, on the tools page with the offline model: nothing
- * runs while the question is open, a no becomes a tool error the model
- * answers, and a yes for the chat is not asked for again.
+ * runs while the question is open and the transcript says the call waits, a
+ * no becomes a tool error the model answers, and a yes for the chat is not
+ * asked for again.
  */
 export async function checkApprovals(page, baseUrl) {
   await page.goto(`${baseUrl}/tools.html`);
@@ -56,6 +57,16 @@ export async function checkApprovals(page, baseUrl) {
   );
   assert.equal(await status(page).getAttribute("data-status"), "running");
   assert.equal(await results(page).count(), 0, "nothing ran before the answer");
+  // The call in the transcript waits for the answer. It does not say it runs.
+  const call = page
+    .locator('[data-part="tool-call"][data-tool="read_document"]')
+    .last();
+  await call.waitFor();
+  assert.equal(await call.getAttribute("data-waiting"), "");
+  assert.equal(
+    await call.locator(".pi-tool-status").textContent(),
+    "等待你确认",
+  );
   // The question does not take the focus, so typing cannot answer it.
   assert.equal(
     await question.evaluate((element) =>
@@ -69,6 +80,9 @@ export async function checkApprovals(page, baseUrl) {
   await answerApproval(page, "deny");
   await settle(page, previous);
   assert.equal(await approvals(page).count(), 0);
+  // Answered: the call says what became of it.
+  assert.equal(await call.getAttribute("data-waiting"), null);
+  assert.equal(await call.locator(".pi-tool-status").textContent(), "失败");
   assert.equal(await results(page).last().getAttribute("data-error"), "true");
   assert.match(await results(page).last().textContent(), /did not allow/);
   // The model was told, and answered.
@@ -80,6 +94,8 @@ export async function checkApprovals(page, baseUrl) {
   previous = await send(page, "再读一次");
   await answerApproval(page, "always", { tool: "read_document" });
   await settle(page, previous);
+  assert.equal(await call.getAttribute("data-waiting"), null);
+  assert.equal(await call.locator(".pi-tool-status").textContent(), "已完成");
   assert.match(await results(page).last().textContent(), /Web Locks/);
   assert.equal(await results(page).last().getAttribute("data-error"), "false");
 

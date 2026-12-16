@@ -177,9 +177,10 @@ useEffect(
 ```tsx
 import type { ToolProps } from "@pi-web/ui-react";
 
-function DocumentCard({ call, result }: ToolProps) {
+function DocumentCard({ call, result, waiting }: ToolProps) {
   // `call.args` and `result.text` are model output and tool output: draw them
-  // as text, never as markup.
+  // as text, never as markup. `waiting`: the call waits for the user's answer.
+  if (waiting) return <p>可以读取这篇文档吗？</p>;
   return <p>{result ? "已读取文档" : "正在读取文档…"}</p>;
 }
 ```
