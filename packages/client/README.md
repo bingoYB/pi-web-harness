@@ -29,6 +29,9 @@ await client.runs.start({ sessionId, input: "Also check the footnotes" });
 await client.runs.start({ sessionId, input: "…", whenBusy: "follow-up" }); // once it would end
 await client.runs.start({ sessionId, input: "…", whenBusy: "reject" }); // SESSION_BUSY instead
 
+// Ask a model that reasons to do so in this run. Omit it for the host's default.
+await client.runs.start({ sessionId, input: "…", thinkingLevel: "medium" });
+
 // Images go with an input, as base64. The model has to read images.
 await client.runs.start({
   sessionId,

@@ -25,6 +25,7 @@ import {
   type TaskEvent,
   type TaskInfo,
   type TaskResult,
+  type ThinkingLevel,
   type ToolCallRecord,
   type ToolSpec,
   type Usage,
@@ -75,6 +76,22 @@ const positive = (v: unknown): v is number =>
 const modalities = (v: unknown): v is ("text" | "image")[] =>
   Array.isArray(v) && v.every((m) => m === "text" || m === "image");
 const kinds = ["builtin", "openai-compatible", "anthropic-compatible"];
+
+// A record, so that a level added to the type has to be added here too.
+const thinkingLevels: Record<ThinkingLevel, true> = {
+  off: true,
+  minimal: true,
+  low: true,
+  medium: true,
+  high: true,
+  xhigh: true,
+  max: true,
+};
+
+/** One of the reasoning levels a host takes. */
+export function isThinkingLevel(v: unknown): v is ThinkingLevel {
+  return typeof v === "string" && Object.hasOwn(thinkingLevels, v);
+}
 
 export function isModelRef(m: unknown): m is ModelRef {
   return record(m) && identifier(m.providerId) && identifier(m.modelId);
@@ -202,7 +219,8 @@ export function isCommand(c: unknown): c is Command {
         (c.whenBusy === undefined ||
           c.whenBusy === "steer" ||
           c.whenBusy === "follow-up" ||
-          c.whenBusy === "reject")
+          c.whenBusy === "reject") &&
+        optional(c.thinkingLevel, isThinkingLevel)
       );
     case "run.resume":
       return (
@@ -215,7 +233,8 @@ export function isCommand(c: unknown): c is Command {
             ))) &&
         optional(c.model, isModelRef) &&
         optional(c.a2ui, isA2uiCapabilities) &&
-        providers(c.toolProviders)
+        providers(c.toolProviders) &&
+        optional(c.thinkingLevel, isThinkingLevel)
       );
     case "provider.put":
       return isProviderProfile(c.provider);

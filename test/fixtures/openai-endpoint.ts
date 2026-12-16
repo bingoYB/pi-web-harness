@@ -145,7 +145,11 @@ export function createOpenAIEndpoint(
           },
           "tool_calls",
         );
-      return completion(body.model, { content: "Hello" }, "stop");
+      // Asked to reason, the model shows what it thought before it answers.
+      const thought = body.reasoning_effort
+        ? { reasoning_content: `Thinking at ${body.reasoning_effort}.` }
+        : {};
+      return completion(body.model, { ...thought, content: "Hello" }, "stop");
     }) as typeof fetch,
   };
   return endpoint;

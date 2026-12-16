@@ -5,12 +5,14 @@ import {
   type Command,
   HarnessError,
   isModelRef,
+  isThinkingLevel,
   type TaskEvent,
   type TaskInfo,
   type TaskResult,
   type ToolCallRecord,
 } from "@pi-web/protocol";
 import { publicError } from "./models.js";
+import { thinkingFor } from "./thinking.js";
 import { tracer } from "./trace.js";
 import type {
   HostTool,
@@ -157,6 +159,13 @@ export function createTaskRunner(
       throw invalid("needs `maxTurns` to be a positive integer");
     if (tools.some((tool) => tool.name === RESULT_TOOL))
       throw invalid(`cannot have a tool named "${RESULT_TOOL}"`);
+    if (
+      request.thinkingLevel !== undefined &&
+      !isThinkingLevel(request.thinkingLevel)
+    )
+      throw invalid(
+        `asks for the unknown thinking level "${String(request.thinkingLevel)}"`,
+      );
     if (viaTool && (schema as { type?: unknown }).type !== "object")
       throw invalid(
         'needs an object `outputSchema` in "tool" mode. Use `outputMode: "text"` for other shapes',
@@ -219,6 +228,7 @@ export function createTaskRunner(
           .filter(Boolean)
           .join("\n\n"),
         tools,
+        thinkingLevel: thinkingFor(model, request.thinkingLevel),
       },
       streamFn: (model, context, streamOptions) => {
         // Past the limit nothing may reach the provider. The agent records the throw as an aborted reply.

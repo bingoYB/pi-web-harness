@@ -46,6 +46,7 @@ export declare function connectExtensionClient(): {
             images?: import("@pi-web/protocol").ImageInput[];
             toolProviders?: string[];
             whenBusy?: "steer" | "follow-up" | "reject";
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -56,6 +57,7 @@ export declare function connectExtensionClient(): {
             model?: import("@pi-web/protocol").ModelRef;
             a2ui?: import("@pi-web/protocol").A2uiCapabilities;
             toolProviders?: string[];
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -155,6 +157,7 @@ export declare function connectExtensionClient(): {
             images?: import("@pi-web/protocol").ImageInput[];
             toolProviders?: string[];
             whenBusy?: "steer" | "follow-up" | "reject";
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -165,6 +168,7 @@ export declare function connectExtensionClient(): {
             model?: import("@pi-web/protocol").ModelRef;
             a2ui?: import("@pi-web/protocol").A2uiCapabilities;
             toolProviders?: string[];
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -338,6 +342,7 @@ export declare function startExtensionHost(options: ExtensionHostOptions): {
                 images?: import("@pi-web/protocol").ImageInput[];
                 toolProviders?: string[];
                 whenBusy?: "steer" | "follow-up" | "reject";
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -348,6 +353,7 @@ export declare function startExtensionHost(options: ExtensionHostOptions): {
                 model?: import("@pi-web/protocol").ModelRef;
                 a2ui?: import("@pi-web/protocol").A2uiCapabilities;
                 toolProviders?: string[];
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -449,6 +455,7 @@ export declare function connectContentClient(): {
             images?: import("@pi-web/protocol").ImageInput[];
             toolProviders?: string[];
             whenBusy?: "steer" | "follow-up" | "reject";
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -459,6 +466,7 @@ export declare function connectContentClient(): {
             model?: import("@pi-web/protocol").ModelRef;
             a2ui?: import("@pi-web/protocol").A2uiCapabilities;
             toolProviders?: string[];
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;

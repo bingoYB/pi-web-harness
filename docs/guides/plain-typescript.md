@@ -117,6 +117,10 @@ form.addEventListener("submit", async (event) => {
 });
 ```
 
+`runs.start` also takes `thinkingLevel`, from `"off"` to `"max"`, to ask a
+model that reasons to do so in this run. Without it the host's default applies.
+What the model thought arrives as `thinking` parts before the answer.
+
 A message has a `role` and a list of `parts`. Draw the kinds you know and
 nothing for the rest: a minor release can add a kind.
 

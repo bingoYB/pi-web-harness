@@ -575,6 +575,22 @@ await client.runs.start({
 任何 OpenAI 兼容端点的接法都一样：OpenAI、某个网关，或者 Ollama、LM Studio 这样的本地服务。
 任务运行在默认模型上，或者运行在它的 `prepare` 返回的 `model` 上。
 
+**推理。** 只有指定了级别，模型才会被要求推理，级别是 pi 的级别，从 `off` 到 `max`。
+在那之前什么都不变。Host 的 `thinkingLevel` 是运行的默认值，一次运行可以指定自己的级别，
+任务在 `prepare` 的返回值里指定自己的级别。配置里没有写明 `reasoning: true` 的模型不会被要求推理。
+模型思考的内容在消息记录中显示为思考过程片段。
+
+```ts
+createWebHarness({ ...options, thinkingLevel: "medium" });
+await client.runs.start({ sessionId, input: "Plan it", thinkingLevel: "high" });
+await client.providers.put({
+  ...profile,
+  models: [{ id: "qwen3:8b", reasoning: true }],
+});
+```
+
+每种端点在某个级别下收到什么，见[架构文档](./docs/architecture.zh-CN.md#85-推理)。
+
 直连能否成功取决于两点，连接测试能把它们与密钥错误区分开：
 
 - **在网页应用中，端点必须允许浏览器来源（CORS）。** 有些托管 API 允许，有些不允许，

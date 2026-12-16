@@ -46,6 +46,13 @@ A model whose limits nobody stated gets a context window of 128,000 tokens and
 an output limit of 4,096. Set `contextWindow` and `maxTokens` on a model in the
 profile to change them.
 
+A model is asked to reason, when a run or a task names a level, only if its
+profile says `reasoning: true`. A model the user adds by id, or one an endpoint
+lists, says `false`. An OpenAI-compatible model is then sent
+`reasoning_effort`, and an Anthropic-compatible one a `thinking` budget, as pi-ai
+maps the level. The table is in
+[the architecture](../../docs/architecture.md#85-reasoning).
+
 ## A model you configure
 
 ```ts

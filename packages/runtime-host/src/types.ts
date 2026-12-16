@@ -15,6 +15,7 @@ import type {
   ProviderProfile,
   StructuredInput,
   TaskRef,
+  ThinkingLevel,
 } from "@pi-web/protocol";
 import type { TraceEvent } from "./trace.js";
 
@@ -169,6 +170,14 @@ export interface TaskRequest {
   /** Maximum tokens generated per model request. */
   maxTokens?: number;
   /**
+   * How much the model reasons before it answers. Default `"off"`: a task
+   * does not take the host's `thinkingLevel`. A model whose info says
+   * `reasoning: false` is asked for none. Reasoning tokens count toward
+   * `maxTokens` at an OpenAI-compatible endpoint, so a small limit can leave
+   * no room for the answer.
+   */
+  thinkingLevel?: ThinkingLevel;
+  /**
    * Replaces the host's default model for this invocation: a reference to a
    * model the user configured, or a pi-ai model object that the default
    * binding can stream from.
@@ -262,6 +271,14 @@ export interface RuntimeOptions {
    */
   models?: ModelResolver | ProviderRegistry;
   systemPrompt?: string;
+  /**
+   * How much the model reasons before it answers, in runs whose `run.start`
+   * or `run.resume` names no level. Default `"off"`: no reasoning is asked for,
+   * and the request is what it is without this option. A model whose info
+   * says `reasoning: false` is asked for none. Tasks set their own level, in
+   * `TaskRequest.thinkingLevel`.
+   */
+  thinkingLevel?: ThinkingLevel;
   tools?: HostTool[];
   beforeToolCall?: AgentOptions["beforeToolCall"];
   /**

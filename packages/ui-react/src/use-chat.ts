@@ -6,6 +6,7 @@ import type {
   ImageInput,
   ModelRef,
   RunInput,
+  ThinkingLevel,
 } from "@pi-web/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf, useSession } from "./use-session.js";
@@ -37,12 +38,16 @@ export function useChat(
 
   const NO_APPROVALS: readonly Approval[] = [];
 
-  /** Start a run, or add to the one that is going. Resolves to whether the host accepted it. */
+  /**
+   * Start a run, or add to the one that is going. Resolves to whether the host
+   * accepted it. Without `thinkingLevel` the host's default applies.
+   */
   const send = useCallback(
     async (
       input: RunInput,
       model?: ModelRef,
       images?: readonly ImageInput[],
+      thinkingLevel?: ThinkingLevel,
     ) => {
       const text = typeof input === "string" ? input.trim() : input;
       // One at a time: a second press while the first is on its way starts nothing.
@@ -60,6 +65,7 @@ export function useChat(
           sessionId: id,
           input: text,
           model,
+          ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(a2ui ? { a2ui } : {}),
           ...(images?.length
             ? {
@@ -88,7 +94,11 @@ export function useChat(
    * whose outcome is unknown, whether to run it again or to treat it as failed.
    */
   const resume = useCallback(
-    async (decisions: Record<string, "retry" | "fail">, model?: ModelRef) => {
+    async (
+      decisions: Record<string, "retry" | "fail">,
+      model?: ModelRef,
+      thinkingLevel?: ThinkingLevel,
+    ) => {
       if (!sessionId || busy.current) return false;
       busy.current = true;
       setPending(true);
@@ -98,6 +108,7 @@ export function useChat(
           sessionId,
           decisions,
           model,
+          ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(a2ui ? { a2ui } : {}),
         });
         return true;

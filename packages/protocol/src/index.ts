@@ -18,6 +18,7 @@ export {
   isStorageUsage,
   isTaskInfo,
   isTaskResult,
+  isThinkingLevel,
   isToolSpec,
   isUsage,
 } from "./guards.js";
@@ -60,6 +61,7 @@ export {
   type TaskRef,
   type TaskResult,
   type TaskUsage,
+  type ThinkingLevel,
   type ToolCallRecord,
   type ToolSpec,
   type ToolStatus,

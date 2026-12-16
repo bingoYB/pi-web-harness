@@ -123,6 +123,12 @@ export type Command = {
      * otherwise end. `"reject"` fails with `SESSION_BUSY`.
      */
     whenBusy?: "steer" | "follow-up" | "reject";
+    /**
+     * How much the model reasons before it answers. Omit for the host's
+     * default, which is `"off"` unless the application set one. Input that
+     * a running run takes keeps the level of that run.
+     */
+    thinkingLevel?: ThinkingLevel;
 } | {
     type: "run.resume";
     sessionId: string;
@@ -132,6 +138,8 @@ export type Command = {
     model?: ModelRef;
     a2ui?: A2uiCapabilities;
     toolProviders?: string[];
+    /** Omit for the host's default. The level of the interrupted run is not kept. */
+    thinkingLevel?: ThinkingLevel;
 } | {
     type: "run.cancel";
     runId: string;
@@ -738,6 +746,19 @@ export interface TaskResult<TOutput = unknown> {
 export type TaskUsage = Usage;
 ```
 
+### ThinkingLevel
+
+```ts
+/**
+ * How much the model reasons before it answers, in pi's levels. `"off"` asks
+ * for no reasoning, which is what a run gets when nobody names a level. A
+ * model whose info says `reasoning: false` is asked for none at any level.
+ * `"xhigh"` and `"max"` reach only models that have them: pi sends the
+ * highest level a model has to the others.
+ */
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+```
+
 ### ToolCallRecord
 
 ```ts
@@ -898,6 +919,13 @@ export declare function isTaskInfo(t: unknown): t is TaskInfo;
 ```ts
 /** `output` is whatever the task produced, so only its presence is checked. */
 export declare function isTaskResult(r: unknown): r is TaskResult;
+```
+
+### isThinkingLevel
+
+```ts
+/** One of the reasoning levels a host takes. */
+export declare function isThinkingLevel(v: unknown): v is ThinkingLevel;
 ```
 
 ### isToolSpec

@@ -635,6 +635,25 @@ Any OpenAI-compatible endpoint works the same way: OpenAI, a gateway, or a local
 server such as Ollama or LM Studio. A task runs on the default model, or on the
 `model` its `prepare` returns.
 
+**Reasoning.** A model is asked to reason only when a level is named, one of
+pi's levels from `off` to `max`. Nothing changes until then. The host's
+`thinkingLevel` is the default for runs, a run can name its own, and a task
+names its own in what `prepare` returns. A model whose profile does not say
+`reasoning: true` is asked for none. What the model thought shows in the
+transcript as a thinking part.
+
+```ts
+createWebHarness({ ...options, thinkingLevel: "medium" });
+await client.runs.start({ sessionId, input: "Plan it", thinkingLevel: "high" });
+await client.providers.put({
+  ...profile,
+  models: [{ id: "qwen3:8b", reasoning: true }],
+});
+```
+
+What each kind of endpoint is sent for a level is in the
+[architecture](./docs/architecture.md#85-reasoning).
+
 Two things decide whether a direct call succeeds, and the connection test tells
 them apart from a wrong key:
 

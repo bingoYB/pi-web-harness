@@ -25,19 +25,20 @@ const host = createRuntimeHost({
 A host implements `ClientTransport`, so `createClient(host)` works in-process.
 Most applications use an adapter, which builds the host and its transport.
 
-| Option              | Purpose                                                                                      |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `model`, `streamFn` | One fixed model binding. See `@pi-web/model-pi-ai`.                                          |
-| `models`            | Instead of the two above: a resolver that picks a model per run, such as a provider registry |
-| `tools`             | pi-agent-core tools that run in this host's context                                          |
-| `beforeToolCall`    | Inspect or block a tool call before it executes                                              |
-| `systemPrompt`      | Leading instructions for every run                                                           |
-| `tasks`             | Single-purpose model calls that clients invoke by name                                       |
-| `store`             | Defaults to an in-memory store                                                               |
-| `compaction`        | Limits for summarizing a long session, or `false`. See [Context](#context).                  |
-| `imageLimits`       | `{ maxCount, maxBytes }` for the images of one input. Default 8 images of 5 MiB.             |
-| `onBusy`            | Called with `true` at the first run or task in progress, and with `false` after the last     |
-| `onTrace`           | Called once for every run, model request, tool call, compaction and task, when it has ended  |
+| Option              | Purpose                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------------- |
+| `model`, `streamFn` | One fixed model binding. See `@pi-web/model-pi-ai`.                                                  |
+| `models`            | Instead of the two above: a resolver that picks a model per run, such as a provider registry         |
+| `tools`             | pi-agent-core tools that run in this host's context                                                  |
+| `beforeToolCall`    | Inspect or block a tool call before it executes                                                      |
+| `systemPrompt`      | Leading instructions for every run                                                                   |
+| `thinkingLevel`     | How much the model reasons in runs that name no level. Default `"off"`. See [Reasoning](#reasoning). |
+| `tasks`             | Single-purpose model calls that clients invoke by name                                               |
+| `store`             | Defaults to an in-memory store                                                                       |
+| `compaction`        | Limits for summarizing a long session, or `false`. See [Context](#context).                          |
+| `imageLimits`       | `{ maxCount, maxBytes }` for the images of one input. Default 8 images of 5 MiB.                     |
+| `onBusy`            | Called with `true` at the first run or task in progress, and with `false` after the last             |
+| `onTrace`           | Called once for every run, model request, tool call, compaction and task, when it has ended          |
 
 ## Tasks
 
@@ -60,16 +61,29 @@ const translate = defineTask<{ text: string; to: string }>({
 const { output } = await client.tasks.run(translate, { text, to: "English" });
 ```
 
-| Definition field             | Purpose                                                                                            |
-| ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `name`, `description`        | How clients find the task                                                                          |
-| `inputSchema`                | JSON Schema checked before `prepare` runs                                                          |
-| `outputSchema`               | JSON Schema of the result. Without it the result is the reply text.                                |
-| `outputMode`                 | `"tool"` (default) or `"text"`, for models that cannot call tools                                  |
-| `prepare(input, { signal })` | Returns `prompt`, `systemPrompt`, `loop`, `tools`, `maxTurns`, `temperature`, `maxTokens`, `model` |
+| Definition field             | Purpose                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `name`, `description`        | How clients find the task                                                                                           |
+| `inputSchema`                | JSON Schema checked before `prepare` runs                                                                           |
+| `outputSchema`               | JSON Schema of the result. Without it the result is the reply text.                                                 |
+| `outputMode`                 | `"tool"` (default) or `"text"`, for models that cannot call tools                                                   |
+| `prepare(input, { signal })` | Returns `prompt`, `systemPrompt`, `loop`, `tools`, `maxTurns`, `temperature`, `maxTokens`, `thinkingLevel`, `model` |
 
 `loop: false`, the default, makes exactly one model request. `loop: true` lets
 the model call the task's `tools` until it answers or `maxTurns` is reached.
+
+## Reasoning
+
+A model reasons before it answers only when a level is named: `"off"`,
+`"minimal"`, `"low"`, `"medium"`, `"high"`, `"xhigh"` or `"max"`, which are
+pi's levels. `thinkingLevel` on the host applies to runs whose `run.start` or
+`run.resume` names none, and `thinkingLevel` on those commands to that run. A
+task asks with `thinkingLevel` in what `prepare` returns, and does not take the
+host's. A model whose info says `reasoning: false` is asked for none, whatever
+the level. With no level, or `"off"`, the request is what it was before. What
+the model thought becomes a `thinking` part of the reply. What each kind of
+endpoint is sent is in
+[the architecture](../../docs/architecture.md#85-reasoning).
 
 ## Tools
 

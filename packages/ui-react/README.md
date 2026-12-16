@@ -21,23 +21,23 @@ application's React. For an application without React, see
 
 ## Options
 
-| Prop            | Default    | Meaning                                                                                                                  |
-| --------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                   |
-| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window. |
-| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                     |
-| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                           |
-| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                    |
-| `features`      | all on     | `{ sessions, settings, modelPicker, attachments }`. Set one to `false` to hide it.                                       |
-| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                |
-| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                         |
-| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.     |
-| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                              |
-| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                  |
-| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                   |
-| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                |
-| `className`     |            | A class for the element that holds the chat, to size and place it                                                        |
-| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                              |
+| Prop            | Default    | Meaning                                                                                                                                               |
+| --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                                |
+| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                              |
+| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                                  |
+| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                                                        |
+| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                                 |
+| `features`      | all on     | `{ sessions, settings, modelPicker, attachments }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level, off by default. |
+| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                             |
+| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                      |
+| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                                  |
+| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                                                           |
+| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                                               |
+| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                                                |
+| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                             |
+| `className`     |            | A class for the element that holds the chat, to size and place it                                                                                     |
+| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                           |
 
 A ref gives a handle: `open()`, `close()`, `send(text)`, `newSession()` and
 `select(sessionId)`.

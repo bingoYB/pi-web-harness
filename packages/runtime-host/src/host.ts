@@ -4,6 +4,7 @@ import {
   type HarnessEvent,
   type HostInfo,
   isCommand,
+  isThinkingLevel,
   PROTOCOL_VERSION,
   type StorageUsage,
 } from "@pi-web/protocol";
@@ -15,6 +16,14 @@ import type { RuntimeHost, RuntimeOptions } from "./types.js";
 
 /** Create the agent runtime: command dispatch, run ownership, persistence and events. */
 export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
+  if (
+    options.thinkingLevel !== undefined &&
+    !isThinkingLevel(options.thinkingLevel)
+  )
+    throw new HarnessError(
+      "INVALID_OPTIONS",
+      `Unknown thinking level "${String(options.thinkingLevel)}"`,
+    );
   const store = options.store ?? createMemoryStore();
   const listeners = new Set<(event: HarnessEvent) => void>();
   const resolver = modelResolver(options);
@@ -84,6 +93,7 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       "resume",
       "compaction",
       "images",
+      "thinking",
       ...(registry ? ["providers"] : []),
       ...(options.tasks?.length ? ["tasks"] : []),
     ],

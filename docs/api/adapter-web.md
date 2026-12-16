@@ -54,6 +54,7 @@ export declare function createWebHarness(options: WebHarnessOptions): Promise<{
                 images?: import("@pi-web/protocol").ImageInput[];
                 toolProviders?: string[];
                 whenBusy?: "steer" | "follow-up" | "reject";
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -64,6 +65,7 @@ export declare function createWebHarness(options: WebHarnessOptions): Promise<{
                 model?: import("@pi-web/protocol").ModelRef;
                 a2ui?: import("@pi-web/protocol").A2uiCapabilities;
                 toolProviders?: string[];
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -164,6 +166,7 @@ export declare function startSharedWorkerHost(options: SharedWorkerHostOptions, 
                 images?: import("@pi-web/protocol").ImageInput[];
                 toolProviders?: string[];
                 whenBusy?: "steer" | "follow-up" | "reject";
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -174,6 +177,7 @@ export declare function startSharedWorkerHost(options: SharedWorkerHostOptions, 
                 model?: import("@pi-web/protocol").ModelRef;
                 a2ui?: import("@pi-web/protocol").A2uiCapabilities;
                 toolProviders?: string[];
+                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
             }): Promise<{
                 id: string;
             }>;
@@ -269,6 +273,7 @@ export declare function connectSharedWorker(worker: WorkerLike): {
             images?: import("@pi-web/protocol").ImageInput[];
             toolProviders?: string[];
             whenBusy?: "steer" | "follow-up" | "reject";
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -279,6 +284,7 @@ export declare function connectSharedWorker(worker: WorkerLike): {
             model?: import("@pi-web/protocol").ModelRef;
             a2ui?: import("@pi-web/protocol").A2uiCapabilities;
             toolProviders?: string[];
+            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
         }): Promise<{
             id: string;
         }>;

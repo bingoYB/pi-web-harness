@@ -167,6 +167,22 @@ then, anything may change between minor versions.
   the settings, theme and language, the keyboard, axe on the whole page in
   both themes, and the site under a policy with no exception. Unit tests of
   its tools run with the packages' tests.
+- A model can be asked to reason: `thinkingLevel`, one of pi's levels from
+  `"off"` to `"max"`. `RuntimeOptions.thinkingLevel` is the default for runs,
+  `thinkingLevel` on `run.start` and `run.resume` (and on `client.runs.start`
+  and `resume`) sets it for one run, and `TaskRequest.thinkingLevel` for one
+  task, which does not take the host's. Off by default: with no level, or
+  `"off"`, the request is what it was. A model whose info says
+  `reasoning: false` is asked for none, and that is no error. An
+  OpenAI-compatible endpoint is sent `reasoning_effort`, and an
+  Anthropic-compatible one a `thinking` budget. Section 8.5 of
+  `docs/architecture.md` has the table for each kind. `hello` lists the
+  capability `thinking`, and the protocol exports `ThinkingLevel` and
+  `isThinkingLevel`.
+- `features.thinking` for `Chat` and `mountChat`, off by default: a choice next
+  to the model of the host's default, off, low, medium or high, shown for a
+  model that reasons. `useChat`'s `send` and `resume` take a level, `Composer`
+  takes `thinking` and `onThinking`, and both catalogs have six new messages.
 - A readable approval prompt. The host can say what a call does, what it acts
   on and what happens when it is allowed: `HostTool.approval` for one tool and
   `RuntimeOptions.approvalPrompt` for every tool, including those of MCP

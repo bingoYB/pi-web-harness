@@ -89,6 +89,15 @@ The key is the user's. Do not ship your own provider key to other people's
 browsers: use the gateway setup the README describes under
 [Connecting a model](../../README.md#connecting-a-model).
 
+A model reasons before it answers only when it is asked to. Pass
+`thinkingLevel` to the harness, such as `"medium"`, for runs that name no level
+of their own. Only a model whose profile says `reasoning: true` is asked: one
+the user adds by id in the settings says `false`, so your code marks the models
+it knows to reason with `client.providers.put`. A task asks with
+`thinkingLevel` in what its `prepare` returns, and does not take the harness's
+level. [Section 8.5 of the architecture](../architecture.md#85-reasoning) says
+what each kind of endpoint is sent.
+
 ## 5. Give the agent tools
 
 A tool the host owns runs where the host runs:
@@ -199,6 +208,10 @@ Colour, type and radius cross the shadow boundary through custom properties:
   --pi-radius: 14px;
 }
 ```
+
+`features={{ thinking: true }}` adds a choice of how much the model reasons,
+next to the model: your harness's default, off, low, medium or high. It shows
+for a model that reasons, on a host that takes a level.
 
 The full list of options, custom properties and parts is in
 [packages/ui-react](../../packages/ui-react).

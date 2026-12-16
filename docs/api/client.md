@@ -168,6 +168,12 @@ export declare function createClient(transport: ClientTransport): {
              * of the run that took the input.
              */
             whenBusy?: "steer" | "follow-up" | "reject";
+            /**
+             * How much the model reasons before it answers. Omit for the host's
+             * default. A model that does not reason is asked for none. Input a
+             * running run takes keeps that run's level.
+             */
+            thinkingLevel?: ThinkingLevel;
         }): Promise<{
             id: string;
         }>;
@@ -184,6 +190,8 @@ export declare function createClient(transport: ClientTransport): {
             model?: ModelRef;
             a2ui?: A2uiCapabilities;
             toolProviders?: string[];
+            /** Omit for the host's default. The level of the interrupted run is not kept. */
+            thinkingLevel?: ThinkingLevel;
         }): Promise<{
             id: string;
         }>;

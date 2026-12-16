@@ -192,6 +192,22 @@ export type StructuredInput = { kind: "a2ui.action"; message: unknown };
 /** What a run starts from. */
 export type RunInput = string | StructuredInput;
 
+/**
+ * How much the model reasons before it answers, in pi's levels. `"off"` asks
+ * for no reasoning, which is what a run gets when nobody names a level. A
+ * model whose info says `reasoning: false` is asked for none at any level.
+ * `"xhigh"` and `"max"` reach only models that have them: pi sends the
+ * highest level a model has to the others.
+ */
+export type ThinkingLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
 /** A message as clients show it. The model-facing history is kept apart from it. */
 export interface Message {
   id: string;
@@ -486,6 +502,12 @@ export type Command = {
        * otherwise end. `"reject"` fails with `SESSION_BUSY`.
        */
       whenBusy?: "steer" | "follow-up" | "reject";
+      /**
+       * How much the model reasons before it answers. Omit for the host's
+       * default, which is `"off"` unless the application set one. Input that
+       * a running run takes keeps the level of that run.
+       */
+      thinkingLevel?: ThinkingLevel;
     }
   // Go on after an interrupted run, in a new run. Every tool call of that run
   // whose outcome is unknown needs a decision: ask the model to run it again,
@@ -499,6 +521,8 @@ export type Command = {
       model?: ModelRef;
       a2ui?: A2uiCapabilities;
       toolProviders?: string[];
+      /** Omit for the host's default. The level of the interrupted run is not kept. */
+      thinkingLevel?: ThinkingLevel;
     }
   | { type: "run.cancel"; runId: string }
   // The content of an image that a message of the session names.

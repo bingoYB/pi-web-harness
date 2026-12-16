@@ -53,6 +53,7 @@ import {
   userEntry,
   withToolStatus,
 } from "./projection.js";
+import { thinkingFor } from "./thinking.js";
 import type { ToolBridge } from "./tool-bridge.js";
 import { tracer } from "./trace.js";
 import type {
@@ -1653,6 +1654,10 @@ export function createRuns(
             .filter(Boolean)
             .join("\n\n"),
           tools,
+          thinkingLevel: thinkingFor(
+            binding.model,
+            c.thinkingLevel ?? options.thinkingLevel,
+          ),
         },
         streamFn: binding.streamFn,
         beforeToolCall: async (context, signal) => {

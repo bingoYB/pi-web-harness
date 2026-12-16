@@ -308,6 +308,7 @@ export const chatStyles = `
   min-width: 0; max-width: 100%; padding: 5px 8px; border: 1px solid var(--_border); border-radius: 6px; background: var(--_bg);
 }
 .pi-composer-row select { flex: 1; }
+.pi-composer-row label[data-control="thinking"] { flex: 0 1 auto; }
 .pi-spacer { flex: 1; }
 .pi-button {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; cursor: pointer;

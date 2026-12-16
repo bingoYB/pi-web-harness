@@ -454,6 +454,31 @@ describe("Composer", () => {
     expect(out).toContain('alt="chart.png"');
     expect(out).toContain('aria-label="Remove chart.png"');
   });
+
+  it("offers a reasoning level only when it is given somewhere to put it", () => {
+    expect(render({})).not.toContain('data-testid="thinking"');
+    const out = render({ thinking: "medium", onThinking: () => {} });
+    expect(out).toContain('data-testid="thinking"');
+    const options = [
+      ...out.matchAll(/<option value="([a-z]*)"[^>]*>([^<]*)</g),
+    ];
+    expect(options.map((option) => [option[1], option[2]])).toEqual([
+      ["", "Default thinking"],
+      ["off", "No thinking"],
+      ["low", "Thinking: low"],
+      ["medium", "Thinking: medium"],
+      ["high", "Thinking: high"],
+    ]);
+    expect(out).toMatch(/<option value="medium" selected="">/);
+    // Without a level the host's default is what is shown.
+    expect(render({ onThinking: () => {} })).toMatch(
+      /<option value="" selected="">/,
+    );
+    // It cannot change in the middle of a run, like the model.
+    expect(render({ onThinking: () => {}, running: true })).toMatch(
+      /<select data-testid="thinking" disabled="">/,
+    );
+  });
 });
 
 describe("Approvals", () => {

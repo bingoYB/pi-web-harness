@@ -115,6 +115,9 @@ form.addEventListener("submit", async (event) => {
 });
 ```
 
+`runs.start` 还接受 `thinkingLevel`，从 `"off"` 到 `"max"`，要求能推理的模型在这次运行中推理。
+不传时采用 Host 的默认值。模型思考的内容以 `thinking` 片段出现在回答之前。
+
 一条消息有一个 `role` 和一组 `parts`。绘制你认识的种类，其余的什么都不画：
 次版本可能新增种类。
 

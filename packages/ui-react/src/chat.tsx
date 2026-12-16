@@ -14,7 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Approvals } from "./approvals.js";
-import { Composer, type DraftImage } from "./composer.js";
+import { Composer, type ComposerProps, type DraftImage } from "./composer.js";
 import {
   browserLocale,
   createTranslator,
@@ -55,6 +55,13 @@ export interface ChatFeatures {
    * images, for a model that reads them. Default true.
    */
   attachments?: boolean;
+  /**
+   * A choice of how much the model reasons, next to the model choice: the
+   * host's default, off, low, medium or high. Shown on a host that takes a
+   * level, for a model that reasons. Default false: runs then use the host's
+   * `thinkingLevel`.
+   */
+  thinking?: boolean;
 }
 
 export interface ChatOptions {
@@ -153,6 +160,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   const [images, setImages] = useState<DraftImage[]>([]);
   // What the user picked for the session on screen. Null follows the session's last model.
   const [choice, setChoice] = useState<string | null>(null);
+  // The reasoning level the user picked, for every session. "" leaves it to the host.
+  const [thinking, setThinking] =
+    useState<NonNullable<ComposerProps["thinking"]>>("");
   const input = useRef<HTMLTextAreaElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const frame = useRef<HTMLElement>(null);
@@ -255,14 +265,19 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     features.attachments !== false &&
     can("images") &&
     (target?.input.includes("image") ?? true);
+  const reasoning =
+    features.thinking === true &&
+    can("thinking") &&
+    (target?.reasoning ?? true);
+  const level = (reasoning && thinking) || undefined;
 
   const { send: start } = chat;
   const send = useCallback(
     async (text: RunInput, attached?: readonly DraftImage[]) => {
-      const accepted = await start(text, parseModelKey(model), attached);
+      const accepted = await start(text, parseModelKey(model), attached, level);
       return accepted;
     },
-    [start, model],
+    [start, model, level],
   );
   // What the user does in generated interface is the input of the next run.
   const act = useCallback(
@@ -478,7 +493,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                       run={chat.run}
                       disabled={chat.pending}
                       onResume={(decisions) => {
-                        void chat.resume(decisions);
+                        void chat.resume(decisions, undefined, level);
                       }}
                     />
                   )}
@@ -514,6 +529,8 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     defaultModel={defaultModel}
                     model={model}
                     onModel={setChoice}
+                    thinking={thinking}
+                    onThinking={reasoning ? setThinking : undefined}
                     inputRef={input}
                   />
                 </div>

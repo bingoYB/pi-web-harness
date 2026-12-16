@@ -570,6 +570,15 @@ policy and the tool bridge. [Section 9](#9-tools) describes what they are for.
 | Part        | `{ type: "compaction"; summary; tokens }`                                      | A mark: from here on the model reads `summary` in place of the first part of the conversation. Nothing left the transcript. |
 | `hello`     | `capabilities` include `"steering"`, `"resume"`, `"compaction"` and `"images"` | What a client may rely on                                                                                                   |
 
+**Reasoning.** Two optional fields and a capability let a client ask the model
+to reason. [Section 8.5](#85-reasoning) describes what a level becomes.
+
+| Addition     | Shape                                                                                   | Meaning                                                                          |
+| ------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `run.start`  | `thinkingLevel?: "off" \| "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | How much the model reasons in this run. Omitted: the host's default, or `"off"`. |
+| `run.resume` | `thinkingLevel?`, the same levels                                                       | The same for the run that goes on. The interrupted run's level is not kept.      |
+| `hello`      | `capabilities` include `"thinking"`                                                     | What a client may rely on                                                        |
+
 ## 6. Run lifecycle
 
 ```mermaid
@@ -1145,6 +1154,47 @@ test can answer `permission_required`.
 Which hosted APIs accept a browser's request changes over time.
 [compatibility.md](./compatibility.md) records what was checked, and when.
 
+### 8.5 Reasoning
+
+A model that can reason before it answers is asked to only when someone names a
+level. The levels are pi's: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`
+and `max`. When nobody names one the level is `off`, and the request is exactly
+what it was before levels existed.
+
+| Where | Field                                        | Applies to                                                                                                                        |
+| ----- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Host  | `RuntimeOptions.thinkingLevel`               | Runs whose command names no level                                                                                                 |
+| Run   | `thinkingLevel` on `run.start`, `run.resume` | That run. Input that a running run takes keeps the run's level. A resumed run does not keep the level of the run it goes on from. |
+| Task  | `TaskRequest.thinkingLevel`                  | That invocation. A task does not take the host's level, because a task's cost is the task's to decide.                            |
+| Chat  | `features.thinking`                          | A choice next to the model: the host's default, off, low, medium or high. Off by default. See [section 12.2](#122-the-chat-app).  |
+
+The host hands the level to pi-agent-core's `Agent` as its `thinkingLevel`, and
+the agent passes it to the stream function as `reasoning`, leaving it out for
+`off`. A model whose info says `reasoning: false` is given `off` whatever was
+asked, and that is no error: pi would otherwise change the request even for
+such a model, as the table shows. The info comes from the model's profile, from
+a built-in provider's catalog, or from the model object the application wired
+in. A model that the user added by id in the settings, or that an endpoint
+listed, says `reasoning: false` until its profile says `reasoning: true`.
+
+What each provider kind receives, with pi-ai 1.8.0:
+
+| Kind                                | What a level becomes                                                                                                                                                                                                                                                                                                                    | `xhigh` and `max`                                          | No level                                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| OpenAI-compatible                   | `reasoning_effort: "<level>"` in the Chat Completions body. A few hosts that pi recognizes by their address take their own shape instead: DeepSeek, Z.ai, OpenRouter (`reasoning: { effort }`) and Together. xAI, Moonshot, NVIDIA and Cloudflare's AI Gateway are sent nothing. Reasoning tokens count toward `max_completion_tokens`. | Sent as `high`: a profile has no level map that names them | No reasoning field. The hosts with a shape of their own are told not to reason, as before. |
+| Anthropic-compatible                | `thinking: { type: "enabled", budget_tokens }`, with 1 024 (`minimal`), 2 048 (`low`), 8 192 (`medium`) or 16 384 (`high`) tokens. `max_tokens` grows by the budget up to the model's `maxTokens`, and the budget shrinks so that 1 024 tokens are left for the answer. `temperature` is not sent while thinking is on.                 | The `high` budget                                          | `thinking: { type: "disabled" }` to a model that reasons, as before                        |
+| Built-in pi-ai provider             | What that provider's pi-ai API makes of `reasoning`, with the levels its catalog gives the model                                                                                                                                                                                                                                        | As the catalog says                                        | As before                                                                                  |
+| Fixed binding (`model`, `streamFn`) | `options.reasoning` of the application's stream function                                                                                                                                                                                                                                                                                | Passed as they are                                         | `options.reasoning` is undefined                                                           |
+| Demo model                          | Nothing. It does not reason.                                                                                                                                                                                                                                                                                                            |                                                            |                                                                                            |
+
+With the default `maxTokens` of 4 096, an Anthropic-compatible model gets a
+budget of at most 3 072 tokens at any level from `medium` up. Its real limit in
+its profile gives it more room.
+
+What the model thought arrives as `thinking` parts, which the transcript draws
+folded under "Thinking". A task's `text` and `output` hold only the answer, and
+its progress events carry only the answer's text.
+
 ## 9. Tools
 
 A tool is a pi-agent-core `AgentTool`: a name, a description, a JSON Schema for
@@ -1459,6 +1509,7 @@ returns the model request:
 | `tools`                    | Tools for this invocation. They need `loop: true`.                                                                               |
 | `maxTurns`                 | Upper bound on model requests in a loop. Default 8.                                                                              |
 | `temperature`, `maxTokens` | Sampling options for each model request                                                                                          |
+| `thinkingLevel`            | How much the model reasons, as in [section 8.5](#85-reasoning). Default `"off"`: the host's level is for runs.                   |
 | `model`                    | A reference to one of the user's models, or a pi-ai model object. Default: the host's default model.                             |
 | `outputSchema`             | Replaces the definition's schema                                                                                                 |
 
@@ -1635,7 +1686,10 @@ The design holds to these rules:
   height, and `floating` is a launcher button with a window above the page.
 - **The application stays in charge.** The session list, the settings and the
   model picker can each be switched off, so an application that fixes the model
-  hides what its users must not change. The settings also hide themselves on a
+  hides what its users must not change. A choice of how much the model reasons
+  is off until `features.thinking` turns it on. It then sits next to the model,
+  for a model that reasons, and offers the host's default, off, low, medium and
+  high. The settings also hide themselves on a
   host that has no provider registry. A handle lets the application open and
   close the window, send a message as the user, start a new session or select
   one.
@@ -1686,7 +1740,7 @@ What the window contains:
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | Sessions   | List, create, switch, rename, delete with a second question, search by title, running state                                                                                                        |                         |
 | Transcript | Streaming Markdown, code blocks with highlighting and copy, thinking, tool calls with arguments, results and status, errors, usage, attached images, a mark where earlier messages were summarized | Images in tool results  |
-| Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going                                                                                                 | Files other than images |
+| Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going, a thinking level behind a flag                                                                 | Files other than images |
 | Approvals  | A prompt above the composer: the host's words for the call, the arguments as text, allow, allow in this chat, don't allow, until when it waits. Or the application's own card.                     |                         |
 | Settings   | Providers, keys, connection test, models, default model                                                                                                                                            |                         |
 

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  isCommand,
   isHarnessEvent,
   isMessage,
   isProbeResult,
   isSession,
+  isThinkingLevel,
   PROTOCOL_VERSION,
 } from "./index.js";
 
@@ -130,5 +132,34 @@ describe("an approval", () => {
     expect(isHarnessEvent(runUpdated({ ...described, severity: 3 }))).toBe(
       true,
     );
+  });
+});
+
+describe("a reasoning level", () => {
+  const start = { v: 2, type: "run.start", sessionId: "s1", requestId: "r1" };
+  const commands = [
+    { ...start, input: "Hi" },
+    { v: 2, type: "run.resume", sessionId: "s1", requestId: "r1" },
+  ];
+  const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+  it("is optional on run.start and run.resume, so a client from before it still passes", () => {
+    for (const command of commands) expect(isCommand(command)).toBe(true);
+  });
+
+  it("is one of pi's levels", () => {
+    for (const command of commands)
+      for (const thinkingLevel of levels) {
+        expect(isThinkingLevel(thinkingLevel)).toBe(true);
+        expect(isCommand({ ...command, thinkingLevel })).toBe(true);
+      }
+    for (const wrong of ["extreme", "HIGH", "", " low", 2, true, null, {}]) {
+      expect(isThinkingLevel(wrong)).toBe(false);
+      for (const command of commands)
+        expect(isCommand({ ...command, thinkingLevel: wrong })).toBe(false);
+    }
+    // A name an object has without saying so is not a level.
+    expect(isThinkingLevel("toString")).toBe(false);
+    expect(isThinkingLevel("constructor")).toBe(false);
   });
 });

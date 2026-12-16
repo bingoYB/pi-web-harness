@@ -755,6 +755,7 @@ describe("the host", () => {
         "resume",
         "compaction",
         "images",
+        "thinking",
       ],
     });
     // A client asks before it knows the version, so `hello` is answered at any.

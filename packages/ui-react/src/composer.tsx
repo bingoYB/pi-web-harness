@@ -1,4 +1,9 @@
-import type { ImageInput, ModelInfo, ModelRef } from "@pi-web/protocol";
+import type {
+  ImageInput,
+  ModelInfo,
+  ModelRef,
+  ThinkingLevel,
+} from "@pi-web/protocol";
 import { type FormEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { useText } from "./i18n.js";
 import { CloseIcon, ImageIcon, SendIcon, StopIcon } from "./icons.js";
@@ -14,6 +19,19 @@ export interface DraftImage extends ImageInput {
 
 /** The kinds of image a run takes. */
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/** A reasoning level the composer offers, or "" to leave it to the host. */
+type ThinkingChoice =
+  | ""
+  | Extract<ThinkingLevel, "off" | "low" | "medium" | "high">;
+/** The levels most models have. pi lowers a higher one, so offering it would promise nothing. */
+const THINKING_CHOICES: readonly ThinkingChoice[] = [
+  "",
+  "off",
+  "low",
+  "medium",
+  "high",
+];
 
 /** Read a file the user chose. Undefined for anything that is not one of the images a run takes. */
 export async function readImage(file: File): Promise<DraftImage | undefined> {
@@ -53,6 +71,10 @@ export interface ComposerProps {
   /** The chosen model as `modelKey` gives it, or "" for the default. */
   model: string;
   onModel: (key: string) => void;
+  /** The reasoning level the user picked, or "" for the host's default. */
+  thinking?: ThinkingChoice;
+  /** Called when the user picks another level. Without it there is no reasoning control. */
+  onThinking?: (level: ThinkingChoice) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -70,6 +92,8 @@ export function Composer({
   defaultModel,
   model,
   onModel,
+  thinking = "",
+  onThinking,
   inputRef,
 }: ComposerProps) {
   const t = useText();
@@ -186,6 +210,25 @@ export function Composer({
           </label>
         ) : (
           <span className="pi-spacer" />
+        )}
+        {onThinking && (
+          <label data-control="thinking">
+            <span className="pi-sr">{t("composer.thinking")}</span>
+            <select
+              data-testid="thinking"
+              disabled={running}
+              value={thinking}
+              onChange={(event) =>
+                onThinking(event.target.value as ThinkingChoice)
+              }
+            >
+              {THINKING_CHOICES.map((level) => (
+                <option key={level} value={level}>
+                  {t(`thinking.${level || "default"}`)}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         {onImages && (
           <>

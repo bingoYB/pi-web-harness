@@ -35,6 +35,7 @@ import {
   type TaskInfo,
   type TaskRef,
   type TaskResult,
+  type ThinkingLevel,
 } from "@pi-web/protocol";
 import { applyEvent } from "./session-state.js";
 import { type ClientTool, provideTools, type StopProviding } from "./tools.js";
@@ -349,6 +350,12 @@ export function createClient(transport: ClientTransport) {
          * of the run that took the input.
          */
         whenBusy?: "steer" | "follow-up" | "reject";
+        /**
+         * How much the model reasons before it answers. Omit for the host's
+         * default. A model that does not reason is asked for none. Input a
+         * running run takes keeps that run's level.
+         */
+        thinkingLevel?: ThinkingLevel;
       }) {
         return runId(
           await send({
@@ -372,6 +379,8 @@ export function createClient(transport: ClientTransport) {
         model?: ModelRef;
         a2ui?: A2uiCapabilities;
         toolProviders?: string[];
+        /** Omit for the host's default. The level of the interrupted run is not kept. */
+        thinkingLevel?: ThinkingLevel;
       }) {
         return runId(
           await send({
