@@ -410,6 +410,7 @@ type Part =
       type: "tool-call";
       id: string;
       name: string;
+      label?: string; // what the tool card calls the tool, when not its name
       args: unknown;
       status: ToolStatus;
     }
@@ -417,19 +418,23 @@ type Part =
       type: "tool-result";
       toolCallId: string;
       name: string;
-      text: string;
+      text: string; // what the model read
       isError: boolean;
+      details?: unknown; // JSON the tool handed to clients, if it opted in
     };
 type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 ```
 
 A tool call's `args` are what the model wrote. They are model output, so a UI
-shows them as text and never interprets them. `Usage` is
+shows them as text and never interprets them. A result's `details` and a call's
+`label` are untrusted too, for the reasons in
+[section 9.8](#98-what-clients-see-of-a-tool). `Usage` is
 `{ input, output, cacheRead, cacheWrite, totalTokens }` as the provider
 reported it. A `Run` carries its `status`, `startedAt` and `endedAt`, the model
 it uses, its tool calls, the `usage` summed over its model requests, and on
-failure an `error` with a code: `PROVIDER_ERROR`, `STORAGE_QUOTA` or
-`RUN_FAILED`.
+failure an `error` with a code: `PROVIDER_ERROR`, `STORAGE_QUOTA`,
+`TURN_LIMIT` or `RUN_FAILED`. The codes are an open set: a client shows a code
+it does not know with the message that comes with it.
 
 **Sessions.** A `Session` is `{ id, title, createdAt, updatedAt, sequence, run,
 model?, messages }`. `session.list` returns summaries, which have a
@@ -512,7 +517,7 @@ The codes are exported as the `ErrorCode` type:
 | `TASK_TURN_LIMIT`         | host             | A looping task did not finish within `maxTurns`                                              |
 | `TASK_FAILED`             | host             | `prepare` threw, or the provider failed                                                      |
 | `TASK_CANCELLED`          | host, client     | The invocation was cancelled                                                                 |
-| `INVALID_OPTIONS`         | host             | The host was given no model source, or two                                                   |
+| `INVALID_OPTIONS`         | host             | The host was given no model source, or two, or an option it cannot use                       |
 | `MODEL_REQUIRED`          | registry         | No model was named, and there is no default and no fallback                                  |
 | `MODEL_NOT_FOUND`         | host, registry   | The named model does not exist, or the host runs one fixed model                             |
 | `PROVIDER_NOT_FOUND`      | registry         | No provider has that id                                                                      |
@@ -648,8 +653,12 @@ run, and the one that lost the race releases its lock. A request is remembered
 for seven days.
 
 The model is resolved before admission. A model that does not exist therefore
-rejects the command with nothing recorded: no user message, no run. A retried
-request is not resolved again. Its run keeps the model it started with, even if
+rejects the command with nothing recorded: no user message, no run. So is the
+system prompt, when the application writes it per run: `systemPrompt` may be a
+function, which gets the session, the new run's id and the application's data
+for the session ([section 9.7](#97-a-tools-session-and-the-applications-data)),
+and the command waits for it. A function that throws rejects the command, and
+nothing is recorded. A retried request is not resolved again. Its run keeps the model it started with, even if
 that model has since been removed. The commit also sets `session.model` to the
 model the run uses, or clears it when the run uses the host's own model.
 
@@ -720,11 +729,26 @@ When `prompt` returns, the host writes the final status:
 - `completed` otherwise.
 
 A failed run says why in `run.error`: `PROVIDER_ERROR` for what the provider
-reported, `STORAGE_QUOTA` when the browser refused a write, `RUN_FAILED` for
-anything else. A provider's message is stored and shown, so it first passes
-through the binding's `redact`, which removes a key the provider may have
-echoed. A write that fails loses nothing while the host lives: what it could not
-store stays owed and goes out with the next write.
+reported, `STORAGE_QUOTA` when the browser refused a write, `TURN_LIMIT` when
+it reached `maxTurns`, `RUN_FAILED` for anything else. A provider's message is
+stored and shown, so it first passes through the binding's `redact`, which
+removes a key the provider may have echoed. A write that fails loses nothing
+while the host lives: what it could not store stays owed and goes out with the
+next write.
+
+**Turn limit.** `maxTurns` caps the model requests of one run. It is off by
+default. When the run has made that many and the model would be asked again,
+because its last reply called tools or because input waits, the run ends as
+`failed` with `TURN_LIMIT` and a message that says how many requests it made.
+The tools of the last reply have run by then, and the model has not read their
+results. Input that waits joins the history, as when a run is stopped. The
+next input starts a new run, which reads all of it and has a limit of its own.
+A reply at the limit that asks for nothing more ends the run as `completed`.
+The summary that compaction asks for is not counted.
+
+**Temperature.** `temperature` on the host is sent with every model request of
+a run. Without it nothing is sent, and the provider uses its own. Tasks set
+theirs in what `prepare` returns.
 
 **The model history grows with every finished message**, not with the run. A
 run that fails or is cancelled in its third model request has still recorded
@@ -913,7 +937,7 @@ entity, so that a change to one message writes one message:
 
 | Store         | Key                                | Value                                                                        | Since |
 | ------------- | ---------------------------------- | ---------------------------------------------------------------------------- | ----- |
-| `sessions`    | `id`, indexed by `[updatedAt, id]` | Title, times, sequence, the current run, counts. No messages.                | 3     |
+| `sessions`    | `id`, indexed by `[updatedAt, id]` | Title, times, sequence, the current run, counts, the application's data      | 3     |
 | `messages`    | `[sessionId, index]`               | `Message`, what clients show                                                 | 3     |
 | `entries`     | `[sessionId, index]`               | One pi-agent-core message of the model history, with the run it came from    | 3     |
 | `runs`        | `id`, indexed by session           | `Run`                                                                        | 3     |
@@ -1464,6 +1488,85 @@ enters the model's history and the store, and a line says how much is shown.
 Without the cap one long page would fill the context window and the storage
 quota.
 
+### 9.7 A tool's session and the application's data
+
+A host tool's `execute` gets a fifth argument, after the abort signal and the
+update callback: `{ sessionId, runId, data }`. `data` is the application's own
+data for the session, JSON values under keys it chooses, such as the filters
+of a search and the results it has already shown:
+
+```ts
+const continueSearch: HostTool = {
+  name: "continue_search",
+  label: "Search bookmarks",
+  description:
+    "Show more results for the last search, without those already shown.",
+  parameters: { type: "object", properties: {} },
+  async execute(_id, _args, signal, _update, context) {
+    if (!context) throw new Error("This tool works in a chat.");
+    const search = (context.data.get("search") ?? { query: "", seen: [] }) as {
+      query: string;
+      seen: string[];
+    };
+    const found = await bookmarks.search(search.query, {
+      exclude: search.seen,
+      signal,
+    });
+    context.data.set("search", {
+      ...search,
+      seen: [...search.seen, ...found.map((b) => b.id)],
+    });
+    return {
+      content: [{ type: "text", text: describe(found) }],
+      details: null,
+    };
+  },
+};
+```
+
+- **Where it lives.** On the session record, in the same store and the same
+  transactions. A value set during a tool call is written with the run's next
+  save, which comes before the tool's result is read by the model. It goes
+  with the session when the session is deleted. A host in another tab, or one
+  that starts later, reads the same data.
+- **What it holds.** JSON. A value is stored as JSON, so a `Date` becomes a
+  string, and `get` returns a copy. `set(key, undefined)` removes a key. A
+  value that is not JSON, or data that would be over 64 KiB of JSON for the
+  session, makes `set` throw, which the model reads as the tool's error.
+- **Who may change it.** Only the tools of a run that is in progress. Once the
+  run has ended, `set` throws. The system prompt function reads the data as the
+  run starts, and cannot change it. A tool that a task calls gets no context:
+  a task has no session, and its `prepare` knows what its tools need.
+- **Not in the protocol.** Clients never see the data, and no command reads or
+  writes it. It is the application's working state, written by its tools from
+  model output, and the application decides what of it to show. What a client
+  should see goes through a tool's details
+  ([section 9.8](#98-what-clients-see-of-a-tool)) or through the
+  application's own channel. Keeping it host-side keeps snapshots and events
+  small, and keeps model-influenced state out of every client.
+
+### 9.8 What clients see of a tool
+
+- **Its label.** A host tool's `label` is carried on the `tool-call` part when
+  it is not the tool's name, and the transcript's tool card shows it, with the
+  name as the card's title. It is read when a run starts, so an application
+  that changes the labels of its tools, for example to the user's language,
+  changes those of later runs. A label is cut at 200 characters, because the
+  tools of an MCP server take theirs from the server. Tools a client provides
+  have no label other than their name.
+- **Its details.** A tool with `shareDetails: true` hands the `details` of each
+  result to clients, as `details` on the `tool-result` part, next to the text
+  the model read. It is how an application shows the sources of an answer, or
+  filters a list to what the assistant found. The value is made JSON. `null`,
+  a value that is not JSON, and one over 16 384 characters of JSON are left
+  out. A tool that throws has `{}`, which is what pi gives it. Details are kept
+  with the message and come back with the session. Without `shareDetails`
+  clients get the text alone, as before.
+- **Both are untrusted.** A tool builds its details from what it read, and
+  what it read was chosen by the model, a page or a server. A renderer checks
+  their shape and writes what they hold as text. The chat app does not draw
+  details at all: they are for the application's own renderers.
+
 ## 10. Memory
 
 Memory is a keyed store of text entries: `{ scope, id, text, tags }`. `search`
@@ -1696,7 +1799,10 @@ The design holds to these rules:
 - **Parts are drawn through a registry.** `renderers` replaces the drawing of
   text, of thinking, of every tool call, or of the calls of one tool by name,
   which is how an application shows its own card for one of its tools. A tool
-  card is also told whether the call waits for the user's answer.
+  card is also told whether the call waits for the user's answer, and it gets
+  the call's `label` and the result's `details`
+  ([section 9.8](#98-what-clients-see-of-a-tool)). The default card shows the
+  label in place of the name.
   `renderers.approval` replaces the question before a tool call. It is given
   the approval, whether it can be answered yet, and a function that answers,
   which does nothing until it can. In React a renderer is a component. With

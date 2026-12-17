@@ -310,7 +310,6 @@ export function isUsage(u: unknown): u is Usage {
 }
 
 const statuses = ["running", "completed", "failed", "cancelled", "interrupted"];
-const runErrors = ["PROVIDER_ERROR", "STORAGE_QUOTA", "RUN_FAILED"];
 
 export function isToolSpec(t: unknown): t is ToolSpec {
   return (
@@ -345,10 +344,9 @@ function isRun(r: unknown): r is Run {
     optional(r.resumes, identifier) &&
     (r.approvals === undefined ||
       (Array.isArray(r.approvals) && r.approvals.every(isApproval))) &&
+    // A newer host may fail a run with a code this build does not know.
     (r.error === undefined ||
-      (record(r.error) &&
-        runErrors.includes(r.error.code as string) &&
-        text(r.error.message))) &&
+      (record(r.error) && identifier(r.error.code) && text(r.error.message))) &&
     (r.tools === undefined ||
       (Array.isArray(r.tools) && r.tools.every(isToolCall))) &&
     optional(r.model, isModelRef) &&
@@ -396,6 +394,7 @@ function isPart(p: unknown): p is Part {
       return (
         identifier(p.id) &&
         identifier(p.name) &&
+        optional(p.label, text) &&
         "args" in p &&
         toolStatuses.includes(p.status as string)
       );

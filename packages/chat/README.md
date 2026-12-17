@@ -79,6 +79,11 @@ mountChat(element, {
 });
 ```
 
+A renderer gets the call with its `label`, when the host has one other than
+the tool's name, and the result with the `details` the tool handed to clients,
+when it opted in with `shareDetails: true`. `details` is untrusted: check its
+shape, and write what it holds with `textContent`.
+
 The question before a tool call is drawn the same way with
 `renderers.approval`. It gets `{ approval, armed, decide }` and is called again
 when `armed` turns true. `decide` does nothing before that, so a click on its

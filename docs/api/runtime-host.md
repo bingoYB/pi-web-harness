@@ -72,11 +72,32 @@ export type HostModel = Parameters<StreamFn>[0];
 ### HostTool
 
 ```ts
-export type HostTool = AgentTool<any> & {
+/**
+ * A pi `AgentTool`, with what the host adds. Its `execute` gets a fifth
+ * argument: the session and run of the call, with the application's data
+ * for the session. A tool that a task calls gets none, because a task has no
+ * session: the task's `prepare` knows what its tools need.
+ */
+export type HostTool = Omit<AnyTool, "execute" | "label"> & {
+    /**
+     * What the transcript's tool card and the approval prompt call the tool,
+     * such as "Search bookmarks". Read when a run starts. A label equal to the
+     * name is not sent to clients.
+     */
+    label: string;
+    execute(toolCallId: string, params: Parameters<AnyTool["execute"]>[1], signal?: AbortSignal, onUpdate?: Parameters<AnyTool["execute"]>[3], context?: ToolContext): ReturnType<AnyTool["execute"]>;
     /** Default `"auto"`. `"ask"` shows the call to the user first. */
     policy?: ToolPolicy;
     /** How the approval prompt shows a call of this tool. Read only when the call asks. */
     approval?: ApprovalPromptSource;
+    /**
+     * Hand the `details` of each result to clients, as `details` of the
+     * `tool-result` part, so that the application can show what the tool found.
+     * Default false: clients get the text the model read and nothing else. The
+     * value is sent as JSON. One that is `null`, not JSON, or over 16 KiB of
+     * JSON is left out. A tool that throws has `{}` as its details.
+     */
+    shareDetails?: boolean;
 };
 ```
 
@@ -189,6 +210,20 @@ export interface ResponseFormatRun {
 }
 ```
 
+### RunInfo
+
+```ts
+/** The run a system prompt is made for. */
+export interface RunInfo {
+    sessionId: string;
+    runId: string;
+    /** The application's data for the session as the run starts. */
+    data: Pick<SessionData, "get">;
+    /** Aborted when the host is disposed. */
+    signal: AbortSignal;
+}
+```
+
 ### RuntimeHost
 
 ```ts
@@ -209,7 +244,26 @@ export interface RuntimeOptions {
      * provider registry here, users add and pick their own providers.
      */
     models?: ModelResolver | ProviderRegistry;
-    systemPrompt?: string;
+    /**
+     * What the model is told before the conversation, in every run: a fixed
+     * text, or a function that writes it when a run starts, for example in the
+     * language the user chose. The request that starts the run waits for the
+     * function. When it throws, the request fails and nothing is recorded.
+     */
+    systemPrompt?: string | ((run: RunInfo) => string | Promise<string>);
+    /**
+     * The sampling temperature of every model request of a run. Default: the
+     * provider's. Tasks set their own, in `TaskRequest.temperature`.
+     */
+    temperature?: number;
+    /**
+     * The most model requests one run may make. Default: no limit. A run that
+     * reaches it while the model still has tool results or input to read ends
+     * as `failed`, with the error code `TURN_LIMIT`. The tool calls of the last
+     * reply have run by then. Sending more input starts a new run, which reads
+     * all of it.
+     */
+    maxTurns?: number;
     /**
      * How much the model reasons before it answers, in runs whose `run.start`
      * or `run.resume` names no level. Default `"off"`: no reasoning is asked for,
@@ -289,6 +343,29 @@ export interface RuntimeOptions {
     responseFormats?: ResponseFormat[];
     /** Defaults to a process-local store. Pass an IndexedDB store for durability. */
     store?: Store;
+}
+```
+
+### SessionData
+
+```ts
+/**
+ * The application's own data for one session: JSON values under keys of its
+ * choosing, such as the filters of a search and the results already shown.
+ * The host keeps it with the session, in the same store, and deletes it with
+ * the session. Clients never see it, and the model sees only what a tool or
+ * the system prompt makes of it.
+ */
+export interface SessionData {
+    /** A copy of the value under `key`, or undefined. */
+    get(key: string): unknown;
+    /**
+     * Store a JSON value under `key`, or remove it with `undefined`. It is
+     * stored as JSON, so a `Date` becomes a string, and it is written with the
+     * run's next save. Throws when the value is not JSON, when all the data of
+     * the session would be over 64 KiB of JSON, and once the run has ended.
+     */
+    set(key: string, value: unknown): void;
 }
 ```
 
@@ -376,6 +453,18 @@ export interface ToolCallInfo {
     args: unknown;
     /** True for a tool a client provides, false for one of the host's own. */
     provided: boolean;
+}
+```
+
+### ToolContext
+
+```ts
+/** Where a tool call comes from, as its tool is told. */
+export interface ToolContext {
+    sessionId: string;
+    runId: string;
+    /** The application's data for the session. A tool may read and change it. */
+    data: SessionData;
 }
 ```
 

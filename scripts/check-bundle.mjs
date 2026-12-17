@@ -232,7 +232,9 @@ const PACKAGE_BUDGETS = {
   "model-pi-ai": 10_500,
   persistence: 10_400,
   protocol: 4_500,
-  "runtime-host": 33_500,
+  // 33.5 kB until a tool knew its session and could share details, and runs
+  // took a prompt function, a temperature and a turn limit (+0.9 kB).
+  "runtime-host": 34_000,
   "ui-react": 49_700,
 };
 /** Every file under a directory. */

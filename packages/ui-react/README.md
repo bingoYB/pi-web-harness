@@ -104,6 +104,20 @@ function DocumentCard({ result, waiting }: ToolProps) {
 <Chat client={client} renderers={{ tools: { read_document: DocumentCard } }} />;
 ```
 
+`call.label` is what the host calls the tool, when that is not its name: the
+default card shows it. `result.details` is a JSON value the tool handed to
+clients, when the host tool has `shareDetails: true`, such as the ids of the
+bookmarks it found. It is untrusted like the rest: check its shape before you
+use it.
+
+```tsx
+function SearchCard({ result }: ToolProps) {
+  const ids = (result?.details as { ids?: unknown } | undefined)?.ids;
+  if (!Array.isArray(ids)) return <p>{result ? result.text : "Searching…"}</p>;
+  return <p>Found {ids.length} bookmarks</p>;
+}
+```
+
 `renderers` also takes `text`, `thinking` and `toolCall`, which draws every
 tool call that has no renderer of its own.
 

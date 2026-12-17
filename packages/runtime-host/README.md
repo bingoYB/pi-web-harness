@@ -31,7 +31,9 @@ Most applications use an adapter, which builds the host and its transport.
 | `models`            | Instead of the two above: a resolver that picks a model per run, such as a provider registry         |
 | `tools`             | pi-agent-core tools that run in this host's context                                                  |
 | `beforeToolCall`    | Inspect or block a tool call before it executes                                                      |
-| `systemPrompt`      | Leading instructions for every run                                                                   |
+| `systemPrompt`      | Leading instructions for every run: a text, or a function of the run that writes them when it starts |
+| `temperature`       | The sampling temperature of every model request of a run. Default: the provider's.                   |
+| `maxTurns`          | The most model requests one run may make. Default: no limit. See [Turn limit](#turn-limit).          |
 | `thinkingLevel`     | How much the model reasons in runs that name no level. Default `"off"`. See [Reasoning](#reasoning). |
 | `tasks`             | Single-purpose model calls that clients invoke by name                                               |
 | `store`             | Defaults to an in-memory store                                                                       |
@@ -102,6 +104,7 @@ which is how the tools of an MCP server arrive
 | `toolSources`           | `{ tools(signal) }[]`. A source that throws or is late adds no tools to that run.                                   |
 | `toolSourceTimeoutMs`   | How long the sources may take when a run starts. Default 5 000.                                                     |
 | `toolResultLimit`       | Characters of text one result may add to the conversation. Default 40 000. What is over is cut, and a line says so. |
+| `tools[].shareDetails`  | Hand the `details` of each result to clients, as JSON up to 16 384 characters. Default false.                       |
 | `providedToolTimeoutMs` | How long a tool that a client provides may take. Default 60 000.                                                    |
 | `beforeToolCall`        | Passed to pi-agent-core. It runs first, and a call it blocks is not asked about.                                    |
 
@@ -126,6 +129,67 @@ The layers are merged field by field: the label, then the tool's `approval`,
 then the host's `approvalPrompt`. A function that throws or takes more than
 five seconds adds nothing and takes away "allow in this chat" for that call.
 Nothing is computed for a call that does not ask.
+
+### A tool's session, and the application's data
+
+A host tool's `execute` gets a fifth argument: `{ sessionId, runId, data }`.
+`data` is the application's own data for the session, kept with it in the
+store and deleted with it. Clients never see it.
+
+```ts
+const continueSearch: HostTool = {
+  name: "continue_search",
+  label: "Search bookmarks",
+  description: "Show more results, without those already shown.",
+  parameters: { type: "object", properties: {} },
+  async execute(_id, _args, signal, _update, context) {
+    if (!context) throw new Error("This tool works in a chat.");
+    const seen = (context.data.get("seen") ?? []) as string[];
+    const found = await search({ exclude: seen, signal });
+    context.data.set("seen", [...seen, ...found.map((one) => one.id)]);
+    return {
+      content: [{ type: "text", text: list(found) }],
+      details: { ids: found.map((one) => one.id) },
+    };
+  },
+  shareDetails: true,
+};
+```
+
+`get(key)` returns a copy. `set(key, value)` stores a JSON value, or removes
+the key with `undefined`. It throws for a value that is not JSON, for more than
+64 KiB of JSON in one session, and once the run has ended. A tool that a task
+calls gets no context, because a task has no session.
+
+`systemPrompt` may read the data too, when it is a function:
+
+```ts
+createRuntimeHost({
+  // …
+  systemPrompt: async ({ data }) =>
+    buildSystemPrompt(await readLanguage(), data.get("pinned")),
+  temperature: 0.2,
+  maxTurns: 10,
+});
+```
+
+The request that starts a run waits for it. When it throws, the request fails
+and nothing is recorded.
+
+### What clients see of a tool
+
+The tool's `label`, on the call, when it is not the name. The transcript's tool
+card shows it. With `shareDetails: true`, the result's `details` as well, made
+JSON, and left out when it is `null`, not JSON, or over 16 384 characters.
+Both are untrusted: a renderer writes what they hold as text.
+
+## Turn limit
+
+`maxTurns` caps the model requests of one run. A run that has made that many
+while the model would be asked again, because its last reply called tools or
+because input waits, ends as `failed` with the error code `TURN_LIMIT`. The
+tools of the last reply have run. The next input starts a new run, which reads
+what the last one left and has a limit of its own.
 
 ## Input during a run
 

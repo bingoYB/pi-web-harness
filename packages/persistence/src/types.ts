@@ -45,6 +45,12 @@ export interface SessionRecord {
    * ends or is found without an owner, so that it is never lost.
    */
   pending?: { id: string; message: unknown }[];
+  /**
+   * The application's own data for the session, by key: JSON values that its
+   * tools wrote, such as the filters of a search. Clients never see it. It is
+   * deleted with the session.
+   */
+  data?: Record<string, unknown>;
 }
 
 /** One message of the model-facing history. Append-only. */

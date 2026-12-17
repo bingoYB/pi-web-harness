@@ -36,9 +36,16 @@ const chat = mountChat(target, {
         const card = document.createElement("p");
         card.dataset.testid = "document-card";
         card.style.margin = "8px 10px";
-        // Tool output is page content and model output. It is written as text, never parsed.
+        // What the tool handed the page. It is untrusted like the rest:
+        // checked before use, and written as text, never parsed.
+        const { characters, lines } = (result?.details ?? {}) as {
+          characters?: unknown;
+          lines?: unknown;
+        };
         card.textContent = result
-          ? `已读取当前文档，共 ${result.text.length} 个字符。`
+          ? typeof characters === "number" && typeof lines === "number"
+            ? `已读取当前文档，共 ${characters} 个字符，${lines} 行。`
+            : "已读取当前文档。"
           : call.status === "failed"
             ? "读取文档失败。"
             : "正在读取当前文档…";

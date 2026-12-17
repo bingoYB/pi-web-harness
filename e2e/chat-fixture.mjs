@@ -226,10 +226,11 @@ export async function checkEmbed(page, url) {
   const marker = "Embed marker 6405";
   await page.getByTestId("document").fill(marker);
   await completeRun(page, marker, { toolResult: false });
-  // The page's own renderer drew the tool call, with plain DOM calls.
-  assert.match(
+  // The page's own renderer drew the tool call, with plain DOM calls, from
+  // the details the tool handed to clients.
+  assert.equal(
     await page.getByTestId("document-card").textContent(),
-    /已读取当前文档，共 \d+ 个字符。/,
+    `已读取当前文档，共 ${marker.length} 个字符，1 行。`,
   );
   assert.equal(await page.locator('[data-part="tool-result"]').count(), 0);
 

@@ -341,6 +341,7 @@ type Part =
       type: "tool-call";
       id: string;
       name: string;
+      label?: string; // 工具卡片对工具的称呼，与名称不同时才有
       args: unknown;
       status: ToolStatus;
     }
@@ -348,17 +349,20 @@ type Part =
       type: "tool-result";
       toolCallId: string;
       name: string;
-      text: string;
+      text: string; // 模型读到的内容
       isError: boolean;
+      details?: unknown; // 工具交给客户端的 JSON，仅在工具选择这样做时才有
     };
 type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 ```
 
 工具调用的 `args` 是模型写出的原样内容。它属于模型输出，所以 UI 只把它当作文本显示，绝不解释执行。
+结果的 `details` 和调用的 `label` 同样不可信，原因见[第 9.8 节](#98-客户端能看到工具的哪些内容)。
 `Usage` 是 Provider 报告的 `{ input, output, cacheRead, cacheWrite, totalTokens }`。
 `Run` 带有 `status`、`startedAt` 和 `endedAt`、使用的模型、工具调用、
 各次模型请求累加的 `usage`，失败时还有一个带错误码的 `error`：
-`PROVIDER_ERROR`、`STORAGE_QUOTA` 或 `RUN_FAILED`。
+`PROVIDER_ERROR`、`STORAGE_QUOTA`、`TURN_LIMIT` 或 `RUN_FAILED`。
+错误码是开放的集合：客户端遇到不认识的错误码时，显示随它一起来的说明。
 
 **会话。** `Session` 是 `{ id, title, createdAt, updatedAt, sequence, run, model?, messages }`。
 `session.list` 返回会话摘要：用 `messageCount` 代替消息列表，按 `updatedAt` 从新到旧排列，
@@ -430,7 +434,7 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 | `TASK_TURN_LIMIT`         | Host         | 循环模式的任务没有在 `maxTurns` 之内完成                                   |
 | `TASK_FAILED`             | Host         | `prepare` 抛出了异常，或 Provider 调用失败                                 |
 | `TASK_CANCELLED`          | Host、客户端 | 这次调用被取消                                                             |
-| `INVALID_OPTIONS`         | Host         | 没有给 Host 模型来源，或者给了两个                                         |
+| `INVALID_OPTIONS`         | Host         | 没有给 Host 模型来源，或者给了两个，或者某个选项的值无法使用               |
 | `MODEL_REQUIRED`          | 注册表       | 没有指定模型，也没有默认模型和后备模型                                     |
 | `MODEL_NOT_FOUND`         | Host、注册表 | 指定的模型不存在，或者 Host 只运行一个固定模型                             |
 | `PROVIDER_NOT_FOUND`      | 注册表       | 没有这个 id 的 Provider                                                    |
@@ -555,6 +559,9 @@ sequenceDiagram
 请求记录保留七天。
 
 模型在准入之前解析。因此模型不存在时命令直接被拒绝，什么都不会记录：没有用户消息，也没有运行。
+应用按运行编写的系统提示词也是如此：`systemPrompt` 可以是一个函数，
+它拿到会话、新运行的 id 和应用在该会话中的数据（[第 9.7 节](#97-工具所在的会话与应用数据)），
+命令会等它返回。函数抛错时命令被拒绝，什么都不会记录。
 重试的请求不会再解析一次，它的运行保持开始时用的模型，即使那个模型之后已被删除。
 提交时还会把 `session.model` 设为这次运行使用的模型；运行使用 Host 自己的模型时则清除它。
 
@@ -611,9 +618,19 @@ sequenceDiagram
 - 其他情况为 `completed`。
 
 失败的运行在 `run.error` 中说明原因：`PROVIDER_ERROR` 表示供应商报告的错误，
-`STORAGE_QUOTA` 表示浏览器拒绝了写入，其余都是 `RUN_FAILED`。
+`STORAGE_QUOTA` 表示浏览器拒绝了写入，`TURN_LIMIT` 表示运行达到了 `maxTurns`，其余都是 `RUN_FAILED`。
 供应商的错误信息会被存储并显示，所以它先经过绑定上的 `redact`，把供应商可能回显的密钥去掉。
 只要 Host 还在，写入失败不会丢失任何内容：没能存入的部分会记着，随下一次写入一起存入。
+
+**轮次上限。** `maxTurns` 限制一次运行的模型请求数，默认不限。
+运行已经发出这么多请求、而模型还要被再次询问时（因为最后一条回复调用了工具，或者有输入在等待），
+运行以 `failed` 结束，错误码为 `TURN_LIMIT`，说明里写着它发出了多少个请求。
+此时最后一条回复的工具已经执行，但模型还没有读到它们的结果。等待中的输入会并入历史，与运行被停止时一样。
+下一条输入开启一次新的运行，它会读到全部内容，并有自己的上限。
+在上限处给出回答、不再要求任何东西的回复，会让运行以 `completed` 结束。压缩时请求的摘要不计入。
+
+**温度。** Host 上的 `temperature` 随一次运行的每个模型请求发送。
+不设置时什么都不发送，由供应商使用自己的默认值。任务在 `prepare` 的返回值中设置自己的温度。
 
 **模型历史随每条完成的消息增长**，而不是随运行增长。
 一次在第三个模型请求中失败或被取消的运行，仍然记录了前两个请求及其工具结果，下一次运行会把它们发送出去。
@@ -747,7 +764,7 @@ IndexedDB 实现目前是数据库版本 4。它为每个实体保存一条记�
 
 | 存储          | 键                                | 值                                                      | 起始版本 |
 | ------------- | --------------------------------- | ------------------------------------------------------- | -------- |
-| `sessions`    | `id`，按 `[updatedAt, id]` 建索引 | 标题、时间、序号、当前运行、计数。不含消息。            | 3        |
+| `sessions`    | `id`，按 `[updatedAt, id]` 建索引 | 标题、时间、序号、当前运行、计数、应用数据。不含消息。  | 3        |
 | `messages`    | `[sessionId, index]`              | `Message`，即客户端显示的内容                           | 3        |
 | `entries`     | `[sessionId, index]`              | 模型历史中的一条 pi-agent-core 消息，以及它来自哪次运行 | 3        |
 | `runs`        | `id`，按会话建索引                | `Run`                                                   | 3        |
@@ -1185,6 +1202,72 @@ createRuntimeHost({ toolSources: [mcp] /* ... */ });
 文本在进入模型历史和存储之前被截断，并有一行说明显示了多少。
 没有这个上限的话，一个很长的页面就会占满上下文窗口和存储配额。
 
+### 9.7 工具所在的会话与应用数据
+
+Host 工具的 `execute` 在中止信号和更新回调之后还会拿到第五个参数：`{ sessionId, runId, data }`。
+`data` 是应用在该会话中自己的数据，即应用自选键名下的 JSON 值，例如一次搜索的筛选条件和已经展示过的结果：
+
+```ts
+const continueSearch: HostTool = {
+  name: "continue_search",
+  label: "Search bookmarks",
+  description:
+    "Show more results for the last search, without those already shown.",
+  parameters: { type: "object", properties: {} },
+  async execute(_id, _args, signal, _update, context) {
+    if (!context) throw new Error("This tool works in a chat.");
+    const search = (context.data.get("search") ?? { query: "", seen: [] }) as {
+      query: string;
+      seen: string[];
+    };
+    const found = await bookmarks.search(search.query, {
+      exclude: search.seen,
+      signal,
+    });
+    context.data.set("search", {
+      ...search,
+      seen: [...search.seen, ...found.map((b) => b.id)],
+    });
+    return {
+      content: [{ type: "text", text: describe(found) }],
+      details: null,
+    };
+  },
+};
+```
+
+- **存在哪里。** 在会话记录上，与会话处于同一个存储和同一批事务中。
+  工具调用期间设置的值随运行的下一次保存写入，这发生在模型读到该工具结果之前。
+  会话被删除时数据一并删除。另一个标签页中的 Host，或之后启动的 Host，读到的是同一份数据。
+- **能存什么。** JSON。值以 JSON 形式存储，所以 `Date` 会变成字符串，`get` 返回的是副本。
+  `set(key, undefined)` 删除一个键。值不是 JSON，或者该会话的数据会超过 64 KiB 的 JSON 时，
+  `set` 会抛错，模型把它读作该工具的错误。
+- **谁能修改。** 只有进行中的运行的工具。运行结束后 `set` 会抛错。
+  系统提示词函数在运行开始时读取这些数据，但不能修改。
+  任务调用的工具拿不到上下文：任务没有会话，它的 `prepare` 知道自己的工具需要什么。
+- **不在协议里。** 客户端永远看不到这些数据，也没有命令读写它。
+  它是应用的工作状态，由应用的工具根据模型输出写入，展示其中哪些内容由应用决定。
+  客户端应当看到的内容，通过工具的 details（[第 9.8 节](#98-客户端能看到工具的哪些内容)）
+  或应用自己的渠道传递。把它留在 Host 一侧，可以让快照和事件保持小巧，
+  也让受模型影响的状态不进入每个客户端。
+
+### 9.8 客户端能看到工具的哪些内容
+
+- **它的标签。** Host 工具的 `label` 与工具名称不同时，会随 `tool-call` 片段一起传给客户端，
+  对话记录中的工具卡片显示这个标签，并把名称作为卡片的提示文字。
+  标签在运行开始时读取，所以应用改变工具的标签（例如换成用户的语言）后，之后的运行会用上新标签。
+  标签最多保留 200 个字符，因为 MCP 服务器的工具从服务器取得自己的标签。
+  客户端提供的工具除名称外没有标签。
+- **它的 details。** `shareDetails: true` 的工具把每个结果的 `details` 交给客户端，
+  放在 `tool-result` 片段的 `details` 上，与模型读到的文本并列。
+  应用就是这样在回答下方展示来源，或把列表筛选为助手找到的内容。
+  这个值会被转成 JSON。`null`、不是 JSON 的值，以及超过 16 384 个字符 JSON 的值都会被略去。
+  抛错的工具得到 `{}`，这是 pi 给它的值。details 随消息保存，并随会话一起回来。
+  没有 `shareDetails` 时，客户端和以前一样只拿到文本。
+- **两者都不可信。** 工具根据自己读到的内容构造 details，而读到什么是由模型、页面或服务器决定的。
+  渲染器要检查它们的结构，并把其中的内容当作文本写入。
+  对话应用本身完全不绘制 details：它们是给应用自己的渲染器用的。
+
 ## 10. 记忆
 
 记忆是一个按键存取的文本条目存储：`{ scope, id, text, tags }`。
@@ -1376,7 +1459,9 @@ chat.unmount();
   它位于模型旁边，只对能推理的模型显示，提供 Host 默认、不思考、低、中、高。Host 没有 Provider 注册表时，设置也会自动隐藏。
   应用可以通过一个句柄打开和关闭窗口、以用户身份发送消息、新建会话或选择会话。
 - **片段通过注册表绘制。** `renderers` 可以替换文本、思考过程、所有工具调用，或按名称替换某一个工具的调用的绘制方式，
-  应用就是这样为自己的某个工具显示专属卡片的。工具卡片还会知道这个调用是否在等待用户答复。
+  应用就是这样为自己的某个工具显示专属卡片的。工具卡片还会知道这个调用是否在等待用户答复，
+  并拿到调用的 `label` 和结果的 `details`（[第 9.8 节](#98-客户端能看到工具的哪些内容)）。
+  默认卡片显示标签而不是名称。
   `renderers.approval` 替换工具调用之前的那个问题。
   它拿到审批、现在能否回答，以及一个回答函数，这个函数在能够回答之前什么也不做。在 React 中渲染器是组件。
   使用 `mountChat` 时它是一个向元素填充内容的函数。A2UI 以后也从这里接入。

@@ -401,6 +401,36 @@ answer:
 <Chat client={client} renderers={{ approval: MyApprovalCard }} />;
 ```
 
+**The chat a tool works in.** A host tool's `execute` gets a fifth argument:
+the session, the run, and `data`, a small store of your own JSON for that
+session. It is kept with the session, deleted with it, and never sent to a
+client. The transcript names the call by the tool's `label`. With
+`shareDetails: true`, the `details` a tool returns reach clients next to the
+text the model read, for a card of your own to draw:
+
+```ts
+const searchBookmarks: HostTool = {
+  name: "search_bookmarks",
+  label: "Search bookmarks",
+  description: "Search the user's bookmarks.",
+  parameters: { type: "object", properties: { query: { type: "string" } } },
+  shareDetails: true,
+  async execute(_callId, { query }, signal, _update, chat) {
+    const seen = (chat?.data.get("seen") ?? []) as string[];
+    const found = await bookmarks.search(query, { exclude: seen, signal });
+    chat?.data.set("seen", [...seen, ...found.map((one) => one.id)]);
+    return {
+      content: [{ type: "text", text: describe(found) }],
+      details: { ids: found.map((one) => one.id) }, // untrusted, like the text
+    };
+  },
+};
+```
+
+Details are capped at 16 384 characters of JSON, and the chat does not draw
+them. The [architecture](./docs/architecture.md#97-a-tools-session-and-the-applications-data)
+says where the data lives and who may change it.
+
 **Tools that run where the page is.** A client can lend the host its tools for
 as long as it is connected. The host asks the user before it runs one, unless
 your policy says otherwise:
@@ -653,6 +683,22 @@ await client.providers.put({
 
 What each kind of endpoint is sent for a level is in the
 [architecture](./docs/architecture.md#85-reasoning).
+
+**Each run's instructions, temperature and length.** `systemPrompt` may be a
+function, called when a run starts with its session and that session's data.
+`temperature` is sent with every request of a run. `maxTurns` ends a run that
+has asked the model that many times and would ask again, as failed with
+`TURN_LIMIT`. The next message starts a new run.
+
+```ts
+createWebHarness({
+  ...options,
+  systemPrompt: async ({ data }) =>
+    instructionsFor(await language(), data.get("pinned")),
+  temperature: 0.2,
+  maxTurns: 10,
+});
+```
 
 Two things decide whether a direct call succeeds, and the connection test tells
 them apart from a wrong key:

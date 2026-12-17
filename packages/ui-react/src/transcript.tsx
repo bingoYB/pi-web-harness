@@ -76,7 +76,13 @@ function ToolCard({ call, result, waiting }: ToolProps) {
   return (
     <details>
       <summary>
-        <span className="pi-tool-name">{call.name}</span>
+        {/* The label may come from an MCP server. The name stays at hand for whoever needs it. */}
+        <span
+          className="pi-tool-name"
+          title={call.label ? call.name : undefined}
+        >
+          {call.label ?? call.name}
+        </span>
         <span className="pi-tool-status">
           {waiting ? t("tool.waiting") : t(`tool.${call.status}`)}
         </span>

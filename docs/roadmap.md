@@ -1057,12 +1057,11 @@ measures storage and drawing and not what a model would be sent.
 - The first release, and with it the first real test of the policy.
 - A screen reader pass and a visual regression suite.
 - Safari in the browser test. For the extension target that is a port.
-- A tool's label on its call in the transcript. That changes what a stored
-  message holds, so it waits for a reason to.
 - Paging `session.get`, which is what the benchmark shows opening a very long
   session to cost.
-- A limit on the turns and tokens of a run, which an application has to build
-  from `beforeToolCall` and `onTrace` today.
+- A limit on the tokens of a run, which an application has to build from
+  `onTrace` today. The turns of a run have one, `maxTurns`, since the first
+  consumer asked for it.
 - An `@a2ui` release that moves to a patched `zod`.
 
 ## 4. Cross-cutting work

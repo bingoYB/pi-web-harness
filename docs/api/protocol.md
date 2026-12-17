@@ -392,6 +392,12 @@ export type Part = {
     type: "tool-call";
     id: string;
     name: string;
+    /**
+     * What the transcript calls the tool, such as "Search bookmarks". Absent
+     * when the tool has no label other than its name. It may come from an
+     * MCP server: show it as text.
+     */
+    label?: string;
     /** The arguments as the model wrote them. They are model output, so treat them as untrusted. */
     args: unknown;
     status: ToolStatus;
@@ -399,8 +405,17 @@ export type Part = {
     type: "tool-result";
     toolCallId: string;
     name: string;
+    /** What the model read. */
     text: string;
     isError: boolean;
+    /**
+     * A JSON value the tool handed to clients along with the text, such as
+     * the ids of the bookmarks it found. Present only for a tool that opted
+     * in, and only when it was 16 KiB of JSON or less. It is untrusted: the
+     * tool may have built it from model output, a page or a server. Read it
+     * as data, check its shape, and never render it as HTML.
+     */
+    details?: unknown;
 } | {
     /**
      * Interface the model generated: A2UI messages from agent to renderer,
@@ -542,8 +557,12 @@ export interface RunError {
 ### RunErrorCode
 
 ```ts
-/** Why a run failed. `RUN_FAILED` is everything that is not one of the others. */
-export type RunErrorCode = "PROVIDER_ERROR" | "STORAGE_QUOTA" | "RUN_FAILED";
+/**
+ * Why a run failed. `TURN_LIMIT`: the run made as many model requests as the
+ * host allows one run, and the model still had tool results or input to read.
+ * `RUN_FAILED` is everything that is not one of the others.
+ */
+export type RunErrorCode = "PROVIDER_ERROR" | "STORAGE_QUOTA" | "TURN_LIMIT" | "RUN_FAILED";
 ```
 
 ### RunInput

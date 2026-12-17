@@ -73,6 +73,21 @@ describe("what a client makes of a newer host", () => {
     expect(isProbeResult({ ok: false, reason: "unreachable" })).toBe(false);
   });
 
+  it("accepts a run that failed with an error code it does not know", () => {
+    const failed = (error: unknown) => ({
+      kind: "run.updated",
+      sessionId: "s1",
+      sequence: 2,
+      run: { id: "r1", status: "failed", startedAt: 1, endedAt: 2, error },
+    });
+    for (const code of ["TURN_LIMIT", "BUDGET_SPENT"])
+      expect(isHarnessEvent(failed({ code, message: "Stopped" }))).toBe(true);
+    expect(isHarnessEvent(failed({ code: "", message: "Stopped" }))).toBe(
+      false,
+    );
+    expect(isHarnessEvent(failed({ code: "RUN_FAILED" }))).toBe(false);
+  });
+
   it("speaks one protocol version", () => {
     expect(PROTOCOL_VERSION).toBe(2);
   });
@@ -161,5 +176,36 @@ describe("a reasoning level", () => {
     // A name an object has without saying so is not a level.
     expect(isThinkingLevel("toString")).toBe(false);
     expect(isThinkingLevel("constructor")).toBe(false);
+  });
+});
+
+describe("a tool call and its result", () => {
+  const call = {
+    type: "tool-call",
+    id: "c1",
+    name: "search_bookmarks",
+    args: {},
+    status: "completed",
+  };
+  const result = {
+    type: "tool-result",
+    toolCallId: "c1",
+    name: "search_bookmarks",
+    text: "3 found",
+    isError: false,
+  };
+
+  it("may name the tool by its label, which is text", () => {
+    expect(isMessage(message([call]))).toBe(true);
+    expect(isMessage(message([{ ...call, label: "Search bookmarks" }]))).toBe(
+      true,
+    );
+    for (const label of [4, null, { text: "x" }])
+      expect(isMessage(message([{ ...call, label }]))).toBe(false);
+  });
+
+  it("may carry details for clients, of any shape", () => {
+    for (const details of [{ ids: ["b1"] }, ["b1"], "b1", 3, null])
+      expect(isMessage(message([{ ...result, details }]))).toBe(true);
   });
 });

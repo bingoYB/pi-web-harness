@@ -184,8 +184,10 @@ useEffect(
 import type { ToolProps } from "@pi-web/ui-react";
 
 function DocumentCard({ call, result, waiting }: ToolProps) {
-  // `call.args` and `result.text` are model output and tool output: draw them
-  // as text, never as markup. `waiting`: the call waits for the user's answer.
+  // `call.args`, `result.text` and `result.details` (what a tool with
+  // `shareDetails` hands to clients) are model output and tool output: check
+  // their shape and draw them as text, never as markup. `waiting`: the call
+  // waits for the user's answer.
   if (waiting) return <p>可以读取这篇文档吗？</p>;
   return <p>{result ? "已读取文档" : "正在读取文档…"}</p>;
 }

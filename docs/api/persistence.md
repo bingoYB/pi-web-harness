@@ -161,6 +161,12 @@ export interface SessionRecord {
         id: string;
         message: unknown;
     }[];
+    /**
+     * The application's own data for the session, by key: JSON values that its
+     * tools wrote, such as the filters of a search. Clients never see it. It is
+     * deleted with the session.
+     */
+    data?: Record<string, unknown>;
 }
 ```
 

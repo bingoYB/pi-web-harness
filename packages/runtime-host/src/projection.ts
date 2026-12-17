@@ -52,12 +52,14 @@ export function userEntry(
 /**
  * The parts of an assistant message, in the order the model produced them.
  * `split` is how a response format reads a text block: it gets the block's
- * position, its text so far and whether a later block follows it.
+ * position, its text so far and whether a later block follows it. `label`
+ * names a tool for clients.
  */
 export function assistantParts(
   message: AssistantMessage,
   status: (toolCallId: string) => ToolStatus,
   split?: (index: number, text: string, followed: boolean) => Part[],
+  label?: (name: string) => string | undefined,
 ): Part[] {
   return message.content.flatMap((part, index): Part[] => {
     if (part.type === "text") {
@@ -68,21 +70,28 @@ export function assistantParts(
     if (part.type === "thinking")
       // Redacted thinking has no readable text.
       return part.thinking ? [{ type: "thinking", text: part.thinking }] : [];
-    if (part.type === "toolCall")
+    if (part.type === "toolCall") {
+      const shown = label?.(part.name);
       return [
         {
           type: "tool-call",
           id: part.id,
           name: part.name,
+          ...(shown ? { label: shown } : {}),
           args: part.arguments,
           status: status(part.id),
         },
       ];
+    }
     return [];
   });
 }
 
-export function toolResultParts(message: ToolResultMessage): Part[] {
+/** `details` is what the tool hands to clients, already made JSON. */
+export function toolResultParts(
+  message: ToolResultMessage,
+  details?: unknown,
+): Part[] {
   return [
     {
       type: "tool-result",
@@ -90,6 +99,7 @@ export function toolResultParts(message: ToolResultMessage): Part[] {
       name: message.toolName,
       text: text(message.content),
       isError: message.isError,
+      ...(details === undefined ? {} : { details }),
     },
   ];
 }

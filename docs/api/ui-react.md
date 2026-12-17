@@ -458,9 +458,19 @@ export type ToolCallPart = Extract<Part, {
 
 ```ts
 export interface ToolProps {
-    /** The call, with the arguments the model wrote. They are model output: do not trust them. */
+    /**
+     * The call, with the arguments the model wrote. They are model output: do
+     * not trust them. `call.label` is what the host calls the tool, when it has
+     * a label other than `call.name`.
+     */
     call: ToolCallPart;
-    /** The tool's result, once there is one. */
+    /**
+     * The tool's result, once there is one. `result.text` is what the model
+     * read. `result.details` is a JSON value the tool handed to clients, when
+     * the tool opted in: the ids of what it found, for example. Both are
+     * untrusted. Check the shape of `details` before using it, and write what
+     * it holds as text.
+     */
     result?: ToolResultPart;
     message: Message;
     /**
@@ -650,6 +660,7 @@ export declare const catalogs: {
         readonly "usage.message": "{usage} tokens";
         readonly "error.PROVIDER_ERROR": "The model provider reported an error.";
         readonly "error.STORAGE_QUOTA": "The browser's storage for this site is full.";
+        readonly "error.TURN_LIMIT": "The assistant stopped: it took as many steps as one run may. Send a message to let it go on.";
         readonly "error.RUN_FAILED": "The run failed.";
         readonly "error.interrupted": "This run was interrupted. A tool call marked “outcome unknown” may or may not have taken effect.";
         readonly "media.blocked": "Image from {host} was not loaded";
@@ -821,6 +832,7 @@ export declare const en: {
     readonly "usage.message": "{usage} tokens";
     readonly "error.PROVIDER_ERROR": "The model provider reported an error.";
     readonly "error.STORAGE_QUOTA": "The browser's storage for this site is full.";
+    readonly "error.TURN_LIMIT": "The assistant stopped: it took as many steps as one run may. Send a message to let it go on.";
     readonly "error.RUN_FAILED": "The run failed.";
     readonly "error.interrupted": "This run was interrupted. A tool call marked “outcome unknown” may or may not have taken effect.";
     readonly "media.blocked": "Image from {host} was not loaded";

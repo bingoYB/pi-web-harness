@@ -43,9 +43,15 @@ export function documentTool(readText: () => string): HostTool {
     label: "读取编辑器文档",
     description: "Read the current editor document.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
+    // The page's card shows the counts. The model reads the text.
+    shareDetails: true,
     async execute() {
       if (slow) await new Promise((resolve) => setTimeout(resolve, slow));
-      return { content: [{ type: "text", text: readText() }], details: null };
+      const text = readText();
+      return {
+        content: [{ type: "text", text }],
+        details: { characters: text.length, lines: text.split("\n").length },
+      };
     },
   };
 }

@@ -37,7 +37,12 @@ export type DomRenderer<P> = (
 export interface DomRenderers {
   text?: DomRenderer<PartProps<TextPart>>;
   thinking?: DomRenderer<PartProps<ThinkingPart>>;
-  /** Every tool call that has no renderer of its own in `tools`. */
+  /**
+   * Every tool call that has no renderer of its own in `tools`. It gets the
+   * call with its `label`, and the result with the `details` the tool handed
+   * to clients, if any. Check the shape of `details`, and write what it holds
+   * with `textContent`, as for any other part.
+   */
   toolCall?: DomRenderer<ToolProps>;
   /** By tool name. */
   tools?: Record<string, DomRenderer<ToolProps>>;

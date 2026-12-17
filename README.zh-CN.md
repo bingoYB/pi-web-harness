@@ -360,6 +360,33 @@ createWebHarness({
 <Chat client={client} renderers={{ approval: MyApprovalCard }} />;
 ```
 
+**工具所在的对话。** Host 工具的 `execute` 会拿到第五个参数：会话、运行，以及 `data`，
+即该会话中由你自己存放 JSON 的一个小存储。它随会话保存、随会话删除，从不发给客户端。
+对话记录用工具的 `label` 称呼这次调用。设置 `shareDetails: true` 后，
+工具返回的 `details` 会和模型读到的文本一起交给客户端，供你自己的卡片绘制：
+
+```ts
+const searchBookmarks: HostTool = {
+  name: "search_bookmarks",
+  label: "Search bookmarks",
+  description: "Search the user's bookmarks.",
+  parameters: { type: "object", properties: { query: { type: "string" } } },
+  shareDetails: true,
+  async execute(_callId, { query }, signal, _update, chat) {
+    const seen = (chat?.data.get("seen") ?? []) as string[];
+    const found = await bookmarks.search(query, { exclude: seen, signal });
+    chat?.data.set("seen", [...seen, ...found.map((one) => one.id)]);
+    return {
+      content: [{ type: "text", text: describe(found) }],
+      details: { ids: found.map((one) => one.id) }, // untrusted, like the text
+    };
+  },
+};
+```
+
+details 最多 16 384 个字符的 JSON，对话应用不绘制它。
+数据存在哪里、谁能修改，见[架构文档](./docs/architecture.zh-CN.md#97-工具所在的会话与应用数据)。
+
 **在页面所在之处运行的工具。** 客户端可以在保持连接期间把自己的工具借给 Host。
 Host 在运行其中任何一个之前都会询问用户，除非你的策略另有决定：
 
@@ -590,6 +617,20 @@ await client.providers.put({
 ```
 
 每种端点在某个级别下收到什么，见[架构文档](./docs/architecture.zh-CN.md#85-推理)。
+
+**每次运行的指令、温度和长度。** `systemPrompt` 可以是一个函数，在运行开始时拿到会话和该会话的数据。
+`temperature` 随一次运行的每个请求发送。`maxTurns` 让一次已经询问模型这么多次、还要再问的运行结束，
+状态为失败，错误码 `TURN_LIMIT`。下一条消息开启一次新的运行。
+
+```ts
+createWebHarness({
+  ...options,
+  systemPrompt: async ({ data }) =>
+    instructionsFor(await language(), data.get("pinned")),
+  temperature: 0.2,
+  maxTurns: 10,
+});
+```
 
 直连能否成功取决于两点，连接测试能把它们与密钥错误区分开：
 

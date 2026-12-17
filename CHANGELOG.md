@@ -52,6 +52,11 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- `HostTool` is a pi `AgentTool` whose `execute` takes an optional fifth
+  argument. Every `AgentTool` is still a `HostTool`, and a `HostTool` is still
+  an `AgentTool`.
+- A client accepts a run that failed with an error code it does not know, as
+  `docs/versioning.md` says of `RunErrorCode`. It refused such a run before.
 - `@pi-web/mcp` labels a tool by its display name in the order the MCP
   specification gives: `title`, then `annotations.title`, then the tool's name
   as the host knows it, `<server>_<tool>`.
@@ -159,6 +164,31 @@ then, anything may change between minor versions.
 
 ### Added
 
+- A host tool knows which session and run called it: its `execute` gets a
+  fifth argument, `{ sessionId, runId, data }`. `data` holds the application's
+  own JSON values for the session under keys it chooses, such as the filters
+  of a search and what it already showed, with `get(key)` and `set(key,
+  value)`. It is kept on the session record, in the same store, up to 64 KiB of
+  JSON, and deleted with the session. Only the tools of a running run can
+  change it. Clients never see it: it is not in the protocol. A tool that a
+  task calls gets no context. `runtime-host` exports `ToolContext`,
+  `SessionData` and `RunInfo`, and `SessionRecord` has an optional `data`.
+- A tool can hand clients a structured value: with `shareDetails: true` on a
+  `HostTool`, the `details` of its results reach clients as `details` on the
+  `tool-result` part, as JSON, up to 16 384 characters, next to the text the
+  model read. It is untrusted. React renderers get it as `result.details`, and
+  so do `mountChat`'s DOM renderers. The chat app does not draw it.
+- A host tool's `label` reaches clients as `label` on the `tool-call` part,
+  when it is not the tool's name, cut at 200 characters. The transcript's tool
+  card shows it, with the name as its title.
+- `RuntimeOptions.systemPrompt` may be a function of the run: it gets the
+  session, the run id and the session's data when a run starts, and may be
+  async. When it throws, `run.start` fails and nothing is recorded.
+- `RuntimeOptions.temperature`, sent with every model request of a run.
+- `RuntimeOptions.maxTurns`, the most model requests one run may make. A run
+  that reaches it while the model would be asked again ends as `failed`, with
+  the new run error code `TURN_LIMIT`. Off by default. Both catalogs have the
+  message `error.TURN_LIMIT`.
 - Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
   and `pnpm screenshots`, which retakes them from the built web example with
   the offline demo model, at a fixed size, clock and time zone, as WebP.

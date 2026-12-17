@@ -127,6 +127,52 @@ describe("the transcript", () => {
     expect(out).toContain('<p class="pi-text">read it</p>');
   });
 
+  it("names a call by its tool's label, as text, and keeps the name at hand", () => {
+    const [ask, called, result, answer] = toolRun();
+    const labelled = (label: string): Message => ({
+      ...called,
+      parts: called.parts.map((part) =>
+        part.type === "tool-call" ? { ...part, label } : part,
+      ),
+    });
+    const name = (out: string) =>
+      out.match(/<span class="pi-tool-name"[^>]*>([^<]*)</)?.[0];
+    expect(name(html(session(toolRun())))).toBe(
+      '<span class="pi-tool-name">read_document<',
+    );
+    expect(
+      name(html(session([ask, labelled("Read the document"), result, answer]))),
+    ).toBe(
+      '<span class="pi-tool-name" title="read_document">Read the document<',
+    );
+    expect(
+      html(session([ask, labelled("<b>Read</b>"), result, answer])),
+    ).toContain("&lt;b&gt;Read&lt;/b&gt;");
+  });
+
+  it("hands a renderer what the tool handed to clients, untouched", () => {
+    const [ask, called, result, answer] = toolRun();
+    const found: Message = {
+      ...result,
+      parts: result.parts.map((part) =>
+        part.type === "tool-result"
+          ? { ...part, details: { ids: ["b1", "<b>b2</b>"] } }
+          : part,
+      ),
+    };
+    const out = html(session([ask, called, found, answer]), {
+      tools: {
+        read_document: ({ result }) => {
+          const ids = (result?.details as { ids?: unknown } | undefined)?.ids;
+          return <i>{Array.isArray(ids) ? ids.join(" ") : "none"}</i>;
+        },
+      },
+    });
+    expect(out).toContain("<i>b1 &lt;b&gt;b2&lt;/b&gt;</i>");
+    // The default card shows what the model read, and nothing of the details.
+    expect(html(session([ask, called, found, answer]))).not.toContain("b1");
+  });
+
   it("says that a call waits for the user while it is asked about, and what it is once answered", () => {
     const call = (status: ToolStatus): Message =>
       message("assistant", {
@@ -233,6 +279,20 @@ describe("the transcript", () => {
     );
     expect(interrupted).toContain("This run was interrupted.");
     expect(html(null, undefined, "Host is gone")).toContain("Host is gone");
+    const limited = html(
+      session(toolRun(), {
+        id: "r",
+        status: "failed",
+        startedAt: 1,
+        endedAt: 2,
+        error: {
+          code: "TURN_LIMIT",
+          message: "The run stopped after 10 model requests.",
+        },
+      }),
+    );
+    expect(limited).toContain("it took as many steps as one run may");
+    expect(limited).toContain("The run stopped after 10 model requests.");
   });
 
   it("draws generated interface with the given renderer, in a frame that says what it is", () => {

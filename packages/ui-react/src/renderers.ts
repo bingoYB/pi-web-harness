@@ -18,9 +18,19 @@ export interface PartProps<P extends Part = Part> {
 }
 
 export interface ToolProps {
-  /** The call, with the arguments the model wrote. They are model output: do not trust them. */
+  /**
+   * The call, with the arguments the model wrote. They are model output: do
+   * not trust them. `call.label` is what the host calls the tool, when it has
+   * a label other than `call.name`.
+   */
   call: ToolCallPart;
-  /** The tool's result, once there is one. */
+  /**
+   * The tool's result, once there is one. `result.text` is what the model
+   * read. `result.details` is a JSON value the tool handed to clients, when
+   * the tool opted in: the ids of what it found, for example. Both are
+   * untrusted. Check the shape of `details` before using it, and write what
+   * it holds as text.
+   */
   result?: ToolResultPart;
   message: Message;
   /**

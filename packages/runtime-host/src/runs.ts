@@ -65,7 +65,9 @@ import type {
   ModelResolver,
   ResponseFormatRun,
   RuntimeOptions,
+  SessionData,
   ToolCallInfo,
+  ToolContext,
 } from "./types.js";
 
 /**
@@ -90,6 +92,10 @@ const IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** Characters of text one tool result may add to the conversation, unless the host says otherwise. */
 const RESULT_LIMIT = 40_000;
+/** Characters of JSON a tool may hand to clients with one result. */
+const DETAILS_LIMIT = 16_384;
+/** Characters of JSON the application's data of one session may have. */
+const DATA_LIMIT = 65_536;
 
 /** How long the host waits for the description of a call before it asks without it. */
 const DESCRIBE_TIMEOUT = 5000;
@@ -116,6 +122,42 @@ function promptOf(value: unknown): ApprovalPrompt {
   for (const key of ["destructive", "remember"] as const)
     if (typeof given[key] === "boolean") prompt[key] = given[key];
   return prompt;
+}
+
+/** What clients call a tool: its label, unless that is its name. */
+const labelOf = (tool: HostTool | undefined) =>
+  tool?.label && tool.label !== tool.name
+    ? tool.label.slice(0, PROMPT_LIMITS.title)
+    : undefined;
+
+/** A tool's details as clients get them: JSON, and nothing for `null` or too much. */
+function shared(value: unknown) {
+  try {
+    const json = value == null ? "" : JSON.stringify(value);
+    if (json && json.length <= DETAILS_LIMIT) return JSON.parse(json);
+  } catch {}
+  return undefined;
+}
+
+/** The application's data of a session, in its record. Only a running run may change it. */
+function dataOf(record: SessionRecord): SessionData {
+  return {
+    get: (key) =>
+      record.data && Object.hasOwn(record.data, key)
+        ? structuredClone(record.data[key])
+        : undefined,
+    set(key, value) {
+      if (record.run?.status !== "running") throw new Error("The run ended");
+      const data = { ...record.data };
+      if (value === undefined) delete data[key];
+      else data[key] = JSON.parse(JSON.stringify(value));
+      if (JSON.stringify(data).length > DATA_LIMIT)
+        throw new Error(
+          `The data of a session may have ${DATA_LIMIT} characters of JSON`,
+        );
+      record.data = data;
+    },
+  };
 }
 
 const NOT_RUN = "The run ended before this tool call was carried out.";
@@ -161,6 +203,12 @@ interface Live {
   asked?: number;
   /** When each tool call that is in progress began, for the trace. */
   began: Map<string, number>;
+  /** The run's tools by name. */
+  tools: Map<string, HostTool>;
+  /** Model requests the run has made. */
+  turns: number;
+  /** Set when the run stopped at `maxTurns` with more for the model to read. */
+  limited?: boolean;
   /** Input the user sent while the run was in progress, handed to the agent. */
   steered: Set<unknown>;
   /** Requests admitted into this run after it started, not yet in the store. */
@@ -391,7 +439,12 @@ export function createRuns(
         ? ({
             id,
             role: "assistant",
-            parts: assistantParts(source, status, splitter(live, ended)),
+            parts: assistantParts(
+              source,
+              status,
+              splitter(live, ended),
+              (name) => labelOf(live.tools.get(name)),
+            ),
             createdAt,
             runId: live.runId,
             ...modelOf(binding.ref),
@@ -430,7 +483,12 @@ export function createRuns(
           const result: Message = {
             id: crypto.randomUUID(),
             role: "tool",
-            parts: toolResultParts(source),
+            parts: toolResultParts(
+              source,
+              live.tools.get(source.toolName)?.shareDetails
+                ? shared(source.details)
+                : undefined,
+            ),
             createdAt: Date.now(),
             runId: live.runId,
           };
@@ -668,8 +726,10 @@ export function createRuns(
             !live.stopped &&
             !over &&
             live.agent.hasQueuedMessages()
-          )
-            return true;
+          ) {
+            if (live.turns < (options.maxTurns ?? Infinity)) return true;
+            live.limited = true;
+          }
           live.closing = true;
           return false;
         });
@@ -693,6 +753,11 @@ export function createRuns(
         failure = {
           code: "PROVIDER_ERROR",
           message: await publicError(binding, reported),
+        };
+      else if (live.limited)
+        failure = {
+          code: "TURN_LIMIT",
+          message: `The run stopped after ${live.turns} model requests.`,
         };
     } catch (error) {
       fault ??= error;
@@ -1349,13 +1414,15 @@ export function createRuns(
       if (!settled) failed = true;
       return promptOf(settled?.value);
     };
-    const label =
-      tool?.label && tool.label !== tool.name ? { title: tool.label } : {};
     const [own, host] = await Promise.all([
       read(tool?.approval),
       read(options.approvalPrompt),
     ]);
-    const prompt: ApprovalPrompt = { ...promptOf(label), ...own, ...host };
+    const prompt: ApprovalPrompt = {
+      ...promptOf({ title: labelOf(tool) }),
+      ...own,
+      ...host,
+    };
     if (failed) prompt.remember = false;
     return prompt;
   }
@@ -1540,6 +1607,17 @@ export function createRuns(
     const format = binding ? beginFormat(c) : undefined;
     const found = binding ? await sourced() : [];
     const id = crypto.randomUUID();
+    const { systemPrompt } = options;
+    const instructions =
+      typeof systemPrompt !== "function"
+        ? systemPrompt
+        : binding &&
+          (await systemPrompt({
+            sessionId: c.sessionId,
+            runId: id,
+            data: dataOf(stored),
+            signal: lifetime,
+          }));
     const release = await acquire(id);
     if (!release)
       throw new HarnessError("LOCK_BUSY", "Unable to acquire run lock");
@@ -1647,19 +1725,40 @@ export function createRuns(
         ...bridge.tools(c.toolProviders),
       ])
         if (!tools.some((one) => one.name === tool.name)) tools.push(tool);
+      const origin: ToolContext = {
+        sessionId: c.sessionId,
+        runId: id,
+        data: dataOf(record),
+      };
+      const { temperature } = options;
       const agent = new Agent({
         initialState: {
           model: binding.model,
-          systemPrompt: [options.systemPrompt, format?.systemPrompt]
+          systemPrompt: [instructions, format?.systemPrompt]
             .filter(Boolean)
             .join("\n\n"),
-          tools,
+          // Each call is told its session and run.
+          tools: tools.map((tool) => ({
+            ...tool,
+            execute: (callId, args, signal, update) =>
+              tool.execute(callId, args, signal, update, origin),
+          })),
           thinkingLevel: thinkingFor(
             binding.model,
             c.thinkingLevel ?? options.thinkingLevel,
           ),
         },
-        streamFn: binding.streamFn,
+        streamFn:
+          temperature === undefined
+            ? binding.streamFn
+            : (model, request, sampling) =>
+                binding.streamFn(model, request, { ...sampling, temperature }),
+        // At the limit the run ends. The calls of the last reply have run.
+        finishTurn: ({ toolResults }) => {
+          if (++live.turns < (options.maxTurns ?? Infinity)) return;
+          if (toolResults.length) live.limited = true;
+          return { action: "end" };
+        },
         beforeToolCall: async (context, signal) => {
           const own = await options.beforeToolCall?.(context, signal);
           if (own?.block) return own;
@@ -1704,6 +1803,8 @@ export function createRuns(
         base,
         cut: 0,
         began: new Map(),
+        tools: new Map(tools.map((tool) => [tool.name, tool])),
+        turns: 0,
         steered: new Set(),
         requests: [],
         taken: new Map(),

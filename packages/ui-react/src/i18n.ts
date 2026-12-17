@@ -111,6 +111,8 @@ export const en = {
 
   "error.PROVIDER_ERROR": "The model provider reported an error.",
   "error.STORAGE_QUOTA": "The browser's storage for this site is full.",
+  "error.TURN_LIMIT":
+    "The assistant stopped: it took as many steps as one run may. Send a message to let it go on.",
   "error.RUN_FAILED": "The run failed.",
   "error.interrupted":
     "This run was interrupted. A tool call marked “outcome unknown” may or may not have taken effect.",
@@ -275,6 +277,8 @@ export const zhCN: Messages = {
 
   "error.PROVIDER_ERROR": "模型服务返回了错误。",
   "error.STORAGE_QUOTA": "浏览器为此站点分配的存储空间已满。",
+  "error.TURN_LIMIT":
+    "助手已停下：这次运行的步数已到上限。发送消息可让它继续。",
   "error.RUN_FAILED": "运行失败。",
   "error.interrupted":
     "这次运行被中断。标记为“结果未知”的工具调用可能已经生效，也可能没有。",

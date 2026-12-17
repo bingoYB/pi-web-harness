@@ -16,14 +16,14 @@ import type { RuntimeHost, RuntimeOptions } from "./types.js";
 
 /** Create the agent runtime: command dispatch, run ownership, persistence and events. */
 export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
-  if (
-    options.thinkingLevel !== undefined &&
-    !isThinkingLevel(options.thinkingLevel)
-  )
-    throw new HarnessError(
-      "INVALID_OPTIONS",
-      `Unknown thinking level "${String(options.thinkingLevel)}"`,
-    );
+  const { thinkingLevel, temperature, maxTurns } = options;
+  const invalid = (what: string) => new HarnessError("INVALID_OPTIONS", what);
+  if (thinkingLevel !== undefined && !isThinkingLevel(thinkingLevel))
+    throw invalid(`Unknown thinking level "${String(thinkingLevel)}"`);
+  if (temperature !== undefined && !(temperature >= 0))
+    throw invalid("`temperature` must be a number, 0 or more");
+  if (maxTurns !== undefined && !(Number.isInteger(maxTurns) && maxTurns > 0))
+    throw invalid("`maxTurns` must be a positive integer");
   const store = options.store ?? createMemoryStore();
   const listeners = new Set<(event: HarnessEvent) => void>();
   const resolver = modelResolver(options);
