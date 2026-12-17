@@ -235,7 +235,9 @@ const PACKAGE_BUDGETS = {
   // 33.5 kB until a tool knew its session and could share details, and runs
   // took a prompt function, a temperature and a turn limit (+0.9 kB).
   "runtime-host": 34_000,
-  "ui-react": 49_700,
+  // 49.7 kB until tool cards showed labels and details, settings showed what a
+  // model can do, and the chat took slots, suggestions and a state callback.
+  "ui-react": 50_500,
 };
 /** Every file under a directory. */
 function walk(dir) {

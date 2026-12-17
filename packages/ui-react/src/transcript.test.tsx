@@ -2,6 +2,7 @@ import type {
   Approval,
   Message,
   Part,
+  RunErrorCode,
   Session,
   ToolStatus,
 } from "@pi-web/protocol";
@@ -293,6 +294,23 @@ describe("the transcript", () => {
     );
     expect(limited).toContain("it took as many steps as one run may");
     expect(limited).toContain("The run stopped after 10 model requests.");
+    // A code from a newer host that this build has no message for.
+    const unknown = html(
+      session(toolRun(), {
+        id: "r",
+        status: "failed",
+        startedAt: 1,
+        endedAt: 2,
+        error: {
+          // Not a code of this build: the type only lists the known ones.
+          code: "SOMETHING_NEW" as RunErrorCode,
+          message: "Details from the host.",
+        },
+      }),
+    );
+    expect(unknown).toContain("The run failed.");
+    expect(unknown).toContain("Details from the host.");
+    expect(unknown).not.toContain("error.SOMETHING_NEW");
   });
 
   it("draws generated interface with the given renderer, in a frame that says what it is", () => {

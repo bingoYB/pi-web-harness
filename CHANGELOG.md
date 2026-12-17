@@ -57,6 +57,8 @@ then, anything may change between minor versions.
   an `AgentTool`.
 - A client accepts a run that failed with an error code it does not know, as
   `docs/versioning.md` says of `RunErrorCode`. It refused such a run before.
+  The transcript shows the general "The run failed." for such a code, with
+  the host's own message, where it would have shown the message key.
 - A model taken from an endpoint's model list is no longer always text only,
   without reasoning and with an output limit of 4,096: what the list says
   applies (see Added). Two consequences follow from a larger listed output

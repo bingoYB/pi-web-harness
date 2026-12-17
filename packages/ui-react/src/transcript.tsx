@@ -2,6 +2,7 @@ import type {
   Attachment,
   Message,
   Part,
+  RunErrorCode,
   Session,
   Usage,
 } from "@pi-web/protocol";
@@ -20,7 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Translate, useText } from "./i18n.js";
+import { en, type Translate, useText } from "./i18n.js";
 import { DownIcon } from "./icons.js";
 import type {
   A2uiLabels,
@@ -31,6 +32,16 @@ import type {
 } from "./renderers.js";
 import { type Answer, type AnswerSlotProps, answersOf } from "./slots.js";
 import { useStickToBottom } from "./use-stick-to-bottom.js";
+
+/**
+ * A run's error code, if this build has a message for it. A newer host may
+ * fail a run with a code this build does not know, which gets the general one.
+ */
+function knownRunError(code: string): RunErrorCode {
+  return code !== "interrupted" && Object.hasOwn(en, `error.${code}`)
+    ? (code as RunErrorCode)
+    : "RUN_FAILED";
+}
 
 // Formatting is needed only once an answer arrives, so it loads on its own.
 const Markdown = lazy(() => import("./markdown-view.js"));
@@ -562,7 +573,7 @@ export function Transcript({
         )}
         {run?.error && (
           <p className="pi-alert" role="alert" data-testid="run-error">
-            {t(`error.${run.error.code}`)}
+            {t(`error.${knownRunError(run.error.code)}`)}
             <small>{run.error.message}</small>
           </p>
         )}
