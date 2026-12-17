@@ -21,23 +21,26 @@ application's React. For an application without React, see
 
 ## Options
 
-| Prop            | Default    | Meaning                                                                                                                                               |
-| --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                                |
-| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                              |
-| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                                  |
-| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                                                        |
-| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                                 |
-| `features`      | all on     | `{ sessions, settings, modelPicker, attachments }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level, off by default. |
-| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                             |
-| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                      |
-| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                                  |
-| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                                                           |
-| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                                               |
-| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                                                |
-| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                             |
-| `className`     |            | A class for the element that holds the chat, to size and place it                                                                                     |
-| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                           |
+| Prop            | Default    | Meaning                                                                                                                                         |
+| --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                          |
+| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                        |
+| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                            |
+| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                                                  |
+| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                           |
+| `features`      | all on     | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level. |
+| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                       |
+| `slots`         |            | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                      |
+| `suggestions`   |            | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                    |
+| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                |
+| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                            |
+| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                                                     |
+| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                                         |
+| `onStateChange` |            | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question            |
+| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                                          |
+| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                       |
+| `className`     |            | A class for the element that holds the chat, to size and place it                                                                               |
+| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                     |
 
 A ref gives a handle: `open()`, `close()`, `send(text)`, `newSession()` and
 `select(sessionId)`.
@@ -78,7 +81,9 @@ element or on any ancestor.
 
 Every colour has a twin for the dark theme, with `-dark` at the end of its
 name. For anything the properties do not cover, `::part()` reaches `launcher`,
-`window`, `header`, `sidebar`, `transcript` and `composer`.
+`window`, `header`, `sidebar`, `transcript` and `composer`. While a run is
+going the launcher is also `launcher-busy`, and while a tool's question waits
+for the user it is also `launcher-waiting`.
 
 **Labels** come from a catalog in English and Simplified Chinese. Replace any
 of them by key, or pass all of them to add a language.
@@ -148,6 +153,60 @@ function ApprovalCard({ approval, armed, decide }: ApprovalProps) {
 
 <Chat client={client} renderers={{ approval: ApprovalCard }} />;
 ```
+
+**Your own content in fixed places.** `slots` takes a component for each
+place, and `suggestions` the buttons of an empty conversation.
+
+| Slot            | Where                                                                   | Gets                                           |
+| --------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| `emptyState`    | An empty conversation, in place of the note. The suggestions follow it. | `sessionId`, `status`, `waiting`, `send(text)` |
+| `afterAnswer`   | Below each answer, once its run has ended                               | `message`, `turn`, `latest`, `send(text)`      |
+| `headerActions` | The header, before the chat's own buttons. Not on the settings page.    | `sessionId`, `status`, `waiting`, `send(text)` |
+
+The answer is the last assistant message of a run. `turn` holds the messages
+from the user's input to that answer, with every tool call and its result: it
+is where you find what your tools returned. Both are model output or page
+content, so write them as text. `latest` is true for the newest answer. A slot
+is drawn again only when what it is given changed.
+
+```tsx
+function Sources({ turn }: AnswerSlotProps) {
+  const pages = turn
+    .flatMap((message) => message.parts)
+    .filter((part) => part.type === "tool-result" && part.name === "search")
+    .flatMap((part) => JSON.parse(part.text) as { url: string }[]);
+  if (!pages.length) return null;
+  return (
+    <ul part="sources">
+      {pages.map((page) => (
+        <li key={page.url}>{page.url}</li>
+      ))}
+    </ul>
+  );
+}
+
+// Defined once, outside the component, so the chat keeps what it drew.
+const slots = { afterAnswer: Sources };
+
+<Chat
+  client={client}
+  slots={slots}
+  suggestions={[
+    { label: "Summarize this page" },
+    { label: "Settings", onSelect: () => openSettings() },
+  ]}
+/>;
+```
+
+The slots are inside the chat's shadow root, so your page's style sheets do
+not reach them. Give your elements a `part` name and style them from the page
+with `::part()`, as `#assistant::part(sources)`. The chat's custom properties
+reach them as well.
+
+**Your own launcher.** `features.launcher: false` leaves out the floating
+layout's corner button. Open the window with the handle, follow
+`onOpenChange` to give the focus back to your own control when it closes, and
+follow `onStateChange` to show that the chat is busy or waits for an answer.
 
 ## What it does with model output
 

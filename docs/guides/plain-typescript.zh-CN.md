@@ -94,6 +94,30 @@ mountChat(element, {
 });
 ```
 
+页面自己的内容也用同样的方式放在固定的位置：`slots` 接收往元素里填内容的函数，
+用于空对话（`emptyState`）、每个回答下方（`afterAnswer`）和标题栏（`headerActions`）。
+`suggestions` 是空对话里的按钮，点击后发送自己的文字。
+
+```ts
+mountChat(element, {
+  client,
+  suggestions: [{ label: "总结这个页面" }],
+  slots: {
+    headerActions(element, { send, status }) {
+      const button = document.createElement("button");
+      button.setAttribute("part", "summarize"); // styled with #assistant::part(summarize)
+      button.textContent = status === "running" ? "处理中…" : "总结";
+      button.addEventListener("click", () => send("总结这个页面"));
+      element.append(button);
+    },
+  },
+});
+```
+
+回答下方的插槽拿到这个回答和这一轮的消息，其中有你的工具的结果。它们不可信：
+用 `textContent` 写入。运行开始或结束时 `<pi-web-chat>` 会发出 `pi-state-change`，
+供页面自己的启动入口使用。
+
 ## 4. 或者自己绘制
 
 聊天应用做的每件事都经过客户端，你也可以这样做。

@@ -38,21 +38,22 @@ Or as an element:
 
 ## What you get
 
-| API                                | Purpose                                                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `mountChat(element, options)`      | Mount the chat in a shadow root on `element`. Returns a handle.                                        |
-| handle                             | `open()`, `close()`, `send(text)`, `newSession()`, `select(sessionId)`, `update(options)`, `unmount()` |
-| `@pi-web/chat/element`             | Importing it registers `<pi-web-chat>`                                                                 |
-| `defineChatElement(tag?)`          | Register the element yourself, under another name if you like                                          |
-| `<pi-web-chat>` attributes         | `layout`, `locale`, `theme`, and `open`, which a floating chat keeps in step with its window           |
-| `<pi-web-chat>` properties         | `client`, and `options` for everything an attribute cannot hold                                        |
-| `<pi-web-chat>` methods and events | The handle's methods, and `pi-open-change` with `detail.open`                                          |
+| API                                | Purpose                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `mountChat(element, options)`      | Mount the chat in a shadow root on `element`. Returns a handle.                                                           |
+| handle                             | `open()`, `close()`, `send(text)`, `newSession()`, `select(sessionId)`, `update(options)`, `unmount()`                    |
+| `@pi-web/chat/element`             | Importing it registers `<pi-web-chat>`                                                                                    |
+| `defineChatElement(tag?)`          | Register the element yourself, under another name if you like                                                             |
+| `<pi-web-chat>` attributes         | `layout`, `locale`, `theme`, and `open`, which a floating chat keeps in step with its window                              |
+| `<pi-web-chat>` properties         | `client`, and `options` for everything an attribute cannot hold                                                           |
+| `<pi-web-chat>` methods and events | The handle's methods, `pi-open-change` with `detail.open`, and `pi-state-change` with `detail` as `onStateChange` gets it |
 
 The options are those of `Chat`, described in
 [`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `messages`,
-`theme`, `features`, `media`, `defaultOpen`, `onOpenChange`, `providerKinds`
-and `requestAccess`. The custom properties and parts for theming are the same
-too.
+`theme`, `features`, `media`, `suggestions`, `defaultOpen`, `onOpenChange`,
+`onStateChange`, `providerKinds` and `requestAccess`. `renderers` and `slots`
+are functions that fill an element, described below. The custom properties and
+parts for theming are the same too.
 
 ## Your own tool cards, without React
 
@@ -90,6 +91,50 @@ when `armed` turns true. `decide` does nothing before that, so a click on its
 way cannot answer. Write the approval's texts with `textContent`, and do not
 move the focus into the element.
 
+## Your own content in the chat, without React
+
+`slots` puts the page's own content in fixed places, each drawn by a function
+that fills an element, as a renderer does. The places and what each is given
+are those of [`Chat`](../ui-react#making-it-yours): `emptyState`,
+`afterAnswer` below each answer once its run has ended, and `headerActions`. A
+slot is called again when what it is given changed, after the function it
+returned has run. A control in it that had the focus has it again afterwards.
+
+```ts
+mountChat(element, {
+  client,
+  // Buttons in an empty conversation. Each sends its text as the user's message.
+  suggestions: [{ label: "Summarize this page" }],
+  slots: {
+    afterAnswer(element, { turn }) {
+      // What the page's tool returned in this turn. It is page content.
+      const read = turn
+        .flatMap((message) => message.parts)
+        .filter(
+          (part) =>
+            part.type === "tool-result" && part.name === "read_document",
+        );
+      if (!read.length) return;
+      const note = document.createElement("p");
+      note.setAttribute("part", "source");
+      note.textContent = `Read ${read.at(-1).text.length} characters of this page`;
+      element.append(note);
+    },
+    headerActions(element, { send }) {
+      const button = document.createElement("button");
+      button.setAttribute("part", "summarize");
+      button.textContent = "Summarize";
+      button.addEventListener("click", () => send("Summarize this page"));
+      element.append(button);
+    },
+  },
+});
+```
+
+The elements are inside the chat's shadow root: style them from the page
+through their `part` names, as `#assistant::part(source)`. Write every text
+that comes from a message with `textContent`.
+
 ## Good to know
 
 - **Styles stay apart.** The chat lives in a shadow root. A page's stylesheet
@@ -97,7 +142,7 @@ move the focus into the element.
 - **It needs no exception from a Content Security Policy.** No inline script,
   no `eval`, no inline style. It runs under
   `script-src 'self'; style-src 'self'`.
-- **Size.** The first load is about 85 kB gzipped, of which about 60 kB is
+- **Size.** The first load is about 91 kB gzipped, of which about 60 kB is
   React DOM. Reply formatting, code highlighting and the settings load when
   they are first needed. A budget in CI keeps it there.
 - **The element it is mounted on decides its size.** Give an inline chat's

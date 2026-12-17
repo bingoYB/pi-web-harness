@@ -7,6 +7,7 @@ import type {
 } from "@pi-web/protocol";
 import {
   Component,
+  type ComponentType,
   createContext,
   lazy,
   memo,
@@ -28,6 +29,7 @@ import type {
   ToolProps,
   ToolResultPart,
 } from "./renderers.js";
+import { type Answer, type AnswerSlotProps, answersOf } from "./slots.js";
 import { useStickToBottom } from "./use-stick-to-bottom.js";
 
 // Formatting is needed only once an answer arrives, so it loads on its own.
@@ -37,6 +39,7 @@ const Markdown = lazy(() => import("./markdown-view.js"));
 const WINDOW = 60;
 const NO_ORIGINS: readonly string[] = [];
 const NO_WAITING: ReadonlySet<string> = new Set();
+const NO_SEND = async () => false;
 
 /** Providers count cached input apart. To a reader it is all input. */
 export function usageText(t: Translate, usage: Usage) {
@@ -182,6 +185,10 @@ interface MessageProps {
   renderers: PartRenderers;
   allowedOrigins: readonly string[];
   generated?: Generated;
+  /** Set when the message is an answer, for what the application draws below it. */
+  answer?: Answer;
+  afterAnswer?: ComponentType<AnswerSlotProps>;
+  send: (text: string) => Promise<boolean>;
 }
 
 // A message that did not change keeps its identity, so only the one being written is drawn again.
@@ -194,6 +201,9 @@ const MessageView = memo(
     renderers,
     allowedOrigins,
     generated,
+    answer,
+    afterAnswer: AfterAnswer,
+    send,
   }: MessageProps) {
     const t = useText();
     let call = 0;
@@ -325,6 +335,11 @@ const MessageView = memo(
       >
         {!note && <span className="pi-sr">{t(`role.${message.role}`)}</span>}
         {parts}
+        {answer && AfterAnswer && (
+          <div className="pi-after-answer" data-slot="after-answer">
+            <AfterAnswer {...answer} send={send} />
+          </div>
+        )}
         {message.usage && (
           <small className="pi-meta" data-testid="usage">
             {t("usage.message", { usage: usageText(t, message.usage) })}
@@ -340,6 +355,9 @@ const MessageView = memo(
     before.renderers === after.renderers &&
     before.allowedOrigins === after.allowedOrigins &&
     before.generated === after.generated &&
+    before.afterAnswer === after.afterAnswer &&
+    before.send === after.send &&
+    before.answer === after.answer &&
     before.results.length === after.results.length &&
     before.results.every((result, i) => result === after.results[i]),
 );
@@ -365,6 +383,12 @@ export interface TranscriptProps {
    * shown as missing.
    */
   attachment?: (attachmentId: string) => Promise<Attachment>;
+  /** Shown in an empty conversation, in place of the note that invites a first message. */
+  empty?: ReactNode;
+  /** Drawn below each answer once its run has ended. */
+  afterAnswer?: ComponentType<AnswerSlotProps>;
+  /** What `afterAnswer` is given to send a message as the user. */
+  send?: (text: string) => Promise<boolean>;
 }
 
 /**
@@ -381,6 +405,9 @@ export function Transcript({
   interactive = false,
   onAction,
   attachment,
+  empty,
+  afterAnswer,
+  send = NO_SEND,
 }: TranscriptProps) {
   const t = useText();
   const act = useRef(onAction);
@@ -463,6 +490,17 @@ export function Transcript({
         : NO_WAITING,
     [asked],
   );
+  // Where each answer ends, for what the application draws below it. An
+  // answer that did not change keeps its identity, as messages do.
+  const kept = useRef<Map<string, Answer> | undefined>(undefined);
+  const answers = afterAnswer
+    ? answersOf(
+        all,
+        run?.status === "running" ? run.id : undefined,
+        kept.current,
+      )
+    : undefined;
+  kept.current = answers;
   return (
     <div className="pi-main-body">
       <section
@@ -489,10 +527,8 @@ export function Transcript({
             {t("chat.earlier", { count: Math.min(hidden, WINDOW) })}
           </button>
         )}
-        {session && all.length === 0 && (
-          <p className="pi-note">{t("chat.empty")}</p>
-        )}
-        {!session && !error && <p className="pi-note">{t("chat.empty")}</p>}
+        {((session && all.length === 0) || (!session && !error)) &&
+          (empty ?? <p className="pi-note">{t("chat.empty")}</p>)}
         <AttachmentContext.Provider value={attachment ?? null}>
           {messages.map((message) => (
             <MessageView
@@ -513,6 +549,9 @@ export function Transcript({
               renderers={renderers}
               allowedOrigins={allowedOrigins}
               generated={generated}
+              answer={answers?.get(message.id)}
+              afterAnswer={afterAnswer}
+              send={send}
             />
           ))}
         </AttachmentContext.Provider>

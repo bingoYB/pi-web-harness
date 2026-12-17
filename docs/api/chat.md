@@ -6,6 +6,10 @@ one version to the next is in [versioning.md](../versioning.md).
 
 ## `@pi-web/chat`
 
+### AnswerSlotProps
+
+Re-exported from `@pi-web/ui-react`.
+
 ### ApprovalProps
 
 Re-exported from `@pi-web/ui-react`.
@@ -17,12 +21,13 @@ Re-exported from `@pi-web/ui-react`.
  * The `<pi-web-chat>` element. Attributes: `layout` (`inline` or `floating`),
  * `locale`, `theme` and `open`. The client is a property, and the chat appears
  * once it is set. The element fires `pi-open-change` when a floating chat
- * opens or closes.
+ * opens or closes, and `pi-state-change` with the chat's `ChatState` when it
+ * mounts and whenever the state changes.
  */
 export interface ChatElement extends HTMLElement {
     /** The harness client to talk to. Nothing is shown until this is set. */
     client: HarnessClient | null;
-    /** Everything else `mountChat` accepts: features, messages, renderers, media and so on. */
+    /** Everything else `mountChat` accepts: features, messages, renderers, slots, suggestions and so on. */
     options: ChatElementOptions;
     open(): void;
     close(): void;
@@ -36,7 +41,7 @@ export interface ChatElement extends HTMLElement {
 
 ```ts
 /** What `<pi-web-chat>` takes as a property, because an attribute can only hold text. */
-export type ChatElementOptions = Omit<MountOptions, "client" | "layout" | "locale" | "theme" | "defaultOpen" | "onOpenChange">;
+export type ChatElementOptions = Omit<MountOptions, "client" | "layout" | "locale" | "theme" | "defaultOpen" | "onOpenChange" | "onStateChange">;
 ```
 
 ### ChatFeatures
@@ -55,15 +60,23 @@ export interface ChatHandle extends ViewHandle {
 }
 ```
 
+### ChatState
+
+Re-exported from `@pi-web/ui-react`.
+
+### ChatSuggestion
+
+Re-exported from `@pi-web/ui-react`.
+
 ### DomRenderer
 
 ```ts
 /**
- * Draws one part into an element. It is called again whenever the part
- * changes, for example with each piece of a streaming reply, after the
- * function it returned last time has run. The element is emptied in between.
- * Write text with `textContent`: the part is model output and must not be
- * parsed as HTML.
+ * Draws one part, or one slot, into an element. It is called again whenever
+ * what it is given changes, for example with each piece of a streaming reply,
+ * after the function it returned last time has run. The element is emptied in
+ * between. Write text with `textContent`: a part is model output and must not
+ * be parsed as HTML.
  */
 export type DomRenderer<P> = (element: HTMLElement, props: P) => void | (() => void);
 ```
@@ -93,6 +106,27 @@ export interface DomRenderers {
 }
 ```
 
+### DomSlots
+
+```ts
+/**
+ * Places in the chat for the page's own content, as functions that fill an
+ * element. The element is in the chat's shadow root: style what you put there
+ * with a `part` name and `::part()` from the page.
+ */
+export interface DomSlots {
+    /** An empty conversation, in place of the note that invites a first message. */
+    emptyState?: DomRenderer<SlotProps>;
+    /**
+     * Below each answer once its run has ended. `turn` holds the tool results,
+     * which are tool output: write what you take from them as text.
+     */
+    afterAnswer?: DomRenderer<AnswerSlotProps>;
+    /** The header, before the chat's own buttons. */
+    headerActions?: DomRenderer<SlotProps>;
+}
+```
+
 ### Locale
 
 Re-exported from `@pi-web/ui-react`.
@@ -108,8 +142,9 @@ Re-exported from `@pi-web/ui-react`.
 ### MountOptions
 
 ```ts
-export interface MountOptions extends Omit<ChatOptions, "renderers"> {
+export interface MountOptions extends Omit<ChatOptions, "renderers" | "slots"> {
     renderers?: DomRenderers;
+    slots?: DomSlots;
     /**
      * The nonce of the page's Content Security Policy. Needed only in a browser
      * without constructable stylesheets.
@@ -119,6 +154,10 @@ export interface MountOptions extends Omit<ChatOptions, "renderers"> {
 ```
 
 ### PartProps
+
+Re-exported from `@pi-web/ui-react`.
+
+### SlotProps
 
 Re-exported from `@pi-web/ui-react`.
 
@@ -180,12 +219,13 @@ export declare function mountChat(element: Element, options: MountOptions): Chat
  * The `<pi-web-chat>` element. Attributes: `layout` (`inline` or `floating`),
  * `locale`, `theme` and `open`. The client is a property, and the chat appears
  * once it is set. The element fires `pi-open-change` when a floating chat
- * opens or closes.
+ * opens or closes, and `pi-state-change` with the chat's `ChatState` when it
+ * mounts and whenever the state changes.
  */
 export interface ChatElement extends HTMLElement {
     /** The harness client to talk to. Nothing is shown until this is set. */
     client: HarnessClient | null;
-    /** Everything else `mountChat` accepts: features, messages, renderers, media and so on. */
+    /** Everything else `mountChat` accepts: features, messages, renderers, slots, suggestions and so on. */
     options: ChatElementOptions;
     open(): void;
     close(): void;
@@ -199,7 +239,7 @@ export interface ChatElement extends HTMLElement {
 
 ```ts
 /** What `<pi-web-chat>` takes as a property, because an attribute can only hold text. */
-export type ChatElementOptions = Omit<MountOptions, "client" | "layout" | "locale" | "theme" | "defaultOpen" | "onOpenChange">;
+export type ChatElementOptions = Omit<MountOptions, "client" | "layout" | "locale" | "theme" | "defaultOpen" | "onOpenChange" | "onStateChange">;
 ```
 
 ## `@pi-web/chat/a2ui`

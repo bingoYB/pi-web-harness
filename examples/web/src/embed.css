@@ -8,3 +8,24 @@
   --pi-color-accent: #7a3fb1;
   --pi-radius: 14px;
 }
+
+/* What the page puts into the chat's slots is styled from here, by part name. */
+.assistant::part(welcome),
+.assistant::part(source) {
+  margin: 0;
+}
+.assistant::part(welcome) {
+  padding: 10px 12px;
+}
+.assistant::part(source) {
+  font-size: 0.85em;
+}
+.assistant::part(summarize) {
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

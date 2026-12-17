@@ -4,19 +4,26 @@ import { type ChatHandle, type MountOptions, mountChat } from "./mount.js";
 /** What `<pi-web-chat>` takes as a property, because an attribute can only hold text. */
 export type ChatElementOptions = Omit<
   MountOptions,
-  "client" | "layout" | "locale" | "theme" | "defaultOpen" | "onOpenChange"
+  | "client"
+  | "layout"
+  | "locale"
+  | "theme"
+  | "defaultOpen"
+  | "onOpenChange"
+  | "onStateChange"
 >;
 
 /**
  * The `<pi-web-chat>` element. Attributes: `layout` (`inline` or `floating`),
  * `locale`, `theme` and `open`. The client is a property, and the chat appears
  * once it is set. The element fires `pi-open-change` when a floating chat
- * opens or closes.
+ * opens or closes, and `pi-state-change` with the chat's `ChatState` when it
+ * mounts and whenever the state changes.
  */
 export interface ChatElement extends HTMLElement {
   /** The harness client to talk to. Nothing is shown until this is set. */
   client: HarnessClient | null;
-  /** Everything else `mountChat` accepts: features, messages, renderers, media and so on. */
+  /** Everything else `mountChat` accepts: features, messages, renderers, slots, suggestions and so on. */
   options: ChatElementOptions;
   open(): void;
   close(): void;
@@ -88,6 +95,11 @@ export function defineChatElement(tag = "pi-web-chat") {
           this.toggleAttribute("open", open);
           this.dispatchEvent(
             new CustomEvent("pi-open-change", { detail: { open } }),
+          );
+        },
+        onStateChange: (state) => {
+          this.dispatchEvent(
+            new CustomEvent("pi-state-change", { detail: state }),
           );
         },
       };

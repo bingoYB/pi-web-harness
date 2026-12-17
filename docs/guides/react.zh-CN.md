@@ -206,6 +206,35 @@ function DocumentCard({ call, result, waiting }: ToolProps) {
 `features={{ thinking: true }}` 会在模型旁边加一个选择模型推理多少的控件：harness 的默认值、
 不思考、低、中、高。它只在 Host 接受级别、且模型能推理时显示。
 
+你自己的内容放在固定的位置：`slots` 用于空对话、每个回答下方和标题栏，`suggestions`
+是空对话里的按钮。回答下方的插槽拿到这个回答和这一轮的消息，其中有你的工具的结果，
+所以它可以显示工具找到了什么：
+
+```tsx
+import type { AnswerSlotProps } from "@pi-web/ui-react";
+
+function Sources({ turn }: AnswerSlotProps) {
+  const searched = turn
+    .flatMap((message) => message.parts)
+    .some((part) => part.type === "tool-result" && part.name === "search");
+  // Tool output is untrusted: draw it as text.
+  return searched ? <p part="sources">来自你的搜索</p> : null;
+}
+
+// Once, outside the component, so the chat keeps what it drew.
+const slots = { afterAnswer: Sources };
+
+<Chat
+  client={client}
+  slots={slots}
+  suggestions={[{ label: "总结这份文档" }]}
+/>;
+```
+
+插槽在 shadow root 里：用 `.assistant::part(sources)` 设置它们的样式。`onStateChange`
+告诉你自己的启动入口是否有运行在进行、是否在等用户，`features={{ launcher: false }}`
+则隐藏聊天自带的启动按钮。
+
 选项、自定义属性和 part 的完整列表见
 [packages/ui-react](../../packages/ui-react)。
 

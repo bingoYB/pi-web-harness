@@ -1,13 +1,17 @@
 import {
+  type AnswerSlotProps,
   Chat,
   type ChatHandle,
   type ChatOptions,
+  type ChatSlots,
+  type ChatSuggestion,
   useModels,
 } from "@pi-web/ui-react";
-import { useEffect, useMemo, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import { label, setLang, useLang, useT } from "./i18n";
 import {
   AutoIcon,
+  CloseIcon,
   LogoIcon,
   MoonIcon,
   SparkIcon,
@@ -17,6 +21,7 @@ import {
 import { applyTheme, panel, type Theme, theme } from "./prefs";
 import { href, type Route, useRoute } from "./router";
 import { TOOL_IDS, TOOLS } from "./tools";
+import { toolsUsed } from "./used";
 import { Examples } from "./views/examples";
 import { Home } from "./views/home";
 import { ToolPage } from "./views/tool-page";
@@ -67,6 +72,53 @@ function ThemeSwitch() {
   );
 }
 
+/** Below an answer: the site's tools it read or changed, as links to them. */
+function ToolsUsed({ turn }: AnswerSlotProps) {
+  const t = useT();
+  const lang = useLang();
+  const used = toolsUsed(turn);
+  if (!used.length) return null;
+  // Inside the chat's shadow root: site.css reaches these through their part names.
+  return (
+    <p part="tools-used" data-testid="tools-used">
+      {t("assistant.used")}
+      {used.map((id, i) => (
+        <Fragment key={id}>
+          {i > 0 && (lang === "en" ? ", " : "、")}
+          <a part="tools-used-link" href={href({ page: "tool", tool: id })}>
+            {TOOLS[id].name[lang]}
+          </a>
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+/** In the chat's header: close the panel, and give the focus to the button that opens it. */
+function ClosePanel() {
+  const t = useT();
+  return (
+    <button
+      type="button"
+      part="close-panel"
+      data-testid="assistant-close"
+      aria-label={t("assistant.close")}
+      title={t("assistant.close")}
+      onClick={() => {
+        panel.set("closed");
+        document
+          .querySelector<HTMLElement>('[data-testid="assistant-toggle"]')
+          ?.focus();
+      }}
+    >
+      <CloseIcon />
+    </button>
+  );
+}
+
+/** The site's own content in the chat. Defined once, so the chat keeps what it drew. */
+const SLOTS: ChatSlots = { afterAnswer: ToolsUsed, headerActions: ClosePanel };
+
 /** The assistant: the whole chat, inline in a panel next to the tool. */
 function Assistant({
   client,
@@ -85,6 +137,14 @@ function Assistant({
       "chat.empty": label("assistant.empty", lang),
       "composer.placeholder": label("assistant.placeholder", lang),
     }),
+    [lang],
+  );
+  // What an empty conversation offers. Each one sends its label.
+  const suggestions = useMemo<ChatSuggestion[]>(
+    () => [
+      { label: label("assistant.suggest.read", lang) },
+      { label: label("assistant.suggest.open", lang) },
+    ],
     [lang],
   );
   if (failure)
@@ -106,6 +166,8 @@ function Assistant({
         locale={lang}
         theme={mode}
         messages={messages}
+        suggestions={suggestions}
+        slots={SLOTS}
       />
     </>
   );

@@ -213,11 +213,11 @@ try {
   await checkWebProviders(page, url, endpoint);
   await checkEmbed(page, url);
   console.log(
-    "PASS page without a framework: one call, tool run, own tool card, handle, labels replaced",
+    "PASS page without a framework: one call, suggestions, tool run, own tool card, content below each answer and in the header, handle, labels replaced",
   );
   await checkElement(page, url);
   console.log(
-    "PASS custom element: attributes, client property, methods, event",
+    "PASS custom element: attributes, client property, methods, events, state for a launcher, suggestions",
   );
   await checkIsolation(page, url);
   console.log(
@@ -273,7 +273,7 @@ try {
   console.log("PASS automated accessibility check, every view, light and dark");
   await checkSite(page, url);
   console.log(
-    "PASS tool site: tools, an assistant that reads without asking and asks before each change, a no, undo, reload, settings, theme, language, keyboard, accessibility of the whole page",
+    "PASS tool site: tools, suggestions, an assistant that reads without asking and asks before each change, the tools an answer used, a no, undo, reload, settings, theme, language, keyboard, the panel closed from the chat, accessibility of the whole page",
   );
   await checkSiteCsp(context, url);
   console.log(

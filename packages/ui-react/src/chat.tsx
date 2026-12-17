@@ -35,6 +35,12 @@ import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { ResumeRun } from "./resume.js";
 import { SessionList } from "./session-list.js";
 import { chatRoot } from "./shadow.js";
+import type {
+  ChatSlots,
+  ChatState,
+  ChatSuggestion,
+  SlotProps,
+} from "./slots.js";
 import { Transcript } from "./transcript.js";
 import { useChat, useHostInfo } from "./use-chat.js";
 import { modelKey, parseModelKey, useModels } from "./use-models.js";
@@ -62,6 +68,13 @@ export interface ChatFeatures {
    * `thinkingLevel`.
    */
   thinking?: boolean;
+  /**
+   * Floating layout: the button in the corner that opens and closes the
+   * window. Default true. Without it, open the window with the handle from a
+   * control of your own, and give that control the focus back in
+   * `onOpenChange` when the window closes.
+   */
+  launcher?: boolean;
 }
 
 export interface ChatOptions {
@@ -81,6 +94,19 @@ export interface ChatOptions {
   features?: ChatFeatures;
   /** Your own drawing of a kind of part, of one tool's calls, or of the question before a call. */
   renderers?: PartRenderers;
+  /**
+   * Your own content in fixed places of the chat: an empty conversation,
+   * below each answer, and the header.
+   */
+  slots?: ChatSlots;
+  /** Buttons in an empty conversation. Each sends its text as the user's message. */
+  suggestions?: readonly ChatSuggestion[];
+  /**
+   * Called with the chat's state when it mounts and whenever the state
+   * changes: the session on screen, its run's status, and whether a tool call
+   * waits for the user's answer.
+   */
+  onStateChange?: (state: ChatState) => void;
   /** Images in replies load only from these origins, for example `https://cdn.example.com`. */
   media?: { allowedOrigins?: readonly string[] };
   /**
@@ -132,6 +158,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     theme = "auto",
     features = NO_FEATURES,
     renderers,
+    slots,
+    suggestions,
+    onStateChange,
     media,
     a2ui,
     defaultOpen = false,
@@ -286,21 +315,77 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     },
     [send],
   );
+  // Sending as the user, from the application. One function for as long as
+  // the chat is mounted, so that what is drawn with it is not drawn again.
+  const say = useRef((_text: string) => Promise.resolve(false));
+  say.current = (text) => {
+    if (floating) show(true);
+    setView("chat");
+    return send(text);
+  };
+  const sendText = useCallback((text: string) => say.current(text), []);
   useImperativeHandle(
     ref,
     () => ({
       open: () => show(true),
       close: () => show(false),
-      send: (text) => {
-        if (floating) show(true);
-        setView("chat");
-        return send(text);
-      },
+      send: sendText,
       newSession: () => select(null),
       select,
     }),
-    [floating, select, send, show],
+    [select, sendText, show],
   );
+
+  const waiting = chat.approvals.length > 0;
+  const state = useMemo<ChatState>(
+    () => ({ sessionId: selected, status: chat.status, waiting }),
+    [selected, chat.status, waiting],
+  );
+  const changed = useRef(onStateChange);
+  changed.current = onStateChange;
+  // A block, so that what the application's function returns is not taken for a cleanup.
+  useEffect(() => {
+    changed.current?.(state);
+  }, [state]);
+  const slotProps = useMemo<SlotProps>(
+    () => ({ ...state, send: sendText }),
+    [state, sendText],
+  );
+  const HeaderActions = slots?.headerActions;
+  const EmptyState = slots?.emptyState;
+  const empty =
+    EmptyState || suggestions?.length ? (
+      <div className="pi-empty" data-slot="empty-state">
+        {EmptyState ? (
+          <EmptyState {...slotProps} />
+        ) : (
+          <p className="pi-note">{t("chat.empty")}</p>
+        )}
+        {!!suggestions?.length && (
+          <ul className="pi-suggestions" aria-label={t("chat.suggestions")}>
+            {suggestions.map((suggestion) => (
+              <li key={suggestion.label}>
+                <button
+                  type="button"
+                  className="pi-button"
+                  data-quiet=""
+                  data-testid="suggestion"
+                  disabled={!suggestion.onSelect && !chat.canSend}
+                  onClick={() => {
+                    if (suggestion.onSelect) return suggestion.onSelect();
+                    // The button leaves with the empty conversation. The field is where the user goes on.
+                    input.current?.focus();
+                    void sendText(suggestion.text ?? suggestion.label);
+                  }}
+                >
+                  {suggestion.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    ) : undefined;
 
   const settings =
     features.settings !== false &&
@@ -314,12 +399,13 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
         data-layout={layout}
         lang={language}
       >
-        {floating && (
+        {floating && features.launcher !== false && (
           <button
             ref={launcher}
             type="button"
             className="pi-launcher"
-            part="launcher"
+            // Parts the page can style: whether a run is going, and whether it waits for the user.
+            part={`launcher${chat.running ? " launcher-busy" : ""}${waiting ? " launcher-waiting" : ""}`}
             data-testid="chat-launcher"
             aria-expanded={open}
             aria-label={t(open ? "chat.close" : "chat.open")}
@@ -387,6 +473,11 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                 >
                   {t(`status.${chat.status}`)}
                 </span>
+              )}
+              {view === "chat" && HeaderActions && (
+                <div className="pi-header-actions" data-slot="header-actions">
+                  <HeaderActions {...slotProps} />
+                </div>
               )}
               {view === "chat" && (
                 <button
@@ -486,6 +577,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                     interactive={chat.canSend}
                     onAction={act}
                     attachment={attachment}
+                    empty={empty}
+                    afterAnswer={slots?.afterAnswer}
+                    send={sendText}
                   />
                   {can("resume") && (
                     <ResumeRun

@@ -75,6 +75,16 @@ const labels = {
     en: "This is the offline demo model, which knows a few phrases only. Add your own model provider and key with the gear at the top of the assistant.",
   },
   "assistant.ask": { "zh-CN": "问助手", en: "Ask the assistant" },
+  "assistant.close": { "zh-CN": "关闭助手", en: "Close the assistant" },
+  "assistant.used": { "zh-CN": "用到的工具：", en: "Tools used: " },
+  "assistant.suggest.read": {
+    "zh-CN": "这个工具是做什么的？",
+    en: "What does this tool do?",
+  },
+  "assistant.suggest.open": {
+    "zh-CN": "打开 JSON 工具",
+    en: "Open the JSON tool",
+  },
   "assistant.failed": {
     "zh-CN": "助手没有启动：",
     en: "The assistant did not start: ",

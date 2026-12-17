@@ -212,6 +212,37 @@ then, anything may change between minor versions.
   profile. Six new messages in both catalogs: `providers.details`,
   `providers.detailsModel`, `providers.images`, `providers.reasoning`,
   `providers.maxTokens` and `providers.detailsHint`.
+- Slots for an application's own content in the chat, so that it can keep
+  features of its own assistant. `slots.emptyState` replaces the note of an
+  empty conversation, `slots.afterAnswer` draws below each answer once its run
+  has ended, and `slots.headerActions` sits in the header before the chat's own
+  buttons. They take data, never markup: the header and the empty
+  conversation get `{ sessionId, status, waiting, send }`, and the slot below
+  an answer gets the answer, the messages of its turn with the tool results,
+  whether it is the latest, and `send`. An answer's slot is drawn again only
+  when those changed. `suggestions` adds buttons to an empty conversation,
+  each of which sends its `text`, or its label, as the user's message, or calls
+  its `onSelect`. In React each slot is a component, given to `Chat`. With
+  `mountChat` and `<pi-web-chat>` it is a function that fills an element, like
+  a renderer, and a control in it keeps the focus when it is drawn again.
+  `@pi-web/ui-react` exports `ChatSlots`, `SlotProps`, `AnswerSlotProps`,
+  `ChatSuggestion` and `ChatState`, and `@pi-web/chat` exports `DomSlots`.
+  The slots and suggestions add 1.0 kB gzipped to the chat's first load, now
+  91.3 kB of the 92 kB budget, which stays where it was.
+- What the chat is doing, for a launcher of the application's own.
+  `onStateChange` is called with `{ sessionId, status, waiting }`, and
+  `<pi-web-chat>` sends the same as the `pi-state-change` event. The corner
+  button of the floating layout is also the part `launcher-busy` while a run is
+  going and `launcher-waiting` while a tool waits for the user's answer, and
+  `features.launcher: false` leaves it out.
+- The web example uses the slots. The embed page shows a note and two
+  suggestions in an empty conversation, how much of the document each answer
+  read, and a header button that asks for a summary. The tool site suggests
+  questions, names the tools each answer used with links to them, and has a
+  button in the chat's header that closes the panel. The browser checks click
+  the suggestions, read the slots, check that an earlier answer's slot is not
+  drawn again, that a header button keeps the focus, and the element's state
+  events.
 - Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
   and `pnpm screenshots`, which retakes them from the built web example with
   the offline demo model, at a fixed size, clock and time zone, as WebP.

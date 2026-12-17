@@ -1,10 +1,13 @@
 import {
+  type AnswerSlotProps,
   type ApprovalProps,
   type ChatOptions,
+  type ChatSlots,
   ChatView,
   chatRoot,
   type PartProps,
   type PartRenderers,
+  type SlotProps,
   type TextPart,
   type ThinkingPart,
   type ToolProps,
@@ -14,6 +17,7 @@ import {
   type ComponentType,
   createElement,
   createRef,
+  memo,
   useEffect,
   useRef,
 } from "react";
@@ -21,11 +25,11 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 /**
- * Draws one part into an element. It is called again whenever the part
- * changes, for example with each piece of a streaming reply, after the
- * function it returned last time has run. The element is emptied in between.
- * Write text with `textContent`: the part is model output and must not be
- * parsed as HTML.
+ * Draws one part, or one slot, into an element. It is called again whenever
+ * what it is given changes, for example with each piece of a streaming reply,
+ * after the function it returned last time has run. The element is emptied in
+ * between. Write text with `textContent`: a part is model output and must not
+ * be parsed as HTML.
  */
 export type DomRenderer<P> = (
   element: HTMLElement,
@@ -54,8 +58,26 @@ export interface DomRenderers {
   approval?: DomRenderer<ApprovalProps>;
 }
 
-export interface MountOptions extends Omit<ChatOptions, "renderers"> {
+/**
+ * Places in the chat for the page's own content, as functions that fill an
+ * element. The element is in the chat's shadow root: style what you put there
+ * with a `part` name and `::part()` from the page.
+ */
+export interface DomSlots {
+  /** An empty conversation, in place of the note that invites a first message. */
+  emptyState?: DomRenderer<SlotProps>;
+  /**
+   * Below each answer once its run has ended. `turn` holds the tool results,
+   * which are tool output: write what you take from them as text.
+   */
+  afterAnswer?: DomRenderer<AnswerSlotProps>;
+  /** The header, before the chat's own buttons. */
+  headerActions?: DomRenderer<SlotProps>;
+}
+
+export interface MountOptions extends Omit<ChatOptions, "renderers" | "slots"> {
   renderers?: DomRenderers;
+  slots?: DomSlots;
   /**
    * The nonce of the page's Content Security Policy. Needed only in a browser
    * without constructable stylesheets.
@@ -73,28 +95,50 @@ export interface ChatHandle extends ViewHandle {
 
 // One component per function, so that React keeps the element between draws.
 const wrapped = new WeakMap<DomRenderer<never>, ComponentType<never>>();
+const FOCUSABLE = "a[href],button,input,select,textarea,[tabindex]";
+const controls = (element: HTMLElement) => [
+  ...element.querySelectorAll<HTMLElement>(FOCUSABLE),
+];
 
 function component<P extends object>(render: DomRenderer<P>): ComponentType<P> {
   const known = wrapped.get(render as DomRenderer<never>);
   if (known) return known as unknown as ComponentType<P>;
-  function DomPart(props: P) {
+  // Drawn again only when what it is given changed.
+  const DomPart = memo(function DomPart(props: P) {
     const ref = useRef<HTMLDivElement>(null);
+    // The control that had the focus when the element was emptied, by
+    // position, so that drawing again does not take the focus away.
+    const focused = useRef(-1);
     useEffect(() => {
       const element = ref.current;
       if (!element) return;
       const cleanup = render(element, props);
+      controls(element)[focused.current]?.focus();
       return () => {
+        const active = (element.getRootNode() as Document | ShadowRoot)
+          .activeElement as HTMLElement | null;
+        focused.current = active ? controls(element).indexOf(active) : -1;
         cleanup?.();
         element.replaceChildren();
       };
     });
     return createElement("div", { ref, "data-custom-part": "" });
-  }
+  });
   wrapped.set(
     render as DomRenderer<never>,
     DomPart as unknown as ComponentType<never>,
   );
-  return DomPart;
+  return DomPart as unknown as ComponentType<P>;
+}
+
+/** The slots as components. Exported for the tests, not from the package. */
+export function slotsOf(dom: DomSlots | undefined): ChatSlots | undefined {
+  if (!dom) return undefined;
+  return Object.fromEntries(
+    Object.entries(dom).flatMap(([name, render]) =>
+      render ? [[name, component(render as DomRenderer<never>)]] : [],
+    ),
+  );
 }
 
 function renderersOf(dom: DomRenderers | undefined): PartRenderers | undefined {
@@ -142,13 +186,19 @@ export function mountChat(element: Element, options: MountOptions): ChatHandle {
   // The renderers are converted once per set, so that an update of another option keeps them.
   let dom = current.renderers;
   let renderers = renderersOf(dom);
+  let domSlots = current.slots;
+  let slots = slotsOf(domSlots);
   const draw = () => {
     if (current.renderers !== dom) {
       dom = current.renderers;
       renderers = renderersOf(dom);
     }
-    const { renderers: _dom, nonce: _nonce, ...rest } = current;
-    return createElement(ChatView, { ...rest, renderers, ref: view });
+    if (current.slots !== domSlots) {
+      domSlots = current.slots;
+      slots = slotsOf(domSlots);
+    }
+    const { renderers: _dom, slots: _slots, nonce: _nonce, ...rest } = current;
+    return createElement(ChatView, { ...rest, renderers, slots, ref: view });
   };
   // Drawn at once, so that the handle works as soon as it is returned.
   flushSync(() => root.render(draw()));

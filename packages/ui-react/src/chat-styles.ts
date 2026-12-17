@@ -91,6 +91,7 @@ export const chatStyles = `
 }
 .pi-status { font-size: 0.85em; color: var(--_muted); white-space: nowrap; }
 .pi-status[data-status="failed"], .pi-status[data-status="interrupted"] { color: var(--_danger); }
+.pi-header-actions, .pi-header-actions > [data-custom-part] { display: flex; align-items: center; gap: 6px; }
 .pi-icon {
   display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; padding: 0;
   cursor: pointer; border: 0; border-radius: 6px; background: none; color: var(--_muted) !important;
@@ -141,6 +142,9 @@ export const chatStyles = `
 .pi-session-edit input { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--_border); border-radius: 6px; background: var(--_bg); }
 .pi-session-edit p { flex-basis: 100%; margin: 0; }
 .pi-note { margin: 0; padding: 10px 12px; color: var(--_muted); }
+.pi-suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 12px 12px; padding: 0; list-style: none; }
+.pi-suggestions .pi-button { white-space: normal; text-align: start; }
+.pi-after-answer { margin-top: 8px; }
 
 .pi-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .pi-main-body { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }

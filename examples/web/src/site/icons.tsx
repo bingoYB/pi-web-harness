@@ -66,6 +66,12 @@ export const AutoIcon = () => (
     <path d="M8 21h8M12 17v4" />
   </Svg>
 );
+export const CloseIcon = () => (
+  <Svg>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+);
+
 export const CopyIcon = () => (
   <Svg size={16}>
     <rect x="9" y="9" width="11" height="11" rx="2" />

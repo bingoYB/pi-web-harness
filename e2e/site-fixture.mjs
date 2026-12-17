@@ -115,12 +115,32 @@ export async function checkSite(page, baseUrl) {
     "true",
   );
 
+  // A new conversation offers what the assistant can do. A suggestion sends
+  // its words, and below the answer the site names the tools it used.
+  await page.getByTestId("chat-new").click();
+  assert.deepEqual(await page.getByTestId("suggestion").allTextContents(), [
+    "这个工具是做什么的？",
+    "打开 JSON 工具",
+  ]);
+  let previous = await status(page).getAttribute("data-run");
+  await page.getByTestId("suggestion").first().click();
+  await settle(page, previous);
+  await page
+    .locator('[data-role="user"]')
+    .filter({ hasText: "这个工具是做什么的？" })
+    .waitFor();
+  const used = page
+    .locator('[data-slot="after-answer"] [data-testid="tools-used"]')
+    .last();
+  assert.equal(await used.textContent(), "用到的工具：JSON 格式化与校验");
+  assert.equal(await used.locator("a").getAttribute("href"), "#/json");
+
   // The tool finds the mistake; the assistant reads the tool without asking.
   const broken = '{"name": "Pi",\n  "tools": ["json",]\n}';
   await input(page).fill(broken);
   await page.locator('[data-testid="tool-status"][data-ok="false"]').waitFor();
   assert.match(await page.getByTestId("tool-status").textContent(), /第 2 行/);
-  let previous = await ask(page, "这段 JSON 哪里有错？", { chip: true });
+  previous = await ask(page, "这段 JSON 哪里有错？", { chip: true });
   await settle(page, previous);
   assert.equal(await approvals(page).count(), 0, "reading asks nothing");
   await page
@@ -275,6 +295,17 @@ export async function checkSite(page, baseUrl) {
   await page.locator("#assistant").waitFor({ state: "hidden" });
   await page.keyboard.press("Enter");
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await page.getByTestId("prompt").waitFor();
+  // The site's own button in the chat's header closes the panel, and gives
+  // the focus to the button that opens it again.
+  await page.getByTestId("assistant-close").click();
+  await page.locator("#assistant").waitFor({ state: "hidden" });
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.dataset.testid),
+    "assistant-toggle",
+  );
+  await toggle.click();
   await page.getByTestId("prompt").waitFor();
 }
 

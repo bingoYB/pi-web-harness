@@ -1,10 +1,14 @@
 export type {
+  AnswerSlotProps,
   ApprovalProps,
   ChatFeatures,
+  ChatState,
+  ChatSuggestion,
   Locale,
   MessageKey,
   Messages,
   PartProps,
+  SlotProps,
   TextPart,
   ThinkingPart,
   ToolCallPart,
@@ -20,6 +24,7 @@ export {
   type ChatHandle,
   type DomRenderer,
   type DomRenderers,
+  type DomSlots,
   type MountOptions,
   mountChat,
 } from "./mount.js";

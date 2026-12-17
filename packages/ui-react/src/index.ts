@@ -52,6 +52,13 @@ export type {
 export { ResumeRun, type ResumeRunProps } from "./resume.js";
 export { SessionList, type SessionListProps } from "./session-list.js";
 export { adoptChatStyles, chatRoot } from "./shadow.js";
+export type {
+  AnswerSlotProps,
+  ChatSlots,
+  ChatState,
+  ChatSuggestion,
+  SlotProps,
+} from "./slots.js";
 export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
 export { useChat, useHostInfo } from "./use-chat.js";
 export {

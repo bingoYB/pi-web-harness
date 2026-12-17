@@ -96,6 +96,32 @@ mountChat(element, {
 });
 ```
 
+The page's own content goes in fixed places the same way: `slots` takes
+functions that fill an element, for an empty conversation (`emptyState`),
+below each answer (`afterAnswer`) and the header (`headerActions`).
+`suggestions` are buttons in an empty conversation that send their text.
+
+```ts
+mountChat(element, {
+  client,
+  suggestions: [{ label: "Summarize this page" }],
+  slots: {
+    headerActions(element, { send, status }) {
+      const button = document.createElement("button");
+      button.setAttribute("part", "summarize"); // styled with #assistant::part(summarize)
+      button.textContent = status === "running" ? "Working…" : "Summarize";
+      button.addEventListener("click", () => send("Summarize this page"));
+      element.append(button);
+    },
+  },
+});
+```
+
+The slot below an answer gets the answer and the messages of its turn, with
+your tools' results. They are untrusted: write them with `textContent`.
+`<pi-web-chat>` sends `pi-state-change` when a run starts or ends, for a
+launcher of the page's own.
+
 ## 4. Or draw it yourself
 
 Everything the chat does goes through the client, and so can you.

@@ -216,6 +216,37 @@ Colour, type and radius cross the shadow boundary through custom properties:
 next to the model: your harness's default, off, low, medium or high. It shows
 for a model that reasons, on a host that takes a level.
 
+Your own content goes in fixed places: `slots` for an empty conversation,
+below each answer and the header, and `suggestions` for buttons in an empty
+conversation. The slot below an answer gets the answer and the messages of its
+turn, with your tools' results, so it can show what they found:
+
+```tsx
+import type { AnswerSlotProps } from "@pi-web/ui-react";
+
+function Sources({ turn }: AnswerSlotProps) {
+  const searched = turn
+    .flatMap((message) => message.parts)
+    .some((part) => part.type === "tool-result" && part.name === "search");
+  // Tool output is untrusted: draw it as text.
+  return searched ? <p part="sources">From your search</p> : null;
+}
+
+// Once, outside the component, so the chat keeps what it drew.
+const slots = { afterAnswer: Sources };
+
+<Chat
+  client={client}
+  slots={slots}
+  suggestions={[{ label: "Summarize this document" }]}
+/>;
+```
+
+The slots are inside the shadow root: style them with
+`.assistant::part(sources)`. `onStateChange` tells your own launcher whether a
+run is going or waits for the user, and `features={{ launcher: false }}` hides
+the chat's.
+
 The full list of options, custom properties and parts is in
 [packages/ui-react](../../packages/ui-react).
 

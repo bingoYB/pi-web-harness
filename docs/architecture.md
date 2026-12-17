@@ -1804,7 +1804,10 @@ The design holds to these rules:
   high. The settings also hide themselves on a
   host that has no provider registry. A handle lets the application open and
   close the window, send a message as the user, start a new session or select
-  one.
+  one. An application with a launcher of its own switches off the corner
+  button of the floating layout. `onStateChange` tells it whether a run is
+  going and whether a tool waits for the user's answer, and the corner button
+  shows the same through its part names.
 - **Parts are drawn through a registry.** `renderers` replaces the drawing of
   text, of thinking, of every tool call, or of the calls of one tool by name,
   which is how an application shows its own card for one of its tools. A tool
@@ -1817,6 +1820,16 @@ The design holds to these rules:
   which does nothing until it can. In React a renderer is a component. With
   `mountChat` it is a function that fills an element. The registry is also
   where A2UI will plug in.
+- **The application's own content has fixed places.** `slots` puts it in an
+  empty conversation, below each answer once its run has ended, and in the
+  header. `suggestions` adds buttons to an empty conversation, each of which
+  sends its text as the user's message or calls the application. A slot is
+  given data, never markup. The one below an answer gets the answer and the
+  messages of its turn, tool results included, which is where the application
+  finds what its tools returned, and it is drawn again only when they changed.
+  Like a renderer, a slot is a component in React and a function that fills an
+  element with `mountChat`. Its content is inside the shadow root, so the page
+  styles it through the `part` names it gives its elements.
 - **It loads in pieces.** Reply formatting, code highlighting and the settings
   are separate chunks, loaded on first use. A script in CI holds the first load
   of `@pi-web/chat` to a budget, currently 92 kB gzipped, of which about 60 kB
@@ -1835,13 +1848,13 @@ The design holds to these rules:
 
 What crosses the shadow boundary:
 
-| Kind             | Names                                                                                                                                                                                                                      |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Colours          | `--pi-color-bg`, `-surface`, `-text`, `-muted`, `-border`, `-accent`, `-on-accent`, `-danger`, `-user`, `-code`, `-token-string`, `-token-number`, `-token-keyword`. Each has a twin ending in `-dark` for the dark theme. |
-| Type and shape   | `--pi-font`, `--pi-font-mono`, `--pi-font-size`, `--pi-radius`                                                                                                                                                             |
-| Placement        | `--pi-z-index` for the floating window, `--pi-max-height` for an inline chat in an element without a height                                                                                                                |
-| Parts (`::part`) | `launcher`, `window`, `header`, `sidebar`, `transcript`, `composer`                                                                                                                                                        |
-| Scheme           | `theme` is `light`, `dark` or `auto`, which follows `prefers-color-scheme`                                                                                                                                                 |
+| Kind             | Names                                                                                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Colours          | `--pi-color-bg`, `-surface`, `-text`, `-muted`, `-border`, `-accent`, `-on-accent`, `-danger`, `-user`, `-code`, `-token-string`, `-token-number`, `-token-keyword`. Each has a twin ending in `-dark` for the dark theme.                             |
+| Type and shape   | `--pi-font`, `--pi-font-mono`, `--pi-font-size`, `--pi-radius`                                                                                                                                                                                         |
+| Placement        | `--pi-z-index` for the floating window, `--pi-max-height` for an inline chat in an element without a height                                                                                                                                            |
+| Parts (`::part`) | `launcher`, `window`, `header`, `sidebar`, `transcript`, `composer`. The launcher is also `launcher-busy` during a run and `launcher-waiting` while a question waits for the user. Elements in a slot carry the part names the application gives them. |
+| Scheme           | `theme` is `light`, `dark` or `auto`, which follows `prefers-color-scheme`                                                                                                                                                                             |
 
 Every label comes from a message catalog that ships in English and Simplified
 Chinese. `locale` picks the language, and `auto` follows the browser.
@@ -1858,6 +1871,7 @@ What the window contains:
 | Composer   | Multi-line input, send and stop, model picker, images chosen or pasted, input while a run is going, a thinking level behind a flag                                                                 | Files other than images |
 | Approvals  | A prompt above the composer: the host's words for the call, the arguments as text, allow, allow in this chat, don't allow, until when it waits. Or the application's own card.                     |                         |
 | Settings   | Providers, keys, connection test, models, default model                                                                                                                                            |                         |
+| Slots      | The application's content in an empty conversation, below each answer and in the header, and suggestions that send their text                                                                      |                         |
 
 Pi Web's file browser, Git views, terminal and plugin management depend on a
 server and a file system. They have no counterpart here.

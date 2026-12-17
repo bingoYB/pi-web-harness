@@ -220,12 +220,41 @@ export async function checkIsolation(page, url) {
   );
 }
 
+const focused = (locator) =>
+  locator.evaluate(
+    (element) => element.getRootNode().activeElement === element,
+  );
+
 /** A page without a framework: one call mounts the chat, and the handle drives it. */
 export async function checkEmbed(page, url) {
   await page.goto(`${url}/embed.html`);
   const marker = "Embed marker 6405";
   await page.getByTestId("document").fill(marker);
-  await completeRun(page, marker, { toolResult: false });
+  // An empty conversation shows the page's own note and its suggestions.
+  await page.getByTestId("chat-new").click();
+  const empty = page.locator('[data-slot="empty-state"]');
+  await empty
+    .locator('[part="welcome"]')
+    .filter({ hasText: "我会先读取上面的文档" })
+    .waitFor();
+  assert.deepEqual(await page.getByTestId("suggestion").allTextContents(), [
+    "读取当前文档",
+    "这份文档讲了什么？",
+  ]);
+  // A suggestion sends its text as the user's message, and the slot is gone.
+  await page.getByTestId("suggestion").last().click();
+  await page
+    .locator('[data-role="user"]')
+    .filter({ hasText: "读取当前文档，告诉我它讲了什么" })
+    .waitFor();
+  assert.equal(await empty.count(), 0);
+  await page
+    .locator('[data-testid="run-status"][data-status="completed"]')
+    .waitFor({ state: "attached", timeout: 20000 });
+  assert.match(
+    await page.locator('[data-role="assistant"]').last().textContent(),
+    new RegExp(marker),
+  );
   // The page's own renderer drew the tool call, with plain DOM calls, from
   // the details the tool handed to clients.
   assert.equal(
@@ -233,6 +262,15 @@ export async function checkEmbed(page, url) {
     `已读取当前文档，共 ${marker.length} 个字符，1 行。`,
   );
   assert.equal(await page.locator('[data-part="tool-result"]').count(), 0);
+  // Below the answer, what the page made of the tool's result in that turn.
+  const sources = page.locator(
+    '[data-slot="after-answer"] [data-testid="answer-source"]',
+  );
+  assert.equal(await sources.count(), 1);
+  assert.match(
+    await sources.first().textContent(),
+    /^来源：当前文档，读取时共 \d+ 个字符$/,
+  );
 
   // The handle sends as the user would.
   const before = await page.locator('[data-role="user"]').count();
@@ -248,6 +286,33 @@ export async function checkEmbed(page, url) {
   await page
     .locator('[data-testid="run-status"][data-status="completed"]')
     .waitFor({ state: "attached" });
+  await sources.nth(1).waitFor();
+  assert.equal(await sources.count(), 2);
+  // Marked, to see that a later run does not draw it again.
+  await sources.first().evaluate((element) => {
+    element.dataset.kept = "";
+  });
+
+  // A button of the page's own in the header sends, and keeps the focus
+  // while the chat draws it again for each change of state.
+  const summarize = page.locator(
+    '[data-slot="header-actions"] [data-testid="summarize"]',
+  );
+  await summarize.click();
+  await page
+    .locator('[data-role="user"]')
+    .filter({ hasText: "请提取当前文档的要点" })
+    .waitFor();
+  await page
+    .locator('[data-testid="run-status"][data-status="completed"]')
+    .waitFor({ state: "attached", timeout: 20000 });
+  await sources.nth(2).waitFor();
+  assert.ok(await focused(summarize), "the header button kept the focus");
+  assert.equal(
+    await sources.first().getAttribute("data-kept"),
+    "",
+    "an earlier answer's slot was drawn again",
+  );
 
   // Every label comes from the catalog: another language, then one label of the application's own.
   assert.equal(
@@ -263,28 +328,58 @@ export async function checkEmbed(page, url) {
     window.chat.update({ messages: { "composer.send": "Ask the page" } }),
   );
   await page.getByTestId("send").filter({ hasText: "Ask the page" }).waitFor();
-  // The transcript kept its place through both updates.
-  assert.equal(await page.getByTestId("document-card").count(), 2);
+  // The transcript kept its place through both updates, and so did the slots.
+  assert.equal(await page.getByTestId("document-card").count(), 3);
+  assert.equal(await sources.count(), 3);
+  await summarize.waitFor();
 
   await page.evaluate(() => window.chat.unmount());
   assert.equal(await page.getByTestId("prompt").count(), 0);
 }
 
-/** The custom element: attributes, the client property, methods and its event. */
+/** The custom element: attributes, the client property, methods and its events. */
 export async function checkElement(page, url) {
   await page.goto(`${url}/element.html`);
   await page.evaluate(() => {
     window.opened = [];
-    document
-      .querySelector("pi-web-chat")
-      .addEventListener("pi-open-change", (event) =>
-        window.opened.push(event.detail.open),
-      );
+    window.states = [];
+    const element = document.querySelector("pi-web-chat");
+    element.addEventListener("pi-open-change", (event) =>
+      window.opened.push(event.detail.open),
+    );
+    // What a launcher of the page's own would follow, with the corner button's part names.
+    element.addEventListener("pi-state-change", (event) =>
+      window.states.push({
+        ...event.detail,
+        part: element.shadowRoot
+          .querySelector('[data-testid="chat-launcher"]')
+          ?.getAttribute("part"),
+      }),
+    );
   });
   const marker = "Element marker 2290";
   await page.getByTestId("document").fill(marker);
   await completeRun(page, marker);
   assert.deepEqual(await page.evaluate(() => window.opened), [true]);
+  const states = await page.evaluate(() => window.states);
+  assert.ok(
+    states.some(
+      (state) =>
+        state.status === "running" &&
+        state.part === "launcher launcher-busy" &&
+        state.sessionId,
+    ),
+    `the chat said it was busy: ${JSON.stringify(states)}`,
+  );
+  assert.deepEqual(
+    { ...states.at(-1), sessionId: Boolean(states.at(-1).sessionId) },
+    {
+      sessionId: true,
+      status: "completed",
+      waiting: false,
+      part: "launcher",
+    },
+  );
   assert.equal(
     await page.locator("pi-web-chat").evaluate((el) => el.hasAttribute("open")),
     true,
@@ -305,6 +400,13 @@ export async function checkElement(page, url) {
     .locator('[data-role="assistant"]')
     .filter({ hasText: marker })
     .first()
+    .waitFor();
+
+  // The suggestions set through the `options` property, in a new conversation.
+  await page.getByTestId("chat-new").click();
+  await page
+    .getByTestId("suggestion")
+    .filter({ hasText: "读取当前文档" })
     .waitFor();
 
   await page.locator("pi-web-chat").evaluate((element) => element.remove());
@@ -364,11 +466,6 @@ export async function checkStrictCsp(context, url) {
     await page.close();
   }
 }
-
-const focused = (locator) =>
-  locator.evaluate(
-    (element) => element.getRootNode().activeElement === element,
-  );
 
 /** Everything a pointer can do, done with the keyboard alone. */
 export async function checkKeyboard(page, url) {

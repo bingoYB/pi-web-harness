@@ -326,6 +326,32 @@ main:focus {
   min-height: 0;
   --pi-max-height: none;
 }
+/* The site's own content in the chat's slots. It is inside the chat's shadow
+   root, so these rules reach it through its part names. */
+.assistant-chat::part(close-panel) {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.assistant-chat::part(close-panel):hover {
+  background: var(--border);
+  color: var(--text);
+}
+.assistant-chat::part(tools-used) {
+  margin: 0;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.assistant-chat::part(tools-used-link) {
+  color: var(--accent);
+}
 .assistant-note {
   margin: 0;
   padding: 8px 12px;
