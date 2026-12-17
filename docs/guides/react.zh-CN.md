@@ -86,8 +86,9 @@ export const harness = await createWebHarness({
 [接入模型](../../README.zh-CN.md#接入模型)中描述的网关方式。
 
 模型只有在被要求时才会先推理再回答。给 harness 传 `thinkingLevel`，例如 `"medium"`，
-作为没有自己指定级别的运行的默认值。只有配置里写明 `reasoning: true` 的模型才会被要求推理：
-用户在设置里按 id 添加的模型是 `false`，所以由你的代码用 `client.providers.put` 标出你知道会推理的模型。
+作为没有自己指定级别的运行的默认值。只有会推理的模型才会被要求推理：配置写明 `reasoning: true`，
+或者端点的模型列表写明它会推理。用户按 id 添加的模型是 `false`，直到用户在设置里勾选，
+或者由你的代码用 `client.providers.put` 标出你知道会推理的模型。
 任务在 `prepare` 的返回值里用 `thinkingLevel` 要求推理，不采用 harness 的级别。
 每种端点收到什么，见[架构文档 8.5 节](../architecture.zh-CN.md#85-推理)。
 

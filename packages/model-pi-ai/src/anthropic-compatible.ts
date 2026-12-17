@@ -17,6 +17,7 @@ export const anthropicCompatible: EndpointKind = {
         "anthropic-dangerous-direct-browser-access": "true",
         ...(request.apiKey ? { "x-api-key": request.apiKey } : {}),
       }),
+      "anthropic",
     );
   },
 };

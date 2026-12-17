@@ -11,13 +11,19 @@
 //   AI_MODEL     The model id the endpoint knows.
 //   AI_KEY       The API key. Leave it unset for an endpoint that needs none.
 //   AI_KIND      `openai-compatible` (default) or `anthropic-compatible`.
-//   AI_IMAGES    `0` to skip the image check for a model that reads only text.
+//   AI_IMAGES    `0` to skip the image checks for a model that reads only text.
 //   AI_REASONING `0` to skip the reasoning checks for a model that does not
 //                reason. Otherwise the model is also added as one that does.
 //
+// The model is added three times. The main profile says what it reads and
+// that it does not reason, so most checks do not depend on the endpoint's
+// model list. A second says it reasons. A third sets only an output cap, so
+// what the model reads and whether it reasons come from the endpoint's list.
+// The checks on the third skip where the list says nothing.
+//
 // Without AI_ENDPOINT and AI_MODEL it prints that it skipped and exits 0. It
 // is not part of `pnpm check` or CI: it needs a key and it costs tokens, about
-// 35 small model requests. It runs in Node, against the built packages, with
+// 37 small model requests. It runs in Node, against the built packages, with
 // IndexedDB from fake-indexeddb, the way the unit tests run the host.
 //
 // `--browser` also opens the web example's tools page in Chrome, from the
@@ -234,6 +240,8 @@ const PROVIDER = "live";
 const WRONG_KEY_PROVIDER = "live-wrong-key";
 /** The same endpoint and key, with the model marked as one that reasons. */
 const REASONING_PROVIDER = "live-reasoning";
+/** The same endpoint and key, with only a cap set: the rest is what the endpoint lists. */
+const LISTED_PROVIDER = "live-listed";
 /** Made up. It has nothing to do with the real key. */
 const WRONG_KEY = "pi-web-live-test-made-up-key-0000";
 const UNKNOWN_MODEL = "pi-web-live-test-no-such-model";
@@ -398,7 +406,9 @@ async function configure(client, extraModels = []) {
       {
         id: config.model,
         maxTokens: RUN_MAX_TOKENS,
-        ...(config.images ? { input: ["text", "image"] } : {}),
+        // Said here, these win over what the endpoint's list says.
+        input: config.images ? ["text", "image"] : ["text"],
+        reasoning: false,
       },
       ...extraModels,
     ],
@@ -1031,8 +1041,11 @@ await scenario("error: wrong model id", async () => {
   return `not added: ${unlisted.code}; test: ${test.reason} (HTTP ${test.status}); run: ${session.run.error.code} "${short(session.run.error.message, 60)}"`;
 });
 
-await scenario("image input", async () => {
-  if (!config.images) skip("AI_IMAGES=0");
+/**
+ * A run with a green image, asked for its color. It skips when the endpoint
+ * refuses the image, and returns the session and the answer.
+ */
+async function askColor(target) {
   const { id } = await client.sessions.create();
   const watching = watch(client, id);
   const { id: runId } = await client.runs.start({
@@ -1045,18 +1058,25 @@ await scenario("image input", async () => {
         name: "green.png",
       },
     ],
+    ...(target ? { model: target } : {}),
   });
   const session = await watching.ended(runId);
   watching.off();
   if (session.run.status === "failed")
     skip(`the endpoint refused the image: ${session.run.error?.message}`);
   assert.equal(session.run.status, "completed");
+  const answer = textOf(lastAssistant(session));
+  assert.ok(/green/i.test(answer), `answer: "${short(answer)}"`);
+  return { id, session, answer };
+}
+
+await scenario("image input", async () => {
+  if (!config.images) skip("AI_IMAGES=0");
+  const { id, session, answer } = await askColor();
   const image = session.messages[0].parts.find((part) => part.type === "image");
   assert.ok(image, "the transcript does not name the image");
   const stored = await client.attachments.get(id, image.attachmentId);
   assert.equal(stored.mediaType, "image/png");
-  const answer = textOf(lastAssistant(session));
-  assert.ok(/green/i.test(answer), `answer: "${short(answer)}"`);
   return `answer: "${short(answer)}"`;
 });
 
@@ -1152,11 +1172,69 @@ await scenario("thinking level on a task", async () => {
 
 await scenario("thinking level on a model that does not reason", async () => {
   if (!config.reasoning) skip("AI_REASONING=0");
-  // The main provider's profile does not say `reasoning: true`, so a level
-  // must not reach the endpoint, and asking for one is no error.
+  // The main provider's profile says `reasoning: false`, whatever the
+  // endpoint lists, so a level must not reach the endpoint, and asking for one
+  // is no error.
   const run = await reasonRun("Say OK.", { model, thinkingLevel: "medium" });
   assert.deepEqual(run.sent, {}, `sent: ${fields(run.sent)}`);
   return `no reasoning field sent; answer "${short(run.answer, 20)}"`;
+});
+
+// --- What the endpoint's model list says ----------------------------------
+
+const listedModel = { providerId: LISTED_PROVIDER, modelId: config.model };
+/** The model as the registry sees it from the third profile and the list. */
+let listed;
+
+await scenario("a model as the endpoint's list describes it", async () => {
+  await client.providers.put({
+    id: LISTED_PROVIDER,
+    name: "Live endpoint, as listed",
+    kind: config.kind,
+    baseUrl: config.endpoint,
+    models: [{ id: config.model, maxTokens: RUN_MAX_TOKENS }],
+  });
+  if (config.key)
+    await client.providers.setCredential(LISTED_PROVIDER, config.key);
+  const list = await client.models.list({
+    providerId: LISTED_PROVIDER,
+    refresh: true,
+  });
+  listed = list.find((one) => one.id === config.model);
+  assert.ok(listed, "the profile's model is missing from the list");
+  assert.equal(listed.maxTokens, RUN_MAX_TOKENS, "the profile's cap wins");
+  const images = list.filter((one) => one.input.includes("image")).length;
+  const reasons = list.filter((one) => one.reasoning).length;
+  return `the model: input ${listed.input.join("+")}, reasoning ${listed.reasoning}, window ${listed.contextWindow}; of ${list.length} models, ${images} read images and ${reasons} reason`;
+});
+
+await scenario(
+  "image input to a model the list says reads images",
+  async () => {
+    if (!config.images) skip("AI_IMAGES=0");
+    if (!listed?.input.includes("image"))
+      skip("the endpoint's list does not say that the model reads images");
+    const { answer } = await askColor(listedModel);
+    return `nothing marked by hand; answer: "${short(answer)}"`;
+  },
+);
+
+await scenario("thinking level on a model the list says reasons", async () => {
+  if (!config.reasoning) skip("AI_REASONING=0");
+  if (!listed?.reasoning)
+    skip("the endpoint's list does not say that the model reasons");
+  const run = await reasonRun("What is 12 × 12? Reply with the number only.", {
+    model: listedModel,
+    thinkingLevel: "low",
+  });
+  assert.ok(
+    Object.keys(run.sent).length > 0,
+    "the request with a level had no reasoning field",
+  );
+  assert.ok(/144/.test(run.answer), `answer: "${short(run.answer)}"`);
+  reasoned.asked++;
+  if (run.thought) reasoned.streamed++;
+  return `nothing marked by hand; "low": ${fields(run.sent)}; answer "${short(run.answer, 20)}"`;
 });
 
 await scenario("thinking parts", async () => {

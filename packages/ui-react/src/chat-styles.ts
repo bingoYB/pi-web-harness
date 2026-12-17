@@ -338,6 +338,9 @@ export const chatStyles = `
 }
 .pi-settings .pi-provider[aria-pressed="true"] { border-color: var(--_accent); background: var(--_user); font-weight: 600; }
 .pi-provider-form { margin: 0 0 12px; padding: 10px; border: 1px solid var(--_border); border-radius: 8px; }
+.pi-settings fieldset { margin: 0 0 10px; padding: 4px 10px 0; border: 1px solid var(--_border); border-radius: 6px; }
+.pi-settings legend { padding: 0 4px; color: var(--_muted); font-size: 0.9em; }
+.pi-settings .pi-check { flex-direction: row; align-items: center; gap: 6px; color: var(--_text); }
 .pi-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin: 0 0 10px; }
 .pi-settings p { margin: 0 0 10px; overflow-wrap: anywhere; }
 .pi-settings p[data-ok="true"] { color: var(--_accent); }

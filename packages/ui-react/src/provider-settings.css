@@ -111,6 +111,27 @@
   padding-top: 0.8rem;
   border-top: 1px solid #c6d3cc;
 }
+.pi-settings fieldset {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0.5rem 0.8rem 0.8rem;
+  border: 1px solid #c6d3cc;
+  border-radius: 0.4rem;
+}
+.pi-settings legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+.pi-settings .pi-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: normal;
+}
+.pi-settings .pi-check input {
+  width: auto;
+}
 .pi-provider-form p,
 .pi-settings > p {
   margin: 0;

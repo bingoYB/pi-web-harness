@@ -57,7 +57,10 @@ by CORS. The gateway streamed what the model thought only now and then, so a
 thinking part is counted there, not required. The gateway ignored the output token limit
 and accepted any key, so neither could be checked there. No hosted API was
 called directly with a real key, and no Anthropic-compatible endpoint was run.
-Those remain the open item of the v0.2 milestone.
+Those remain the open item of the v0.2 milestone. On 2026-12-17 the same
+gateway also took an image and a reasoning level for a model that only its
+model list described, with nothing marked by hand (see
+[What a model list says](#what-a-model-list-says)).
 
 ## Hosted endpoints: CORS preflight only
 
@@ -107,6 +110,62 @@ Not checked yet. What is known from their documentation:
 
 A page served over HTTPS may call `http://localhost`, but not a plain HTTP
 address elsewhere on the network. Browsers block that as mixed content.
+
+## What a model list says
+
+Checked on 2026-12-17. Neither API defines more of a model list entry than its
+id, so a listing that says more puts it in fields of its own. When the models
+are listed (a connection test without a model, or `client.models.list` with
+`refresh`), the registry reads these fields and keeps the result with the
+list. What a provider's profile sets for a model wins, field by field, and so
+does what the user marks in the settings. Nothing said leaves the default: a
+context window of 128,000 tokens, an output limit of 4,096, text only, no
+reasoning.
+
+| Listing                                                         | Checked against                 | Context window                       | Output limit                         | Reads images                                                             | Reasons                                                                 |
+| --------------------------------------------------------------- | ------------------------------- | ------------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| OpenAI, Ollama, a LiteLLM proxy's `/v1/models`                  | Documentation                   | Not said                             | Not said                             | Not said                                                                 | Not said                                                                |
+| OpenRouter, `/api/v1/models`                                    | The live listing, without a key | `context_length`                     | `top_provider.max_completion_tokens` | `architecture.input_modalities` has `image`                              | `supported_parameters` has `reasoning` or `reasoning_effort`            |
+| Anthropic, `/v1/models`                                         | The API reference               | `max_input_tokens`                   | `max_tokens`                         | `capabilities.image_input.supported`                                     | `capabilities.thinking.supported`                                       |
+| Groq                                                            | The API reference               | `context_window`                     | `max_completion_tokens`              | Not said                                                                 | Not said                                                                |
+| Mistral                                                         | Its client library's source     | `max_context_length`                 | Not said                             | `capabilities.vision`                                                    | `capabilities.reasoning`                                                |
+| vLLM                                                            | Its server's source             | `max_model_len`                      | Not said                             | Not said                                                                 | Not said                                                                |
+| A gateway with LiteLLM's field names, in front of hosted models | Its live listing, with a key    | `context_length`, `max_input_tokens` | `max_output_tokens`                  | `input_modalities` has `image`, `supports_vision`, `capabilities.vision` | `supports_reasoning`, `capabilities.reasoning`, `capabilities.thinking` |
+
+Where an entry has more than one of these, the first present decides, in this
+order:
+
+- Window: `context_length`, `context_window`, `max_context_length`,
+  `max_model_len`, `max_input_tokens`.
+- Output limit: `top_provider.max_completion_tokens`, `max_completion_tokens`,
+  `max_output_tokens`, then `max_tokens`, in an Anthropic-compatible listing
+  only. In LiteLLM's model data `max_tokens` is a legacy field that may hold the
+  input limit.
+- Images: a list of input kinds (`architecture.input_modalities`,
+  `input_modalities`), then `supports_vision`, `capabilities.vision`,
+  `capabilities.image_input`.
+- Reasoning: `supported_parameters`, `supports_reasoning`,
+  `capabilities.reasoning`, `capabilities.thinking`.
+
+A limit that is not a positive whole number, or a flag that is not `true` or
+`false`, counts as not said. Unit tests read a fixture of each shape
+(`test/fixtures/model-listings.ts`).
+
+What stays unknown:
+
+- A LiteLLM proxy keeps its model data in `/model/info`, Ollama in `/api/show`
+  and LM Studio in `/api/v0/models`. The registry asks only the listing, so
+  their models take the defaults until the user marks them.
+- The gateway's entries do not always agree with themselves: on 2026-12-17, 60
+  of its 873 entries listed `image` among their input kinds while
+  `capabilities.vision` said `false`. The list of kinds is read first. Which
+  one is right was not checked model by model.
+- A list stored by an earlier version holds only the window and the output
+  limit. Listing the models again reads the rest.
+- Pi-ai sends an Anthropic-compatible model its output limit as `max_tokens`
+  on every request, less where the context window leaves less room. A listed
+  limit, such as 128,000, is therefore what such a request asks for. An
+  OpenAI-compatible request names no limit unless a task does.
 
 ## Browsers
 

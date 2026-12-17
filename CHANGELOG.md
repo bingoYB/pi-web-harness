@@ -57,6 +57,13 @@ then, anything may change between minor versions.
   an `AgentTool`.
 - A client accepts a run that failed with an error code it does not know, as
   `docs/versioning.md` says of `RunErrorCode`. It refused such a run before.
+- A model taken from an endpoint's model list is no longer always text only,
+  without reasoning and with an output limit of 4,096: what the list says
+  applies (see Added). Two consequences follow from a larger listed output
+  limit. An Anthropic-compatible request asks for it as `max_tokens`, as
+  pi-ai does for its own catalog, less where the context window leaves less
+  room. And the host keeps up to a quarter of the context window free for the
+  reply before it summarizes, where it kept 4,096 tokens.
 - `@pi-web/mcp` labels a tool by its display name in the order the MCP
   specification gives: `title`, then `annotations.title`, then the tool's name
   as the host knows it, `<server>_<tool>`.
@@ -189,6 +196,22 @@ then, anything may change between minor versions.
   that reaches it while the model would be asked again ends as `failed`, with
   the new run error code `TURN_LIMIT`. Off by default. Both catalogs have the
   message `error.TURN_LIMIT`.
+- What an endpoint's model list says about a model is read: its context
+  window, its output limit, whether it reads images and whether it reasons.
+  The registry reads the fields that OpenRouter, Anthropic, Groq, Mistral,
+  vLLM and gateways with LiteLLM's field names use;
+  [`docs/compatibility.md`](./docs/compatibility.md#what-a-model-list-says)
+  has the table and which fields stay unknown. So a model picked from such a
+  list takes images and can be asked to reason without editing its profile.
+  What the profile sets still wins, field by field, and a model the list says
+  nothing about keeps the defaults. A list stored by an earlier version holds
+  only the limits until the models are listed again.
+- The provider settings can mark a model as one that reads images or that
+  reasons, and set its output limit, for a model the user typed or one the
+  endpoint lists. A listed model the user describes joins the provider's
+  profile. Six new messages in both catalogs: `providers.details`,
+  `providers.detailsModel`, `providers.images`, `providers.reasoning`,
+  `providers.maxTokens` and `providers.detailsHint`.
 - Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
   and `pnpm screenshots`, which retakes them from the built web example with
   the offline demo model, at a fixed size, clock and time zone, as WebP.

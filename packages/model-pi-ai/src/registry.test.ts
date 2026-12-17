@@ -4,8 +4,12 @@ import {
   fauxAssistantMessage,
 } from "@earendil-works/pi-ai/providers/faux";
 import { createMemoryStore } from "@pi-web/persistence";
-import type { ProviderProfile } from "@pi-web/protocol";
+import type { ModelInfo, ProviderProfile } from "@pi-web/protocol";
 import { describe, expect, it } from "vitest";
+import {
+  anthropicListing,
+  gatewayListing,
+} from "../../../test/fixtures/model-listings.js";
 import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
 import { anthropicCompatible } from "./anthropic-compatible.js";
 import { createDemoModel, createProviderRegistry } from "./index.js";
@@ -165,6 +169,72 @@ describe("provider registry", () => {
     ).rejects.toMatchObject({ code: "MODEL_LIST_FAILED" });
     // Listing every provider still answers when one of them cannot be refreshed.
     expect(await registry.listModels(undefined, true, signal)).toHaveLength(1);
+  });
+
+  it("takes what a model reads and whether it reasons from the listing, under what the user entered", async () => {
+    const endpoint = createOpenAIEndpoint({ key, models: gatewayListing.data });
+    const registry = createProviderRegistry({
+      store: createMemoryStore(),
+      kinds: [openAICompatible],
+      fetch: endpoint.fetch,
+    });
+    await registry.putProvider({
+      ...profile,
+      // The user says "mixed" reads only text and caps its replies. The listing says it reads images.
+      models: [{ id: "mixed", input: ["text"], maxTokens: 1024 }],
+    });
+    await registry.setCredential("lab", key);
+    const listed = await registry.listModels("lab", true, signal);
+    const pick = ({
+      id,
+      contextWindow,
+      maxTokens,
+      input,
+      reasoning,
+    }: ModelInfo) => ({
+      id,
+      contextWindow,
+      maxTokens,
+      input,
+      reasoning,
+    });
+    expect(listed.map(pick)).toEqual([
+      {
+        id: "mixed",
+        contextWindow: 200_000,
+        maxTokens: 1024,
+        input: ["text"],
+        reasoning: true,
+      },
+      {
+        id: "seer",
+        contextWindow: 400_000,
+        maxTokens: 65_536,
+        input: ["text", "image"],
+        reasoning: true,
+      },
+      {
+        id: "litellm-style",
+        contextWindow: 128_000,
+        maxTokens: 16_384,
+        input: ["text", "image"],
+        reasoning: false,
+      },
+      // Nothing stated: the defaults.
+      {
+        id: "plain",
+        contextWindow: 8_192,
+        maxTokens: 4_096,
+        input: ["text"],
+        reasoning: false,
+      },
+    ]);
+    // A run reads the bound model, which is what the host checks an image against.
+    const { model } = await registry.resolve(
+      { providerId: "lab", modelId: "seer" },
+      signal,
+    );
+    expect(model).toMatchObject({ input: ["text", "image"], reasoning: true });
   });
 
   it("resolves a named model, the default model, or the fallback", async () => {
@@ -395,7 +465,11 @@ describe("other provider kinds", () => {
       });
       if (url.includes("/v1/models"))
         return Response.json({
-          data: [{ id: "claude-test", display_name: "Claude Test" }],
+          ...anthropicListing,
+          data: [
+            { id: "claude-test", display_name: "Claude Test" },
+            ...anthropicListing.data,
+          ],
         });
       return new Response(
         event("message_start", {
@@ -443,8 +517,30 @@ describe("other provider kinds", () => {
     expect(
       await registry.testProvider("claude", undefined, signal),
     ).toMatchObject({ ok: true });
+    // What Anthropic's listing states about a model is read, and the rest is the default.
     expect(await registry.listModels("claude", false, signal)).toMatchObject([
-      { id: "claude-test", name: "Claude Test" },
+      { id: "claude-test", name: "Claude Test", input: ["text"] },
+      {
+        id: "claude-fixture-5",
+        contextWindow: 1_000_000,
+        maxTokens: 128_000,
+        input: ["text", "image"],
+        reasoning: true,
+      },
+      {
+        id: "claude-fixture-text",
+        contextWindow: 200_000,
+        maxTokens: 4_096,
+        input: ["text"],
+        reasoning: false,
+      },
+      {
+        id: "claude-fixture-unknown",
+        contextWindow: 128_000,
+        maxTokens: 4_096,
+        input: ["text"],
+        reasoning: false,
+      },
     ]);
     expect(
       await registry.testProvider("claude", "claude-test", signal),

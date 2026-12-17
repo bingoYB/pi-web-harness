@@ -467,7 +467,8 @@ await client.runs.resume({ sessionId, decisions: { [toolCallId]: "fail" } });
 ```
 
 超出模型上下文窗口的会话会为模型做摘要，消息记录保留每一条消息，并标出摘要发生的位置。
-输入可以带图片，前提是模型能读图片：
+输入可以带图片，前提是模型能读图片：它的配置写明 `input: ["text", "image"]`，或者端点的模型列表写明它能读图片。
+用户也可以在设置里勾选。
 
 ```ts
 await client.runs.start({
@@ -604,7 +605,8 @@ await client.runs.start({
 
 **推理。** 只有指定了级别，模型才会被要求推理，级别是 pi 的级别，从 `off` 到 `max`。
 在那之前什么都不变。Host 的 `thinkingLevel` 是运行的默认值，一次运行可以指定自己的级别，
-任务在 `prepare` 的返回值里指定自己的级别。配置里没有写明 `reasoning: true` 的模型不会被要求推理。
+任务在 `prepare` 的返回值里指定自己的级别。只有配置或端点的模型列表写明 `reasoning: true` 的模型才会被要求推理，
+用户也可以在设置里勾选。
 模型思考的内容在消息记录中显示为思考过程片段。
 
 ```ts

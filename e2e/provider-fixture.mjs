@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { APP_PAGE, completeRun, openChat, openSettings } from "./chat.mjs";
+import { PIXEL } from "./lifecycle-fixture.mjs";
 import { closedPort, FIXTURE_KEY, FIXTURE_MODEL } from "./model-endpoint.mjs";
 
 const MODEL_OPTION = `fixture/${FIXTURE_MODEL}`;
@@ -125,6 +126,7 @@ export async function checkWebProviders(page, appUrl, endpoint) {
   console.log(
     "PASS web direct access: add provider, test, pick model, tool run, sealed key",
   );
+  await checkMarkedModel(page, endpoint);
 
   // Every reason a connection test can give, against a real browser's network stack.
   await page.getByTestId("provider-key").fill("wrong-key");
@@ -162,6 +164,76 @@ export async function checkWebProviders(page, appUrl, endpoint) {
   console.log(
     "PASS connection test reasons: 401, 404, CORS, unreachable, 429, wrong API, CSP",
   );
+}
+
+/**
+ * The fixture lists its model with nothing but an id, so the model reads only
+ * text and the composer offers no images. Marked in the settings as one that
+ * reads images, with the keyboard, it takes an image and sends it on.
+ */
+async function checkMarkedModel(page, endpoint) {
+  await page.getByTestId("settings-back").click();
+  await page.getByTestId("chat-new").click();
+  await page
+    .locator('[data-testid="run-status"][data-status="idle"]')
+    .waitFor({ state: "attached" });
+  await page.getByTestId("model").selectOption(MODEL_OPTION);
+  assert.equal(await page.getByTestId("attach").count(), 0, "text only");
+
+  await openSettings(page);
+  await page.getByTestId("model-details").waitFor();
+  // A listed model can be described before anyone typed its id.
+  assert.equal(await page.getByTestId("provider-models").inputValue(), "");
+  assert.equal(
+    await page.getByTestId("details-model").inputValue(),
+    FIXTURE_MODEL,
+  );
+  const images = page.getByTestId("model-images");
+  assert.equal(await images.isChecked(), false);
+  assert.equal(await page.getByTestId("model-reasoning").isChecked(), false);
+  await images.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await images.isChecked(), true);
+  await page.getByTestId("provider-save").click();
+  // Saved, the model is part of the profile, which the form shows.
+  await page.waitForFunction(
+    ([field, model]) => field.value === model,
+    [await page.getByTestId("provider-models").elementHandle(), FIXTURE_MODEL],
+  );
+  assert.equal(await images.isChecked(), true);
+
+  await page.getByTestId("settings-back").click();
+  await page.getByTestId("model").selectOption(MODEL_OPTION);
+  await page.getByTestId("attach").waitFor();
+  await page
+    .getByTestId("attach-input")
+    .setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: PIXEL });
+  await page.getByTestId("attached").waitFor();
+  endpoint.requests.length = 0;
+  await page.getByTestId("prompt").fill("读取当前文档");
+  await page.getByTestId("send").click();
+  await page
+    .locator('[data-testid="run-status"][data-status="completed"]')
+    .waitFor({ state: "attached", timeout: 20000 });
+  const [request] = endpoint.requests.filter(
+    (sent) => sent.path === "/v1/chat/completions",
+  );
+  const asked = request.body.messages.findLast((m) => m.role === "user");
+  assert.ok(
+    Array.isArray(asked.content) &&
+      asked.content.some(
+        (part) =>
+          part.type === "image_url" &&
+          part.image_url.url ===
+            `data:image/png;base64,${PIXEL.toString("base64")}`,
+      ),
+    "the image went to the model",
+  );
+  console.log(
+    "PASS a listed model marked in the settings as reading images takes one, with the keyboard",
+  );
+  await openSettings(page);
+  await page.getByTestId("provider-key").waitFor();
 }
 
 /** Direct model access in the extension: host permission for the endpoint, and a run from the worker. */

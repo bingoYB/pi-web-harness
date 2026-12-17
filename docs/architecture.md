@@ -1072,13 +1072,21 @@ Which kinds a host supports is the application's choice, and a size decision:
   provider brings its own address and model catalog.
 
 **Models.** A provider's model list is what the user entered merged with what
-the endpoint listed, and the user's fields win. The endpoint's list is kept in
-the store, so it is known after a restart without another request. Neither API
-reports limits. A model whose limits nobody stated gets a context window of
-128,000 tokens and an output limit of 4,096. The window errs high: a real limit
-is then reported by the provider, where a window that is too small would
-silently starve the reply. The output limit errs low, because providers reject a
-request that asks for more than the model can write.
+the endpoint listed, and the user's fields win, one by one. The endpoint's list
+is kept in the store, so it is known after a restart without another request.
+Neither API defines more than a model's id. Many listings say more, each in
+fields of its own: the context window, the output limit, whether the model
+reads images and whether it reasons. The registry reads the fields that
+OpenRouter, Anthropic, Groq, Mistral, vLLM and gateways with LiteLLM's names
+use; [the compatibility page](./compatibility.md#what-a-model-list-says) has
+the table. In the settings the user can mark a model as one that reads images
+or reasons, and set its output limit. A model nobody says anything about gets a
+context window of 128,000 tokens, an output limit of 4,096, text input only and
+no reasoning. The window errs high: a real limit is then reported by the
+provider, where a window that is too small would silently starve the reply. The
+output limit errs low, because providers reject a request that asks for more
+than the model can write. A model that is taken to read only text is refused an
+image by the host (`MODEL_INPUT_UNSUPPORTED`) before any request.
 
 **Choosing a model.** `run.start` may name a `model`. Without one the registry
 answers with the **default model**, which the user sets through
@@ -1197,9 +1205,10 @@ the agent passes it to the stream function as `reasoning`, leaving it out for
 `off`. A model whose info says `reasoning: false` is given `off` whatever was
 asked, and that is no error: pi would otherwise change the request even for
 such a model, as the table shows. The info comes from the model's profile, from
-a built-in provider's catalog, or from the model object the application wired
-in. A model that the user added by id in the settings, or that an endpoint
-listed, says `reasoning: false` until its profile says `reasoning: true`.
+a built-in provider's catalog, from what the endpoint's model list says, or
+from the model object the application wired in. A model that the user added by
+id says `reasoning: false` until the user marks it in the settings or its
+profile says `reasoning: true` otherwise.
 
 What each provider kind receives, with pi-ai 1.8.0:
 

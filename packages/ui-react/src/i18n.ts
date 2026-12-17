@@ -145,6 +145,13 @@ export const en = {
   "providers.modelsHint":
     "One model ID per line. Leave empty to fetch them after the connection test passes.",
   "providers.offered": "Available models: {models}",
+  "providers.details": "What a model can do",
+  "providers.detailsModel": "Model",
+  "providers.images": "Reads images",
+  "providers.reasoning": "Can think before answering",
+  "providers.maxTokens": "Longest reply, in tokens",
+  "providers.detailsHint":
+    "Filled in from the endpoint's model list where it says. What you set here wins.",
   "providers.testMode": "Test",
   "providers.testBasic": "Connection and key only",
   "providers.testModel": "Send a minimal request to {model}",
@@ -309,6 +316,13 @@ export const zhCN: Messages = {
   "providers.models": "模型",
   "providers.modelsHint": "每行一个模型 ID。可留空，连接测试通过后会自动获取。",
   "providers.offered": "可用模型：{models}",
+  "providers.details": "模型能力",
+  "providers.detailsModel": "模型",
+  "providers.images": "能读图片",
+  "providers.reasoning": "能先思考再回答",
+  "providers.maxTokens": "单次回复上限（token 数）",
+  "providers.detailsHint":
+    "服务商的模型列表写明的，已自动填好。这里的设置优先。",
   "providers.testMode": "测试方式",
   "providers.testBasic": "仅检查连接和 Key",
   "providers.testModel": "用 {model} 发一条最小请求",

@@ -46,6 +46,8 @@
 这个网关只是偶尔返回模型的推理过程，所以推理片段只计数，不作要求。
 这个网关不理会输出 token 上限，也接受任意密钥，所以这两项在它上面测不了。
 还没有用真实密钥直接调用过托管 API，也没有跑过 Anthropic 兼容端点：这仍是 v0.2 里程碑的未完成项。
+2026-12-17，同一个网关对一个只由它的模型列表描述、没有手动勾选任何项的模型，也接受了图片和推理级别
+（见[模型列表写了什么](#模型列表写了什么)）。
 
 ## 托管端点：仅 CORS 预检
 
@@ -91,6 +93,45 @@
 
 通过 HTTPS 提供的页面可以调用 `http://localhost`，但不能调用网络上其他地方的纯 HTTP 地址。
 浏览器会把后者当作混合内容拦截。
+
+## 模型列表写了什么
+
+验证时间 2026-12-17。两种 API 对模型列表的条目都只规定了 id，多给的信息放在各自的字段里。
+列出模型时（不带模型的连接测试，或带 `refresh` 的 `client.models.list`），注册表读取这些字段，
+结果和列表一起保存。Provider 配置给某个模型设置的字段逐项优先，用户在设置里勾选的也一样。
+什么都没写的，取默认值：上下文窗口 128,000 个 token，输出上限 4,096，只读文字，不推理。
+
+| 模型列表                                    | 依据                 | 上下文窗口                           | 输出上限                             | 能读图片                                                                | 能推理                                                                  |
+| ------------------------------------------- | -------------------- | ------------------------------------ | ------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| OpenAI、Ollama、LiteLLM 代理的 `/v1/models` | 文档                 | 没写                                 | 没写                                 | 没写                                                                    | 没写                                                                    |
+| OpenRouter，`/api/v1/models`                | 实际的列表，不带密钥 | `context_length`                     | `top_provider.max_completion_tokens` | `architecture.input_modalities` 含 `image`                              | `supported_parameters` 含 `reasoning` 或 `reasoning_effort`             |
+| Anthropic，`/v1/models`                     | API 参考文档         | `max_input_tokens`                   | `max_tokens`                         | `capabilities.image_input.supported`                                    | `capabilities.thinking.supported`                                       |
+| Groq                                        | API 参考文档         | `context_window`                     | `max_completion_tokens`              | 没写                                                                    | 没写                                                                    |
+| Mistral                                     | 官方客户端库的源码   | `max_context_length`                 | 没写                                 | `capabilities.vision`                                                   | `capabilities.reasoning`                                                |
+| vLLM                                        | 服务端源码           | `max_model_len`                      | 没写                                 | 没写                                                                    | 没写                                                                    |
+| 沿用 LiteLLM 字段名的网关，背后是托管模型   | 实际的列表，带密钥   | `context_length`、`max_input_tokens` | `max_output_tokens`                  | `input_modalities` 含 `image`、`supports_vision`、`capabilities.vision` | `supports_reasoning`、`capabilities.reasoning`、`capabilities.thinking` |
+
+一个条目里同时有多个字段时，按以下顺序，第一个出现的说了算：
+
+- 窗口：`context_length`、`context_window`、`max_context_length`、`max_model_len`、`max_input_tokens`。
+- 输出上限：`top_provider.max_completion_tokens`、`max_completion_tokens`、`max_output_tokens`，
+  最后是 `max_tokens`，只在 Anthropic 兼容的列表里读。LiteLLM 的模型数据里，`max_tokens` 是遗留字段，可能存的是输入上限。
+- 图片：先看输入类型列表（`architecture.input_modalities`、`input_modalities`），
+  再看 `supports_vision`、`capabilities.vision`、`capabilities.image_input`。
+- 推理：`supported_parameters`、`supports_reasoning`、`capabilities.reasoning`、`capabilities.thinking`。
+
+上限不是正整数、标志不是 `true` 或 `false` 的，按没写处理。单元测试为每种格式各读一份夹具
+（`test/fixtures/model-listings.ts`）。
+
+仍然未知的：
+
+- LiteLLM 代理把模型数据放在 `/model/info`，Ollama 放在 `/api/show`，LM Studio 放在 `/api/v0/models`。
+  注册表只读模型列表，所以这些模型在用户勾选之前都取默认值。
+- 这个网关的条目有时自相矛盾：2026-12-17，873 个条目里有 60 个在输入类型里列了 `image`，
+  `capabilities.vision` 却是 `false`。先读的是输入类型列表。哪个是对的，没有逐个模型验证。
+- 旧版本保存的列表只有窗口和输出上限。重新列出一次模型，就会读到其余的字段。
+- pi-ai 在每个请求里都把 Anthropic 兼容模型的输出上限作为 `max_tokens` 发出，上下文窗口剩余空间不够时会更小。
+  所以列表给出的上限（例如 128,000）就是这类请求所要的上限。OpenAI 兼容的请求除非 Task 指定，否则不带上限。
 
 ## 浏览器
 

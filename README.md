@@ -521,7 +521,9 @@ await client.runs.resume({ sessionId, decisions: { [toolCallId]: "fail" } });
 
 A session that no longer fits the model's context window is summarized for the
 model, and the transcript keeps every message and shows where. An input can
-carry images, for a model that reads them:
+carry images, for a model that reads them: one whose profile says
+`input: ["text", "image"]`, or whose endpoint's model list says it reads
+images. The user can mark one in the settings.
 
 ```ts
 await client.runs.start({
@@ -668,9 +670,10 @@ server such as Ollama or LM Studio. A task runs on the default model, or on the
 **Reasoning.** A model is asked to reason only when a level is named, one of
 pi's levels from `off` to `max`. Nothing changes until then. The host's
 `thinkingLevel` is the default for runs, a run can name its own, and a task
-names its own in what `prepare` returns. A model whose profile does not say
-`reasoning: true` is asked for none. What the model thought shows in the
-transcript as a thinking part.
+names its own in what `prepare` returns. A model is asked only if its profile,
+or the endpoint's model list, says `reasoning: true`; the user can mark one in
+the settings. What the model thought shows in the transcript as a thinking
+part.
 
 ```ts
 createWebHarness({ ...options, thinkingLevel: "medium" });

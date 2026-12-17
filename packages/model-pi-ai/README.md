@@ -42,15 +42,22 @@ A kind is imported only where it is used, so a bundle carries the API
 implementations of the kinds it lists and no others. In a page each one loads on
 first use. An extension service worker cannot do that and includes them.
 
-A model whose limits nobody stated gets a context window of 128,000 tokens and
-an output limit of 4,096. Set `contextWindow` and `maxTokens` on a model in the
-profile to change them.
+What an endpoint's model list says about a model is kept with the list: its
+context window, its output limit, whether it reads images and whether it
+reasons. OpenAI's own list says none of it. OpenRouter, Anthropic, Groq,
+Mistral, vLLM and gateways that use LiteLLM's field names say some;
+[the compatibility page](../../docs/compatibility.md#what-a-model-list-says)
+has which fields are read. What the profile sets for a model wins, field by
+field. A model nobody says anything about gets a context window of 128,000
+tokens, an output limit of 4,096, text input only and no reasoning. Set
+`contextWindow`, `maxTokens`, `input` and `reasoning` on a model in the profile
+to change them.
 
 A model is asked to reason, when a run or a task names a level, only if its
-profile says `reasoning: true`. A model the user adds by id, or one an endpoint
-lists, says `false`. An OpenAI-compatible model is then sent
-`reasoning_effort`, and an Anthropic-compatible one a `thinking` budget, as pi-ai
-maps the level. The table is in
+profile or the endpoint's list says `reasoning: true`. A model the user adds by
+id says `false` until they mark it. An OpenAI-compatible model is then sent
+`reasoning_effort`, and an Anthropic-compatible one a `thinking` budget, as
+pi-ai maps the level. The table is in
 [the architecture](../../docs/architecture.md#85-reasoning).
 
 ## A model you configure

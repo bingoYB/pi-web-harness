@@ -1,5 +1,6 @@
 import type { HarnessClient } from "@pi-web/client";
 import type {
+  ModelProfile,
   ProbeResult,
   ProviderInfo,
   ProviderKind,
@@ -23,6 +24,16 @@ const addressHints: Record<EndpointKind, string> = {
   "anthropic-compatible": "https://api.anthropic.com",
 };
 
+/** What the form says about one model. A field left unset follows the endpoint's list. */
+interface ModelDraft {
+  /** The stored entry. It may hold fields only the SDK sets, such as `contextWindow`. */
+  saved?: ModelProfile;
+  images?: boolean;
+  reasoning?: boolean;
+  /** The output limit as typed. Empty follows the list. */
+  limit: string;
+}
+
 interface Draft {
   /** Empty for a provider that is not saved yet. */
   id: string;
@@ -32,6 +43,10 @@ interface Draft {
   apiKey: string;
   /** Model ids, one per line. */
   models: string;
+  /** By model id: what the profile says, then what this form changed. */
+  details: Record<string, ModelDraft>;
+  /** The models whose details this form changed. */
+  touched: string[];
 }
 
 const blank = (kind: ProviderKind): Draft => ({
@@ -41,6 +56,8 @@ const blank = (kind: ProviderKind): Draft => ({
   baseUrl: "",
   apiKey: "",
   models: "",
+  details: {},
+  touched: [],
 });
 const draftOf = (provider: ProviderInfo): Draft => ({
   id: provider.id,
@@ -49,7 +66,43 @@ const draftOf = (provider: ProviderInfo): Draft => ({
   baseUrl: provider.baseUrl ?? "",
   apiKey: "",
   models: provider.models.map((model) => model.id).join("\n"),
+  details: Object.fromEntries(
+    provider.models.map((model) => [
+      model.id,
+      {
+        saved: model,
+        images: model.input?.includes("image"),
+        reasoning: model.reasoning,
+        limit: model.maxTokens ? String(model.maxTokens) : "",
+      },
+    ]),
+  ),
+  touched: [],
 });
+/** The model ids in the form's list. */
+const idsOf = (models: string) => [
+  ...new Set(
+    models
+      .split(/[\n,]/)
+      .map((model) => model.trim())
+      .filter(Boolean),
+  ),
+];
+
+/** A model's profile entry: the stored one, with what the form says in place of its own. */
+function profileOf(id: string, model?: ModelDraft): ModelProfile {
+  const { input, reasoning, maxTokens, ...kept } = model?.saved ?? { id };
+  const limit = Number(model?.limit);
+  return {
+    ...kept,
+    id,
+    ...(model?.images === undefined
+      ? {}
+      : { input: model.images ? ["text", "image"] : ["text"] }),
+    ...(model?.reasoning === undefined ? {} : { reasoning: model.reasoning }),
+    ...(Number.isSafeInteger(limit) && limit > 0 ? { maxTokens: limit } : {}),
+  };
+}
 
 /** A stable id from a display name. Names without Latin letters get a generic one. */
 function slug(name: string, taken: string[]) {
@@ -91,6 +144,7 @@ export function ProviderSettings({
   const { models, defaultModel } = useModels(client);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [testModel, setTestModel] = useState("");
+  const [detailed, setDetailed] = useState("");
   const [busy, setBusy] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [notice, setNotice] = useState("");
@@ -99,6 +153,13 @@ export function ProviderSettings({
   const saved = providers.find((provider) => provider.id === draft?.id);
   const offered = models.filter((model) => model.providerId === draft?.id);
   const builtin = draft?.kind === "builtin";
+  // Every model the user named or the endpoint lists can be described.
+  const choices = draft
+    ? [...new Set([...idsOf(draft.models), ...offered.map((m) => m.id)])]
+    : [];
+  const shown = choices.includes(detailed) ? detailed : choices[0];
+  const listed = offered.find((model) => model.id === shown);
+  const own = draft?.details[shown];
   // Open the first provider once the list arrives, so that a configured host shows its settings.
   useEffect(() => {
     if (!draft && providers.length > 0) setDraft(draftOf(providers[0]));
@@ -107,12 +168,28 @@ export function ProviderSettings({
   function edit(next: Draft | null) {
     setDraft(next);
     setTestModel("");
+    setDetailed("");
     setProbe(null);
     setNotice("");
     setError("");
   }
   const change = (fields: Partial<Draft>) =>
     setDraft((current) => (current ? { ...current, ...fields } : current));
+  const describe = (model: string, fields: Partial<ModelDraft>) =>
+    setDraft(
+      (current) =>
+        current && {
+          ...current,
+          details: {
+            ...current.details,
+            [model]: {
+              ...(current.details[model] ?? { limit: "" }),
+              ...fields,
+            },
+          },
+          touched: [...new Set([...current.touched, model])],
+        },
+    );
 
   async function act(work: () => Promise<void>) {
     setBusy(true);
@@ -141,13 +218,14 @@ export function ProviderSettings({
         current.name,
         providers.map((provider) => provider.id),
       );
+    // A listed model joins the profile once the user describes it.
     const ids = [
-      ...new Set(
-        current.models
-          .split(/[\n,]/)
-          .map((model) => model.trim())
-          .filter(Boolean),
-      ),
+      ...new Set([
+        ...idsOf(current.models),
+        ...current.touched.filter((model) =>
+          offered.some((known) => known.id === model),
+        ),
+      ]),
     ];
     const profile: ProviderProfile = builtin
       ? { id, name: current.name, kind: "builtin", builtin: id, models: [] }
@@ -158,12 +236,7 @@ export function ProviderSettings({
           baseUrl: current.baseUrl.trim(),
           ...(saved?.headers ? { headers: saved.headers } : {}),
           // Limits that were set for a model through the SDK stay with it.
-          models: ids.map(
-            (model) =>
-              saved?.models.find((known) => known.id === model) ?? {
-                id: model,
-              },
-          ),
+          models: ids.map((model) => profileOf(model, current.details[model])),
         };
     const stored = await client.providers.put(profile);
     if (current.apiKey.trim())
@@ -306,6 +379,65 @@ export function ProviderSettings({
                 models: offered.map((model) => model.id).join(", "),
               })}
             </p>
+          )}
+          {!builtin && shown && (
+            <fieldset data-testid="model-details">
+              <legend>{t("providers.details")}</legend>
+              <label>
+                {t("providers.detailsModel")}
+                <select
+                  data-testid="details-model"
+                  value={shown}
+                  onChange={(e) => setDetailed(e.target.value)}
+                >
+                  {choices.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="pi-check">
+                <input
+                  type="checkbox"
+                  data-testid="model-images"
+                  checked={
+                    own?.images ?? listed?.input.includes("image") ?? false
+                  }
+                  onChange={(e) =>
+                    describe(shown, { images: e.target.checked })
+                  }
+                />
+                {t("providers.images")}
+              </label>
+              <label className="pi-check">
+                <input
+                  type="checkbox"
+                  data-testid="model-reasoning"
+                  checked={own?.reasoning ?? listed?.reasoning ?? false}
+                  onChange={(e) =>
+                    describe(shown, { reasoning: e.target.checked })
+                  }
+                />
+                {t("providers.reasoning")}
+              </label>
+              <label>
+                {t("providers.maxTokens")}
+                <input
+                  data-testid="model-max-tokens"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  placeholder={listed ? String(listed.maxTokens) : undefined}
+                  value={own?.limit ?? ""}
+                  onChange={(e) => describe(shown, { limit: e.target.value })}
+                />
+              </label>
+              <p>
+                <small>{t("providers.detailsHint")}</small>
+              </p>
+            </fieldset>
           )}
           <label>
             {t("providers.testMode")}

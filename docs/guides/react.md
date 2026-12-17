@@ -91,9 +91,10 @@ browsers: use the gateway setup the README describes under
 
 A model reasons before it answers only when it is asked to. Pass
 `thinkingLevel` to the harness, such as `"medium"`, for runs that name no level
-of their own. Only a model whose profile says `reasoning: true` is asked: one
-the user adds by id in the settings says `false`, so your code marks the models
-it knows to reason with `client.providers.put`. A task asks with
+of their own. Only a model that reasons is asked: one whose profile says
+`reasoning: true`, or whose endpoint's model list says it reasons. One the user
+adds by id says `false` until the user marks it in the settings, or your code
+marks the models it knows to reason with `client.providers.put`. A task asks with
 `thinkingLevel` in what its `prepare` returns, and does not take the harness's
 level. [Section 8.5 of the architecture](../architecture.md#85-reasoning) says
 what each kind of endpoint is sent.

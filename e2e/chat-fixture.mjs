@@ -538,6 +538,9 @@ export async function checkAccessibility(page, url) {
     await openSettings(page);
     await page.getByTestId("provider-add").click();
     await page.getByTestId("provider-name").waitFor();
+    // A model id brings up what can be said about the model.
+    await page.getByTestId("provider-models").fill("audit-model");
+    await page.getByTestId("model-details").waitFor();
     await audit(page, host, `${scheme}, settings`);
   }
   // The inline layout shows the session list next to the transcript.

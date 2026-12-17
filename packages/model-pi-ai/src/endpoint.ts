@@ -24,10 +24,27 @@ export interface EndpointKind {
   listModels(request: ListModelsRequest): Promise<ModelProfile[]>;
 }
 
+type Entry = Record<string, unknown>;
+
 const limit = (value: unknown) =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
+const object = (value: unknown) =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Entry)
+    : undefined;
+const strings = (value: unknown) =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : undefined;
+/** A yes or a no, also as Anthropic's `{ supported: boolean }`. */
+const said = (value: unknown) => {
+  const answer = object(value)?.supported ?? value;
+  return typeof answer === "boolean" ? answer : undefined;
+};
+const first = <T>(...answers: (T | undefined)[]) =>
+  answers.find((answer) => answer !== undefined);
 
 /** GET a JSON document. A status outside 2xx rejects with the start of the body. */
 export async function getJson(
@@ -52,24 +69,69 @@ export async function getJson(
   }
 }
 
-/** Read the `{ data: [{ id }] }` listing that both API families use. */
-export function modelsFrom(body: unknown): ModelProfile[] {
+/**
+ * Read the `{ data: [{ id }] }` listing that both API families use. Some
+ * listings also say what a model can do, each in its own fields:
+ * docs/compatibility.md has which are read. The first field present decides.
+ */
+export function modelsFrom(
+  body: unknown,
+  family: "openai" | "anthropic" = "openai",
+): ModelProfile[] {
   const data = (body as { data?: unknown } | null)?.data;
   if (!Array.isArray(data))
     throw new Error("The endpoint did not answer with a model list");
-  return data.flatMap((entry: Record<string, unknown> | null) => {
+  return data.flatMap((item: unknown) => {
+    const entry = object(item);
     if (typeof entry?.id !== "string" || !entry.id) return [];
-    const profile: ModelProfile = { id: entry.id };
     const name = entry.display_name ?? entry.name;
-    if (typeof name === "string" && name) profile.name = name;
-    // Limits are not part of either API. Some gateways add them, and then they are worth keeping.
-    const window = limit(entry.context_length ?? entry.context_window);
-    if (window) profile.contextWindow = window;
-    const output = limit(
-      (entry.top_provider as Record<string, unknown> | undefined)
-        ?.max_completion_tokens ?? entry.max_completion_tokens,
+    const has = object(entry.capabilities);
+    const parameters = strings(entry.supported_parameters);
+    const kinds =
+      strings(object(entry.architecture)?.input_modalities) ??
+      strings(entry.input_modalities);
+    const images = first(
+      kinds?.includes("image"),
+      said(entry.supports_vision),
+      said(has?.vision),
+      said(has?.image_input),
     );
-    if (output) profile.maxTokens = output;
-    return [profile];
+    const profile: ModelProfile = {
+      id: entry.id,
+      name: typeof name === "string" && name ? name : undefined,
+      contextWindow: first(
+        limit(entry.context_length),
+        limit(entry.context_window),
+        limit(entry.max_context_length),
+        limit(entry.max_model_len),
+        limit(entry.max_input_tokens),
+      ),
+      maxTokens: first(
+        limit(object(entry.top_provider)?.max_completion_tokens),
+        limit(entry.max_completion_tokens),
+        limit(entry.max_output_tokens),
+        // LiteLLM's `max_tokens` may be the input limit. Anthropic's is the output.
+        family === "anthropic" ? limit(entry.max_tokens) : undefined,
+      ),
+      input: images
+        ? ["text", "image"]
+        : images === false
+          ? ["text"]
+          : undefined,
+      reasoning: first(
+        parameters &&
+          (parameters.includes("reasoning") ||
+            parameters.includes("reasoning_effort")),
+        said(entry.supports_reasoning),
+        said(has?.reasoning),
+        said(has?.thinking),
+      ),
+    };
+    // What the entry does not say stays unset, so the profile's value or the default applies.
+    return [
+      Object.fromEntries(
+        Object.entries(profile).filter(([, value]) => value !== undefined),
+      ) as ModelProfile,
+    ];
   });
 }
