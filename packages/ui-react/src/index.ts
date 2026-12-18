@@ -33,7 +33,6 @@ export { imageSource, safeLink } from "./markdown.js";
 export { default as Markdown } from "./markdown-view.js";
 export type { ChatStyles } from "./own.js";
 export {
-  type EndpointKind,
   ProviderSettings,
   type ProviderSettingsProps,
 } from "./provider-settings.js";
@@ -62,7 +61,8 @@ export type {
 } from "./slots.js";
 export { type ChatTokens, tokenStyle } from "./tokens.js";
 export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
-export { useChat, useHostInfo } from "./use-chat.js";
+export { useChat } from "./use-chat.js";
+export { useHostInfo } from "./use-host-info.js";
 export {
   invalidateModels,
   modelKey,

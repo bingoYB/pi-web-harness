@@ -1,13 +1,15 @@
 import type { HarnessClient } from "@pi-web/client";
 import type {
+  HostInfo,
   ModelProfile,
   ProbeResult,
   ProviderInfo,
   ProviderKind,
   ProviderProfile,
 } from "@pi-web/protocol";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { type MessageKey, type Translate, useText } from "./i18n.js";
+import { useHostInfo } from "./use-host-info.js";
 import {
   invalidateModels,
   modelKey,
@@ -17,9 +19,30 @@ import {
 } from "./use-models.js";
 import { messageOf } from "./use-session.js";
 
-export type EndpointKind = Exclude<ProviderKind, "builtin">;
+/** A kind of endpoint a user adds by its URL. */
+type UrlKind = Exclude<ProviderKind, "builtin">;
 
-const addressHints: Record<EndpointKind, string> = {
+/** The kinds that most gateways and local servers speak, for a host that does not say which it takes. */
+const COMPATIBLE: readonly UrlKind[] = [
+  "openai-compatible",
+  "anthropic-compatible",
+];
+
+/**
+ * The kinds of endpoint the settings offer: the ones the application passed,
+ * else the ones the host reports, else both compatible kinds.
+ */
+export function offeredKinds(
+  given: readonly UrlKind[] | undefined,
+  info: HostInfo | null,
+): readonly UrlKind[] {
+  if (given) return given;
+  const reported = info?.providerKinds;
+  if (!reported) return COMPATIBLE;
+  return reported.filter((kind): kind is UrlKind => kind !== "builtin");
+}
+
+const addressHints: Record<UrlKind, string> = {
   "openai-compatible": "https://api.openai.com/v1",
   "anthropic-compatible": "https://api.anthropic.com",
   "openai-responses": "https://api.openai.com/v1",
@@ -127,8 +150,12 @@ function slug(name: string, taken: string[]) {
 
 export interface ProviderSettingsProps {
   client: HarnessClient;
-  /** The endpoint kinds the host supports. Default: both compatible kinds. */
-  kinds?: EndpointKind[];
+  /**
+   * The kinds of endpoint a user may add. Default: the kinds the host
+   * reports, or both compatible kinds from a host that does not say. Pass a
+   * list to offer fewer.
+   */
+  kinds?: Exclude<ProviderKind, "builtin">[];
   /**
    * Called with the base URL from the click that saves a provider, before
    * anything else happens. An extension passes `requestEndpointPermission`
@@ -144,10 +171,12 @@ export interface ProviderSettingsProps {
  */
 export function ProviderSettings({
   client,
-  kinds = ["openai-compatible", "anthropic-compatible"],
+  kinds,
   requestAccess,
 }: ProviderSettingsProps) {
   const t = useText();
+  const info = useHostInfo(client);
+  const addable = useMemo(() => offeredKinds(kinds, info), [kinds, info]);
   const { providers, status, error: loadError } = useProviders(client);
   const { models, defaultModel } = useModels(client);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -172,6 +201,16 @@ export function ProviderSettings({
   useEffect(() => {
     if (!draft && providers.length > 0) setDraft(draftOf(providers[0]));
   }, [draft, providers]);
+  // A new provider begun before the host said what it takes moves to a kind it takes.
+  useEffect(() => {
+    if (
+      draft &&
+      !draft.id &&
+      addable.length > 0 &&
+      !addable.includes(draft.kind as UrlKind)
+    )
+      setDraft((current) => current && { ...current, kind: addable[0] });
+  }, [draft, addable]);
 
   function edit(next: Draft | null) {
     setDraft(next);
@@ -275,13 +314,15 @@ export function ProviderSettings({
     <section className="pi-settings" aria-label={t("providers.label")}>
       <header className="pi-toolbar">
         <strong>{t("providers.title")}</strong>
-        <button
-          type="button"
-          data-testid="provider-add"
-          onClick={() => edit(blank(kinds[0]))}
-        >
-          {t("providers.add")}
-        </button>
+        {addable.length > 0 && (
+          <button
+            type="button"
+            data-testid="provider-add"
+            onClick={() => edit(blank(addable[0]))}
+          >
+            {t("providers.add")}
+          </button>
+        )}
       </header>
       {providers.length === 0 && !draft && <p>{t("providers.empty")}</p>}
       <ul className="pi-providers">
@@ -330,11 +371,13 @@ export function ProviderSettings({
                 <select
                   data-testid="provider-kind"
                   value={draft.kind}
-                  onChange={(e) =>
-                    change({ kind: e.target.value as EndpointKind })
-                  }
+                  onChange={(e) => change({ kind: e.target.value as UrlKind })}
                 >
-                  {kinds.map((kind) => (
+                  {/* The kind the form will save shows, offered or not. */}
+                  {(addable.includes(draft.kind as UrlKind)
+                    ? addable
+                    : [...addable, draft.kind]
+                  ).map((kind) => (
                     <option key={kind} value={kind}>
                       {kindName(t, kind)}
                     </option>
@@ -347,7 +390,7 @@ export function ProviderSettings({
                   data-testid="provider-url"
                   required
                   type="url"
-                  placeholder={addressHints[draft.kind as EndpointKind]}
+                  placeholder={addressHints[draft.kind as UrlKind]}
                   value={draft.baseUrl}
                   onChange={(e) => change({ baseUrl: e.target.value })}
                 />

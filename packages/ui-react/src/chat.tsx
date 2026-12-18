@@ -1,5 +1,5 @@
 import type { HarnessClient } from "@pi-web/client";
-import type { RunInput } from "@pi-web/protocol";
+import type { ProviderKind, RunInput } from "@pi-web/protocol";
 import {
   forwardRef,
   lazy,
@@ -31,7 +31,6 @@ import {
   PlusIcon,
 } from "./icons.js";
 import { type ChatStyles, Own, StylesContext } from "./own.js";
-import type { EndpointKind } from "./provider-settings.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { ResumeRun } from "./resume.js";
 import { SessionList } from "./session-list.js";
@@ -44,7 +43,8 @@ import type {
 } from "./slots.js";
 import { type ChatTokens, tokenStyle } from "./tokens.js";
 import { Transcript } from "./transcript.js";
-import { useChat, useHostInfo } from "./use-chat.js";
+import { useChat } from "./use-chat.js";
+import { useHostInfo } from "./use-host-info.js";
 import { modelKey, parseModelKey, useModels } from "./use-models.js";
 import { useSessions } from "./use-sessions.js";
 
@@ -138,8 +138,12 @@ export interface ChatOptions {
   defaultOpen?: boolean;
   /** Floating layout: called when the window opens or closes. */
   onOpenChange?: (open: boolean) => void;
-  /** The endpoint kinds the settings offer. Default: both compatible kinds. */
-  providerKinds?: EndpointKind[];
+  /**
+   * The kinds of endpoint the settings offer. Default: the kinds the host
+   * reports, or both compatible kinds from a host that does not say. Pass a
+   * list to offer fewer.
+   */
+  providerKinds?: Exclude<ProviderKind, "builtin">[];
   /**
    * Called with the base URL when the user saves a provider. An extension
    * passes `requestEndpointPermission` here.

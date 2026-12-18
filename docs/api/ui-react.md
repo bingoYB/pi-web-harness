@@ -255,8 +255,12 @@ export interface ChatOptions {
     defaultOpen?: boolean;
     /** Floating layout: called when the window opens or closes. */
     onOpenChange?: (open: boolean) => void;
-    /** The endpoint kinds the settings offer. Default: both compatible kinds. */
-    providerKinds?: EndpointKind[];
+    /**
+     * The kinds of endpoint the settings offer. Default: the kinds the host
+     * reports, or both compatible kinds from a host that does not say. Pass a
+     * list to offer fewer.
+     */
+    providerKinds?: Exclude<ProviderKind, "builtin">[];
     /**
      * Called with the base URL when the user saves a provider. An extension
      * passes `requestEndpointPermission` here.
@@ -417,12 +421,6 @@ export interface DraftImage extends ImageInput {
 }
 ```
 
-### EndpointKind
-
-```ts
-export type EndpointKind = Exclude<ProviderKind, "builtin">;
-```
-
 ### Locale
 
 ```ts
@@ -498,8 +496,12 @@ export declare function ProviderSettings({ client, kinds, requestAccess, }: Prov
 ```ts
 export interface ProviderSettingsProps {
     client: HarnessClient;
-    /** The endpoint kinds the host supports. Default: both compatible kinds. */
-    kinds?: EndpointKind[];
+    /**
+     * The kinds of endpoint a user may add. Default: the kinds the host
+     * reports, or both compatible kinds from a host that does not say. Pass a
+     * list to offer fewer.
+     */
+    kinds?: Exclude<ProviderKind, "builtin">[];
     /**
      * Called with the base URL from the click that saves a provider, before
      * anything else happens. An extension passes `requestEndpointPermission`
