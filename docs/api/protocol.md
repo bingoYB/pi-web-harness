@@ -69,6 +69,15 @@ export interface Attachment {
 export interface ClientTransport {
     request(command: Command): Promise<unknown>;
     subscribe(listener: (event: HarnessEvent) => void): () => void;
+    /**
+     * Calls `listener` each time the transport reached its host again after
+     * losing it, which may be a host that started anew and missed events.
+     * The client then loads the sessions it follows and announces its tools
+     * again. It never sends another command again: a request in flight at the
+     * loss rejects with `DISCONNECTED`. A transport that never reconnects
+     * leaves this out.
+     */
+    onReconnect?(listener: () => void): () => void;
 }
 ```
 
@@ -910,6 +919,9 @@ export interface WireTransport extends ClientTransport {
      * posted as usual, for a channel that was opened again.
      */
     disconnected(reason?: string): void;
+    /** The channel was opened again: tells the client, through `onReconnect`, to restore what it follows and provides. */
+    reconnected(): void;
+    onReconnect(listener: () => void): () => void;
 }
 ```
 
@@ -919,12 +931,14 @@ export interface WireTransport extends ClientTransport {
 /**
  * A transport over anything that carries messages to a host that serves it
  * with `serveWire`. `post` sends a message to the host; hand what comes back
- * to `receive`, and call `disconnected` when the channel is lost.
+ * to `receive`, call `disconnected` when the channel is lost, and
+ * `reconnected` when it is open again.
  *
  * ```ts
  * const wire = connectWire((message) => socket.send(JSON.stringify(message)));
  * socket.onmessage = (event) => wire.receive(JSON.parse(event.data));
  * socket.onclose = () => wire.disconnected();
+ * // For a socket that opens again: socket.onopen = () => wire.reconnected();
  * const client = createClient(wire);
  * ```
  */

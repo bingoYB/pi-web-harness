@@ -1,5 +1,5 @@
-import { createClient, type StopProviding } from "@pi-web/client";
-import { connectWire, HarnessError, PROTOCOL_VERSION } from "@pi-web/protocol";
+import { createClient } from "@pi-web/client";
+import { connectWire, HarnessError } from "@pi-web/protocol";
 import { extensionApi, record } from "./wire.js";
 
 export interface ConnectOptions {
@@ -21,9 +21,6 @@ export interface ConnectOptions {
 export function connect(name: string, options: ConnectOptions = {}) {
   // A request opens the port if it is not open. A port that cannot be opened rejects the request.
   const wire = connectWire((message) => open().postMessage(message));
-  const sessions = new Map<string, number>();
-  /** Tools this page provides. A worker that started anew has forgotten them. */
-  const provisions = new Set<StopProviding>();
   let port: chrome.runtime.Port | undefined;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let backoff = 100;
@@ -105,69 +102,15 @@ export function connect(name: string, options: ConnectOptions = {}) {
       if (options.content && !extensionApi()?.runtime?.id) orphaned();
       else scheduleReconnect();
     });
-    if (connectedBefore) {
-      for (const provision of provisions)
-        void provision.announce().catch(() => undefined);
-      // Requests in flight may have committed before disconnect. Never replay a command.
-      for (const sessionId of sessions.keys()) {
-        void wire
-          .request({ v: PROTOCOL_VERSION, type: "session.get", sessionId })
-          .then((snapshot) => {
-            if (port !== next || !record(snapshot)) return;
-            const event = {
-              kind: "snapshot",
-              sessionId,
-              sequence: snapshot.sequence,
-              snapshot,
-            };
-            // Delivered like an event from the host, and checked like one.
-            wire.receive({ type: "event", event });
-          })
-          .catch(() => {
-            /* A session can be absent or the worker can restart again. */
-          });
-      }
-    }
+    // The background may have started anew. The client loads what it follows
+    // and announces its tools again; it never replays a command, so a request
+    // in flight at the disconnect stays rejected.
+    if (connectedBefore) wire.reconnected();
     connectedBefore = true;
     return next;
   }
 
   const client = createClient(wire);
-  const subscribe = client.sessions.subscribe;
-  client.sessions.subscribe = (sessionId, listener, onError) => {
-    sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1);
-    const off = subscribe(sessionId, listener, onError);
-    let active = true;
-    return () => {
-      if (!active) return;
-      active = false;
-      off();
-      const count = sessions.get(sessionId) ?? 0;
-      if (count <= 1) sessions.delete(sessionId);
-      else sessions.set(sessionId, count - 1);
-    };
-  };
-  const provide = client.tools.provide;
-  client.tools.provide = (tools) => {
-    const stop = provide(tools);
-    provisions.add(stop);
-    // `active` is defined, not assigned: assigning would copy its value once.
-    return Object.defineProperty(
-      Object.assign(
-        () => {
-          provisions.delete(stop);
-          stop();
-        },
-        {
-          ready: stop.ready,
-          announce: stop.announce,
-          providerId: stop.providerId,
-        },
-      ),
-      "active",
-      { get: () => stop.active, enumerable: true },
-    ) as typeof stop;
-  };
   open();
   return Object.assign(client, {
     disconnect() {
@@ -180,8 +123,6 @@ export function connect(name: string, options: ConnectOptions = {}) {
       const current = port;
       port = undefined;
       current?.disconnect();
-      sessions.clear();
-      provisions.clear();
     },
   });
 }

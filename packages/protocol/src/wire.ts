@@ -40,6 +40,9 @@ export interface WireTransport extends ClientTransport {
    * posted as usual, for a channel that was opened again.
    */
   disconnected(reason?: string): void;
+  /** The channel was opened again: tells the client, through `onReconnect`, to restore what it follows and provides. */
+  reconnected(): void;
+  onReconnect(listener: () => void): () => void;
 }
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -103,12 +106,14 @@ export function serveWire(
 /**
  * A transport over anything that carries messages to a host that serves it
  * with `serveWire`. `post` sends a message to the host; hand what comes back
- * to `receive`, and call `disconnected` when the channel is lost.
+ * to `receive`, call `disconnected` when the channel is lost, and
+ * `reconnected` when it is open again.
  *
  * ```ts
  * const wire = connectWire((message) => socket.send(JSON.stringify(message)));
  * socket.onmessage = (event) => wire.receive(JSON.parse(event.data));
  * socket.onclose = () => wire.disconnected();
+ * // For a socket that opens again: socket.onopen = () => wire.reconnected();
  * const client = createClient(wire);
  * ```
  */
@@ -120,6 +125,7 @@ export function connectWire(
     { resolve(value: unknown): void; reject(error: Error): void }
   >();
   const listeners = new Set<(event: HarnessEvent) => void>();
+  const reconnects = new Set<() => void>();
   let next = 0;
   return {
     request(command) {
@@ -166,6 +172,20 @@ export function connectWire(
       const calls = [...pending.values()];
       pending.clear();
       for (const call of calls) call.reject(error);
+    },
+    reconnected() {
+      for (const listener of [...reconnects])
+        try {
+          listener();
+        } catch (error) {
+          console.error("Reconnect listener failed", error);
+        }
+    },
+    onReconnect(listener) {
+      reconnects.add(listener);
+      return () => {
+        reconnects.delete(listener);
+      };
     },
   };
 }

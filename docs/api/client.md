@@ -203,13 +203,12 @@ export interface SessionUpdate {
 ```ts
 /**
  * Stops providing. `ready` settles once the host has the tools, or rejects
- * with its reason. `announce` tells the host again, for a transport that has
- * connected to a host that started anew. `providerId` is the name the host
- * knows these tools' provider by.
+ * with its reason. `providerId` is the name the host knows these tools'
+ * provider by. After the transport reconnects, the tools are announced
+ * again until this is called.
  */
 export type StopProviding = (() => void) & {
     ready: Promise<void>;
-    announce(): Promise<void>;
     providerId: string;
     /** False once it was stopped, or the host refused the tools. */
     readonly active: boolean;
