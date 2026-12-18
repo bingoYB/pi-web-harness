@@ -609,7 +609,12 @@ export function Transcript({
           className="pi-jump"
           aria-label={t("chat.jumpToLatest")}
           title={t("chat.jumpToLatest")}
-          onClick={resume}
+          onClick={(event) => {
+            // The button goes away: a keyboard on it stays in the transcript.
+            if (event.currentTarget.matches(":focus"))
+              scroller.current?.focus({ preventScroll: true });
+            resume();
+          }}
         >
           <DownIcon />
         </button>

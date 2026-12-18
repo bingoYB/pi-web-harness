@@ -850,10 +850,16 @@ export async function checkFollowing(page, url) {
     0,
     "the reader's place was kept",
   );
-  await page.locator(".pi-jump").click();
+  // With the keyboard: the button goes away, and the focus stays in the transcript.
+  await page.locator(".pi-jump").focus();
+  await page.keyboard.press("Enter");
   await page.locator(".pi-jump").waitFor({ state: "detached" });
   assert.ok(
     (await distance()) < 48,
     "the button returns to the latest message",
+  );
+  assert.ok(
+    await focused(transcript),
+    "the focus is in the transcript after the button",
   );
 }

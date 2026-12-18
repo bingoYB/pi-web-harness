@@ -40,6 +40,11 @@ then, anything may change between minor versions.
 - The transcript stays at its end while it follows the conversation and
   something grows after it was drawn, such as Markdown that loads on demand or
   an image. It stopped a few lines short before.
+- The transcript stopped following when an answer grew between a move to its
+  end and the scroll event of that move, which a slow machine makes likely.
+  Only a move up stops it now.
+- The "Jump to the latest message" button took the focus with it when pressed
+  from the keyboard. The focus stays in the transcript.
 - A tool call that waited for the user's answer said "Running" in the chat,
   because the host marks a call as started before it asks. While the approval
   prompt asks about it, the call says "Waiting for your answer" (label

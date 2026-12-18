@@ -9,6 +9,32 @@ import {
 /** How close to the end counts as being at the end, in pixels. */
 const SLACK = 48;
 
+/** What `followsAfterScroll` reads of the scrolling element. */
+export interface ScrollPosition {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+}
+
+/**
+ * Whether to go on following after a scroll event. At the end it follows. Away
+ * from the end, only a move up stops it. The event of a move to the end comes
+ * a frame later, and content may have grown meanwhile: that is not the reader
+ * leaving.
+ */
+export function followsAfterScroll(
+  following: boolean,
+  /** The `scrollTop` at the previous event. */
+  previous: number,
+  position: ScrollPosition,
+): boolean {
+  const { scrollTop, scrollHeight, clientHeight } = position;
+  if (scrollHeight - scrollTop - clientHeight < SLACK) return true;
+  // A pixel of slack for positions that are not whole numbers.
+  if (scrollTop < previous - 1) return false;
+  return following;
+}
+
 /**
  * Keep a scrolling element at its end while its content grows, until the user
  * scrolls away. Returns whether it is following, and a way to resume.
@@ -23,11 +49,15 @@ export function useStickToBottom(
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
+    let previous = element.scrollTop;
     const onScroll = () => {
-      const end =
-        element.scrollHeight - element.scrollTop - element.clientHeight < SLACK;
-      following.current = end;
-      setAtEnd(end);
+      following.current = followsAfterScroll(
+        following.current,
+        previous,
+        element,
+      );
+      previous = element.scrollTop;
+      setAtEnd(following.current);
     };
     element.addEventListener("scroll", onScroll, { passive: true });
     return () => element.removeEventListener("scroll", onScroll);
