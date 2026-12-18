@@ -58,15 +58,20 @@ const BODY_HEADER = "x-pi-test-body";
  */
 export async function driveFirefox(context) {
   const page = context.pages()[0] ?? (await context.newPage());
-  /** Tell React of the value the field has now. Runs in the page. */
-  const resync = (element) => {
+  /**
+   * Tell React of the field's value: `intended`, or the one it has now. Runs
+   * in the page. `fill` passes what it filled in, because a render between
+   * the fill and this, as a streaming answer causes, puts React's empty value
+   * back into the field.
+   */
+  const resync = (element, intended) => {
     if (!element || !("value" in element)) return;
     const set = Object.getOwnPropertyDescriptor(
       Object.getPrototypeOf(element),
       "value",
     )?.set;
     if (!set) return;
-    const value = element.value;
+    const value = typeof intended === "string" ? intended : element.value;
     element.value = value === "" ? " " : "";
     set.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
@@ -78,7 +83,7 @@ export async function driveFirefox(context) {
     locator.fill = Object.assign(
       async function (value, options) {
         await fill.call(this, value, options);
-        await this.evaluate(resync);
+        await this.evaluate(resync, value);
       },
       { patched: true },
     );
