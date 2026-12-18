@@ -204,8 +204,8 @@ export interface ChatOptions {
     layout?: "inline" | "floating";
     /** The language of the labels. `"auto"` follows the browser. Default `"auto"`. */
     locale?: Locale | "auto";
-    /** Replacements for single labels, by message key. */
-    messages?: Partial<Messages>;
+    /** Replacements for single labels, by key, such as `"composer.placeholder"`. */
+    labels?: Partial<Labels>;
     /** `"auto"` follows the system setting. Default `"auto"`. */
     theme?: "light" | "dark" | "auto";
     /**
@@ -255,8 +255,12 @@ export interface ChatOptions {
     defaultOpen?: boolean;
     /** Floating layout: called when the window opens or closes. */
     onOpenChange?: (open: boolean) => void;
-    /** The endpoint kinds the settings offer. Default: both compatible kinds. */
-    providerKinds?: EndpointKind[];
+    /**
+     * The kinds of endpoint the settings offer. Default: the kinds the host
+     * reports, or both compatible kinds from a host that does not say. Pass a
+     * list to offer fewer.
+     */
+    providerKinds?: Exclude<ProviderKind, "builtin">[];
     /**
      * Called with the base URL when the user saves a provider. An extension
      * passes `requestEndpointPermission` here.
@@ -417,10 +421,18 @@ export interface DraftImage extends ImageInput {
 }
 ```
 
-### EndpointKind
+### LabelKey
 
 ```ts
-export type EndpointKind = Exclude<ProviderKind, "builtin">;
+/** The key of one label, such as `"composer.placeholder"`. */
+export type LabelKey = keyof typeof en;
+```
+
+### Labels
+
+```ts
+/** Every label of the components, by key: a language. */
+export type Labels = Record<LabelKey, string>;
 ```
 
 ### Locale
@@ -438,18 +450,6 @@ export type Locale = keyof typeof catalogs;
  * `https` and `mailto`, and remote images load only from allowed origins.
  */
 export declare const Markdown: import("react").NamedExoticComponent<MarkdownProps>;
-```
-
-### MessageKey
-
-```ts
-export type MessageKey = keyof typeof en;
-```
-
-### Messages
-
-```ts
-export type Messages = Record<MessageKey, string>;
 ```
 
 ### PartProps
@@ -498,8 +498,12 @@ export declare function ProviderSettings({ client, kinds, requestAccess, }: Prov
 ```ts
 export interface ProviderSettingsProps {
     client: HarnessClient;
-    /** The endpoint kinds the host supports. Default: both compatible kinds. */
-    kinds?: EndpointKind[];
+    /**
+     * The kinds of endpoint a user may add. Default: the kinds the host
+     * reports, or both compatible kinds from a host that does not say. Pass a
+     * list to offer fewer.
+     */
+    kinds?: Exclude<ProviderKind, "builtin">[];
     /**
      * Called with the base URL from the click that saves a provider, before
      * anything else happens. An extension passes `requestEndpointPermission`
@@ -683,8 +687,8 @@ export interface TranscriptProps {
 ### Translate
 
 ```ts
-/** Look a message up and fill in its values. */
-export type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
+/** Look a label up and fill in its values. */
+export type Translate = (key: LabelKey, values?: Record<string, string | number>) => string;
 ```
 
 ### adoptChatStyles
@@ -697,17 +701,6 @@ export type Translate = (key: MessageKey, values?: Record<string, string | numbe
  * admits only with the `nonce` the page serves.
  */
 export declare function adoptChatStyles(root: ShadowRoot, nonce?: string): void;
-```
-
-### applyToSessions
-
-```ts
-/**
- * A list of sessions after one event. Returns the same array when the event
- * changes nothing in it, and `null` when it concerns a session the list does
- * not have, which a caller answers by loading the list again.
- */
-export declare function applyToSessions(sessions: SessionSummary[], event: HarnessEvent): SessionSummary[] | null;
 ```
 
 ### browserLocale
@@ -869,7 +862,7 @@ export declare const catalogs: {
         readonly "probe.rate_limited": "Too many requests, or the quota is used up.";
         readonly "probe.bad_response": "The answer is not the expected API. Check the base URL.";
     };
-    "zh-CN": Messages;
+    "zh-CN": Labels;
 };
 ```
 
@@ -884,25 +877,19 @@ export declare const catalogs: {
 export declare function chatRoot(element: Element, nonce?: string): ShadowRoot;
 ```
 
-### chatStyles
-
-```ts
-export declare const chatStyles: string;
-```
-
 ### createTranslator
 
 ```ts
-export declare function createTranslator(locale: Locale, overrides?: Partial<Messages>): Translate;
+export declare function createTranslator(locale: Locale, overrides?: Partial<Labels>): Translate;
 ```
 
 ### en
 
 ```ts
 /**
- * Every piece of text the components show. `{name}` marks a value that is
- * filled in. An application can replace any entry through the `messages`
- * option, and add a language by supplying all of them.
+ * Every label the components show. `{name}` marks a value that is filled
+ * in. An application can replace any entry through the `labels` option, and
+ * add a language by supplying all of them.
  */
 export declare const en: {
     readonly "chat.label": "Assistant";
@@ -1069,13 +1056,6 @@ export declare function imageSource(src: string, allowedOrigins: readonly string
 };
 ```
 
-### invalidateModels
-
-```ts
-/** Make every provider and model hook of this client load again. */
-export declare function invalidateModels(client: HarnessClient): void;
-```
-
 ### localeNames
 
 ```ts
@@ -1088,19 +1068,6 @@ export declare const localeNames: Record<Locale, string>;
 ```ts
 /** The shipped language that fits a BCP 47 tag best. Anything unknown gets English. */
 export declare function matchLocale(tag: string | undefined): Locale;
-```
-
-### modelKey
-
-```ts
-/** A model reference as one string, for form controls. Provider ids contain no slash. */
-export declare const modelKey: (ref: ModelRef) => string;
-```
-
-### parseModelKey
-
-```ts
-export declare function parseModelKey(key: string): ModelRef | undefined;
 ```
 
 ### readImage
@@ -1132,26 +1099,23 @@ export declare function safeLink(href: string): string | undefined;
 export declare function tokenStyle(tokens?: ChatTokens): CSSProperties | undefined;
 ```
 
-### usageText
-
-```ts
-/** Providers count cached input apart. To a reader it is all input. */
-export declare function usageText(t: Translate, usage: Usage): string;
-```
-
 ### useChat
 
 ```ts
 /**
  * One conversation: the session, whether a run is going, and how to send to
  * it and stop it. With no session id the first message creates a session and
- * reports its id through `onSession`. `a2ui` is what this client can draw of
- * generated interface: it goes with every run, and without it answers are text.
- * With `steering`, which a host offers as the capability of that name, input
- * can be sent while a run is going: the run takes it.
+ * reports its id through `onSession`. On a host that steers, input can be
+ * sent while a run is going: the run takes it.
  */
-export declare function useChat(client: HarnessClient, sessionId: string | null, onSession?: (sessionId: string) => void, a2ui?: A2uiCapabilities, { steering }?: {
-    steering?: boolean;
+export declare function useChat(client: HarnessClient, sessionId: string | null, options?: {
+    /** Called with the id of the session that the first message created. */
+    onSession?: (sessionId: string) => void;
+    /**
+     * What this client can draw of generated interface. It goes with every
+     * run. Without it answers are text.
+     */
+    a2ui?: A2uiCapabilities;
 }): {
     session: import("@pi-web/protocol").Session | null;
     /** True once the session was removed, here or anywhere else. */
@@ -1166,8 +1130,16 @@ export declare function useChat(client: HarnessClient, sessionId: string | null,
     error: string;
     /** Tool calls of the active run that wait for the user's answer. */
     approvals: readonly Approval[];
-    send: (input: RunInput, model?: ModelRef, images?: readonly ImageInput[], thinkingLevel?: ThinkingLevel) => Promise<boolean>;
-    resume: (decisions: Record<string, "retry" | "fail">, model?: ModelRef, thinkingLevel?: ThinkingLevel) => Promise<boolean>;
+    send: (input: RunInput, options?: {
+        model?: ModelRef;
+        /** Images that go with the input, for a model that reads images. */
+        images?: readonly ImageInput[];
+        thinkingLevel?: ThinkingLevel;
+    }) => Promise<boolean>;
+    resume: (decisions: Record<string, "retry" | "fail">, options?: {
+        model?: ModelRef;
+        thinkingLevel?: ThinkingLevel;
+    }) => Promise<boolean>;
     decide: (approvalId: string, decision: "allow" | "deny", remember?: boolean) => void;
     cancel: () => void;
 };
@@ -1176,7 +1148,10 @@ export declare function useChat(client: HarnessClient, sessionId: string | null,
 ### useHostInfo
 
 ```ts
-/** What the host supports. Null until it answered. */
+/**
+ * What the host supports. Null until it answered, and on a host that could
+ * not say. A component that mounts after the answer has it at once.
+ */
 export declare function useHostInfo(client: HarnessClient): HostInfo | null;
 ```
 
@@ -1251,7 +1226,7 @@ export declare function useText(): Translate;
 ### zhCN
 
 ```ts
-export declare const zhCN: Messages;
+export declare const zhCN: Labels;
 ```
 
 ## `@pi-web/ui-react/provider-settings.css`

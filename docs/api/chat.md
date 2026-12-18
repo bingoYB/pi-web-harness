@@ -27,7 +27,7 @@ Re-exported from `@pi-web/ui-react`.
 export interface ChatElement extends HTMLElement {
     /** The harness client to talk to. Nothing is shown until this is set. */
     client: HarnessClient | null;
-    /** Everything else `mountChat` accepts: features, messages, renderers, slots, suggestions and so on. */
+    /** Everything else `mountChat` accepts: features, labels, renderers, slots, suggestions and so on. */
     options: ChatElementOptions;
     open(): void;
     close(): void;
@@ -136,15 +136,15 @@ export interface DomSlots {
 }
 ```
 
+### LabelKey
+
+Re-exported from `@pi-web/ui-react`.
+
+### Labels
+
+Re-exported from `@pi-web/ui-react`.
+
 ### Locale
-
-Re-exported from `@pi-web/ui-react`.
-
-### MessageKey
-
-Re-exported from `@pi-web/ui-react`.
-
-### Messages
 
 Re-exported from `@pi-web/ui-react`.
 
@@ -234,7 +234,7 @@ export declare function mountChat(element: Element, options: MountOptions): Chat
 export interface ChatElement extends HTMLElement {
     /** The harness client to talk to. Nothing is shown until this is set. */
     client: HarnessClient | null;
-    /** Everything else `mountChat` accepts: features, messages, renderers, slots, suggestions and so on. */
+    /** Everything else `mountChat` accepts: features, labels, renderers, slots, suggestions and so on. */
     options: ChatElementOptions;
     open(): void;
     close(): void;

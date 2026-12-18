@@ -35,7 +35,7 @@ import { type Answer, type AnswerSlotProps, answersOf } from "./slots.js";
 import { useStickToBottom } from "./use-stick-to-bottom.js";
 
 /**
- * A run's error code, if this build has a message for it. A newer host may
+ * A run's error code, if this build has a label for it. A newer host may
  * fail a run with a code this build does not know, which gets the general one.
  */
 function knownRunError(code: string): RunErrorCode {

@@ -325,7 +325,7 @@ export async function checkEmbed(page, url) {
     .waitFor();
   assert.equal(await page.locator(".pi-root").getAttribute("lang"), "en");
   await page.evaluate(() =>
-    window.chat.update({ messages: { "composer.send": "Ask the page" } }),
+    window.chat.update({ labels: { "composer.send": "Ask the page" } }),
   );
   await page.getByTestId("send").filter({ hasText: "Ask the page" }).waitFor();
   // The transcript kept its place through both updates, and so did the slots.
@@ -488,8 +488,46 @@ export async function checkElement(page, url) {
     .filter({ hasText: "读取当前文档" })
     .waitFor();
 
+  // The settings offer the kinds of endpoint the host reports. This one does
+  // not say, so they are the two compatible kinds.
+  await checkOfferedKinds(page, ["openai-compatible", "anthropic-compatible"]);
+  // Another client is another chat: one whose host reports its kinds.
+  await page.locator("pi-web-chat").evaluate((element) => {
+    const { client } = element;
+    element.client = {
+      ...client,
+      hello: async () => ({
+        ...(await client.hello()),
+        providerKinds: ["builtin", "openai-responses", "azure-openai"],
+      }),
+    };
+  });
+  await checkOfferedKinds(page, ["openai-responses", "azure-openai"]);
+
   await page.locator("pi-web-chat").evaluate((element) => element.remove());
   assert.equal(await page.getByTestId("chat-launcher").count(), 0);
+}
+
+/** Begin a new provider in the chat's settings, and wait for the kinds the form offers. */
+async function checkOfferedKinds(page, expected) {
+  await openSettings(page);
+  await page.getByTestId("provider-add").click();
+  const read = () =>
+    page.getByTestId("provider-kind").evaluate((element) => ({
+      value: element.value,
+      options: [...element.options].map((option) => option.value),
+    }));
+  const wanted = { value: expected[0], options: expected };
+  // The host may answer after the form opened, which then moves to its kinds.
+  let offered = await read();
+  for (
+    const deadline = Date.now() + 5000;
+    JSON.stringify(offered) !== JSON.stringify(wanted) && Date.now() < deadline;
+    offered = await read()
+  )
+    await page.waitForTimeout(50);
+  assert.deepEqual(offered, wanted);
+  await page.getByTestId("settings-back").click();
 }
 
 /** The chat under a policy that forbids inline script, inline style and eval. */

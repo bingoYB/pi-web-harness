@@ -24,7 +24,168 @@ export interface ClientTool extends ToolSpec {
 ### HarnessClient
 
 ```ts
-export type HarnessClient = ReturnType<typeof createClient>;
+/**
+ * An application's side of a harness: the commands it sends to the host, and
+ * the events it hears back. `createClient` makes one over a transport, and
+ * every adapter hands one out.
+ */
+export interface HarnessClient {
+    /**
+     * Every event the host sends, as it arrives: changes to any session,
+     * progress of tasks, and notices such as `providers.changed`. To follow
+     * one session, `sessions.subscribe` is easier: it keeps the state for you.
+     */
+    subscribe(listener: (event: HarnessEvent) => void): () => void;
+    /** The protocol versions and optional features of the host. */
+    hello(): Promise<HostInfo>;
+    sessions: {
+        create(): Promise<Session>;
+        get(sessionId: string): Promise<Session>;
+        /** Sessions without their messages, newest first, a page at a time. */
+        list(options?: {
+            limit?: number;
+            cursor?: string;
+        }): Promise<SessionPage>;
+        rename(sessionId: string, title: string): Promise<void>;
+        /** Removes the session and its history. Rejects with `SESSION_BUSY` while it has an active run. */
+        delete(sessionId: string): Promise<void>;
+        /**
+         * Follow one session. The listener gets the session after every change,
+         * starting with a snapshot. Events arrive as small changes. When one is
+         * missed, the client loads a snapshot and carries on from there, so the
+         * session it reports is always a state the host had. Returns the function
+         * that stops following.
+         */
+        subscribe(sessionId: string, listener: (update: SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
+    };
+    approvals: {
+        /**
+         * Answer a tool call that waits for the user. It is in `run.approvals`
+         * of the session. `remember: "session"` allows the tool for the rest of
+         * the session.
+         */
+        resolve(approvalId: string, decision: "allow" | "deny", options?: {
+            remember?: "session";
+        }): Promise<void>;
+    };
+    tools: {
+        /**
+         * Offer tools that run in this client, for as long as it is connected.
+         * Returns the function that stops it. Await its `ready` to learn whether
+         * the host accepted them.
+         */
+        provide(tools: ClientTool[]): StopProviding;
+    };
+    runs: {
+        /** Start a run in a session, or give input to the one that is going. Resolves to the run's id. */
+        start(input: {
+            sessionId: string;
+            /** Text, or a structured input such as an action on generated interface. */
+            input: RunInput;
+            requestId?: string;
+            /** One of the user's models. Omit to run on the host's default model. */
+            model?: ModelRef;
+            /** What this client can draw of A2UI. Omit, and the answer is text. */
+            a2ui?: A2uiCapabilities;
+            /** Images that go with the input, for a model that reads images. */
+            images?: ImageInput[];
+            /** Whose tools the run uses when several clients provide one of the same name. Default: this client's. */
+            toolProviders?: string[];
+            /**
+             * When the session is running: `"steer"` (default) hands the input to
+             * that run, `"follow-up"` hands it over once the run would end, and
+             * `"reject"` fails with `SESSION_BUSY`. The id returned is then the id
+             * of the run that took the input.
+             */
+            whenBusy?: "steer" | "follow-up" | "reject";
+            /**
+             * How much the model reasons before it answers. Omit for the host's
+             * default. A model that does not reason is asked for none. Input a
+             * running run takes keeps that run's level.
+             */
+            thinkingLevel?: ThinkingLevel;
+        }): Promise<{
+            id: string;
+        }>;
+        /**
+         * Go on after an interrupted run, in a new run. `decisions` says, for
+         * each tool call of that run whose status is `"unknown"`, whether the
+         * model is asked to run it again (`"retry"`) or to treat it as failed
+         * (`"fail"`). The harness never repeats such a call by itself.
+         */
+        resume(input: {
+            sessionId: string;
+            decisions?: Record<string, "retry" | "fail">;
+            requestId?: string;
+            model?: ModelRef;
+            a2ui?: A2uiCapabilities;
+            toolProviders?: string[];
+            /** Omit for the host's default. The level of the interrupted run is not kept. */
+            thinkingLevel?: ThinkingLevel;
+        }): Promise<{
+            id: string;
+        }>;
+        cancel(runId: string): Promise<void>;
+    };
+    attachments: {
+        /** The content of an image that a message names, in base64. */
+        get(sessionId: string, attachmentId: string): Promise<Attachment>;
+    };
+    tasks: {
+        list(): Promise<TaskInfo[]>;
+        /**
+         * Run a task registered at the host. Pass its name, or its definition to
+         * get typed input and output. Only the name is sent.
+         */
+        run<TInput = unknown, TOutput = unknown>(task: string | TaskRef<TInput, TOutput>, ...args: TaskArgs<TInput>): Promise<TaskResult<TOutput>>;
+        /** A function that runs one task: `const translate = client.tasks.bind(translateTask)`. */
+        bind<TInput = unknown, TOutput = unknown>(task: string | TaskRef<TInput, TOutput>): (...args: TaskArgs<TInput>) => Promise<TaskResult<TOutput>>;
+    };
+    /**
+     * The model providers the user configured. A host needs a provider registry
+     * for these. Without one they reject with `PROVIDERS_UNAVAILABLE`.
+     */
+    providers: {
+        list(): Promise<ProviderInfo[]>;
+        /** Create a provider, or replace the one with the same id. Its key is kept. */
+        put(provider: ProviderProfile): Promise<ProviderInfo>;
+        /** Also removes the provider's key. */
+        delete(providerId: string): Promise<void>;
+        /** Store the provider's API key. It can be replaced or cleared, never read back. */
+        setCredential(providerId: string, apiKey: string): Promise<void>;
+        clearCredential(providerId: string): Promise<void>;
+        /**
+         * Check that the provider can be used from the host. With `modelId` the
+         * test is a real completion of a few tokens. Without it the endpoint
+         * lists its models. A failed test resolves with the reason.
+         */
+        test(providerId: string, modelId?: string): Promise<ProbeResult>;
+    };
+    models: {
+        /** The models a run can name. Empty on a host that runs one fixed model. */
+        list(options?: {
+            providerId?: string;
+            refresh?: boolean;
+        }): Promise<ModelInfo[]>;
+        /** The model that runs and tasks use when they name none. */
+        getDefault(): Promise<ModelRef | null>;
+        setDefault(model: ModelRef | null): Promise<void>;
+    };
+    memory: {
+        put(entry: MemoryEntry): Promise<void>;
+        delete(scope: string, id: string): Promise<void>;
+        search(scope: string, query?: string, tags?: string[]): Promise<MemoryEntry[]>;
+    };
+    storage: {
+        /** How much of the origin's storage is in use, as far as the browser says. */
+        usage(): Promise<StorageUsage>;
+        /**
+         * Ask the browser not to evict the stored data under storage pressure.
+         * Some browsers ask the user. Resolves to whether it was granted.
+         */
+        persist(): Promise<boolean>;
+    };
+}
 ```
 
 ### SessionUpdate
@@ -101,157 +262,8 @@ export declare function applyEvent(session: Session, event: SessionEvent): Sessi
 ### createClient
 
 ```ts
-export declare function createClient(transport: ClientTransport): {
-    /**
-     * Every event the host sends, as it arrives: changes to any session,
-     * progress of tasks, and notices such as `providers.changed`. To follow
-     * one session, `sessions.subscribe` is easier: it keeps the state for you.
-     */
-    subscribe(listener: (event: HarnessEvent) => void): () => void;
-    /** The protocol versions and optional features of the host. */
-    hello(): Promise<HostInfo>;
-    sessions: {
-        create: () => Promise<Session>;
-        get: (sessionId: string) => Promise<Session>;
-        /** Sessions without their messages, newest first, a page at a time. */
-        list(options?: {
-            limit?: number;
-            cursor?: string;
-        }): Promise<SessionPage>;
-        rename(sessionId: string, title: string): Promise<void>;
-        /** Removes the session and its history. Rejects with `SESSION_BUSY` while it has an active run. */
-        delete(sessionId: string): Promise<void>;
-        /**
-         * Follow one session. The listener gets the session after every change,
-         * starting with a snapshot. Events arrive as small changes. When one is
-         * missed, the client loads a snapshot and carries on from there, so the
-         * session it reports is always a state the host had.
-         */
-        subscribe(sessionId: string, listener: (update: SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
-    };
-    approvals: {
-        /**
-         * Answer a tool call that waits for the user. It is in `run.approvals`
-         * of the session. `remember: "session"` allows the tool for the rest of
-         * the session.
-         */
-        resolve(approvalId: string, decision: "allow" | "deny", options?: {
-            remember?: "session";
-        }): Promise<void>;
-    };
-    tools: {
-        /**
-         * Offer tools that run in this client, for as long as it is connected.
-         * Returns the function that stops it. Await its `ready` to learn whether
-         * the host accepted them.
-         */
-        provide(tools: ClientTool[]): StopProviding;
-    };
-    runs: {
-        start(input: {
-            sessionId: string;
-            /** Text, or a structured input such as an action on generated interface. */
-            input: RunInput;
-            requestId?: string;
-            /** One of the user's models. Omit to run on the host's default model. */
-            model?: ModelRef;
-            /** What this client can draw of A2UI. Omit, and the answer is text. */
-            a2ui?: A2uiCapabilities;
-            /** Images that go with the input, for a model that reads images. */
-            images?: ImageInput[];
-            /** Whose tools the run uses when several clients provide one of the same name. Default: this client's. */
-            toolProviders?: string[];
-            /**
-             * When the session is running: `"steer"` (default) hands the input to
-             * that run, `"follow-up"` hands it over once the run would end, and
-             * `"reject"` fails with `SESSION_BUSY`. The id returned is then the id
-             * of the run that took the input.
-             */
-            whenBusy?: "steer" | "follow-up" | "reject";
-            /**
-             * How much the model reasons before it answers. Omit for the host's
-             * default. A model that does not reason is asked for none. Input a
-             * running run takes keeps that run's level.
-             */
-            thinkingLevel?: ThinkingLevel;
-        }): Promise<{
-            id: string;
-        }>;
-        /**
-         * Go on after an interrupted run, in a new run. `decisions` says, for
-         * each tool call of that run whose status is `"unknown"`, whether the
-         * model is asked to run it again (`"retry"`) or to treat it as failed
-         * (`"fail"`). The harness never repeats such a call by itself.
-         */
-        resume(input: {
-            sessionId: string;
-            decisions?: Record<string, "retry" | "fail">;
-            requestId?: string;
-            model?: ModelRef;
-            a2ui?: A2uiCapabilities;
-            toolProviders?: string[];
-            /** Omit for the host's default. The level of the interrupted run is not kept. */
-            thinkingLevel?: ThinkingLevel;
-        }): Promise<{
-            id: string;
-        }>;
-        cancel(runId: string): Promise<void>;
-    };
-    attachments: {
-        /** The content of an image that a message names, in base64. */
-        get(sessionId: string, attachmentId: string): Promise<Attachment>;
-    };
-    tasks: {
-        list(): Promise<TaskInfo[]>;
-        run: <TInput = unknown, TOutput = unknown>(task: string | TaskRef<TInput, TOutput>, ...[input, options]: TaskArgs<TInput>) => Promise<TaskResult<TOutput>>;
-        /** A function that runs one task: `const translate = client.tasks.bind(translateTask)`. */
-        bind<TInput = unknown, TOutput = unknown>(task: string | TaskRef<TInput, TOutput>): (...args: TaskArgs<TInput>) => Promise<TaskResult<TOutput>>;
-    };
-    /**
-     * The model providers the user configured. A host needs a provider registry
-     * for these. Without one they reject with `PROVIDERS_UNAVAILABLE`.
-     */
-    providers: {
-        list(): Promise<ProviderInfo[]>;
-        /** Create a provider, or replace the one with the same id. Its key is kept. */
-        put(provider: ProviderProfile): Promise<ProviderInfo>;
-        /** Also removes the provider's key. */
-        delete(providerId: string): Promise<void>;
-        /** Store the provider's API key. It can be replaced or cleared, never read back. */
-        setCredential(providerId: string, apiKey: string): Promise<void>;
-        clearCredential(providerId: string): Promise<void>;
-        /**
-         * Check that the provider can be used from the host. With `modelId` the
-         * test is a real completion of a few tokens. Without it the endpoint
-         * lists its models. A failed test resolves with the reason.
-         */
-        test(providerId: string, modelId?: string): Promise<ProbeResult>;
-    };
-    models: {
-        /** The models a run can name. Empty on a host that runs one fixed model. */
-        list(options?: {
-            providerId?: string;
-            refresh?: boolean;
-        }): Promise<ModelInfo[]>;
-        /** The model that runs and tasks use when they name none. */
-        getDefault(): Promise<ModelRef | null>;
-        setDefault(model: ModelRef | null): Promise<void>;
-    };
-    memory: {
-        put(entry: MemoryEntry): Promise<void>;
-        delete(scope: string, id: string): Promise<void>;
-        search(scope: string, query?: string, tags?: string[]): Promise<MemoryEntry[]>;
-    };
-    storage: {
-        /** How much of the origin's storage is in use, as far as the browser says. */
-        usage(): Promise<StorageUsage>;
-        /**
-         * Ask the browser not to evict the stored data under storage pressure.
-         * Some browsers ask the user. Resolves to whether it was granted.
-         */
-        persist(): Promise<boolean>;
-    };
-};
+/** A client that sends its commands over `transport`. */
+export declare function createClient(transport: ClientTransport): HarnessClient;
 ```
 
 ### provideTools

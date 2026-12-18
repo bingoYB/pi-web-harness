@@ -15,6 +15,7 @@ import {
   PROTOCOL_VERSION,
   type ProbeResult,
   type ProviderInfo,
+  type ProviderKind,
   type ProviderProfile,
   type Run,
   type Session,
@@ -78,6 +79,8 @@ const modalities = (v: unknown): v is ("text" | "image")[] =>
 /** A provider kind. The list is open: a newer host may report one this build does not know. */
 const providerKind = (v: unknown): v is string =>
   typeof v === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(v);
+const providerKinds = (v: unknown): v is ProviderKind[] =>
+  Array.isArray(v) && v.every(providerKind);
 
 // A record, so that a level added to the type has to be added here too.
 const thinkingLevels: Record<ThinkingLevel, true> = {
@@ -535,7 +538,8 @@ export function isHostInfo(h: unknown): h is HostInfo {
     Array.isArray(h.protocol) &&
     h.protocol.every((v) => Number.isSafeInteger(v)) &&
     strings(h.capabilities) &&
-    optional(h.a2ui, isA2uiInfo)
+    optional(h.a2ui, isA2uiInfo) &&
+    optional(h.providerKinds, providerKinds)
   );
 }
 

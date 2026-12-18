@@ -7,7 +7,6 @@ export {
   type ChatProps,
   ChatView,
 } from "./chat.js";
-export { chatStyles } from "./chat-styles.js";
 export {
   Composer,
   type ComposerProps,
@@ -19,10 +18,10 @@ export {
   catalogs,
   createTranslator,
   en,
+  type LabelKey,
+  type Labels,
   type Locale,
   localeNames,
-  type MessageKey,
-  type Messages,
   matchLocale,
   TextContext,
   type Translate,
@@ -33,7 +32,6 @@ export { imageSource, safeLink } from "./markdown.js";
 export { default as Markdown } from "./markdown-view.js";
 export type { ChatStyles } from "./own.js";
 export {
-  type EndpointKind,
   ProviderSettings,
   type ProviderSettingsProps,
 } from "./provider-settings.js";
@@ -61,14 +59,9 @@ export type {
   SlotProps,
 } from "./slots.js";
 export { type ChatTokens, tokenStyle } from "./tokens.js";
-export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
-export { useChat, useHostInfo } from "./use-chat.js";
-export {
-  invalidateModels,
-  modelKey,
-  parseModelKey,
-  useModels,
-  useProviders,
-} from "./use-models.js";
+export { Transcript, type TranscriptProps } from "./transcript.js";
+export { useChat } from "./use-chat.js";
+export { useHostInfo } from "./use-host-info.js";
+export { useModels, useProviders } from "./use-models.js";
 export { useSession } from "./use-session.js";
-export { applyToSessions, useSessions } from "./use-sessions.js";
+export { useSessions } from "./use-sessions.js";

@@ -70,7 +70,7 @@ function open() {
       onOpenChange={(next) => {
         if (!next) setTimeout(close);
       }}
-      messages={{
+      labels={{
         "chat.title": "网页助手",
         "chat.empty":
           "就这个网页提问。助手读取网页前会先征得你的同意。模型在扩展的选项页中设置。",

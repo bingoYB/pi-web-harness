@@ -2,31 +2,38 @@ import type { HarnessClient } from "@pi-web/client";
 import type {
   A2uiCapabilities,
   Approval,
-  HostInfo,
   ImageInput,
   ModelRef,
   RunInput,
   ThinkingLevel,
 } from "@pi-web/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useHostInfo } from "./use-host-info.js";
 import { messageOf, useSession } from "./use-session.js";
 
 /**
  * One conversation: the session, whether a run is going, and how to send to
  * it and stop it. With no session id the first message creates a session and
- * reports its id through `onSession`. `a2ui` is what this client can draw of
- * generated interface: it goes with every run, and without it answers are text.
- * With `steering`, which a host offers as the capability of that name, input
- * can be sent while a run is going: the run takes it.
+ * reports its id through `onSession`. On a host that steers, input can be
+ * sent while a run is going: the run takes it.
  */
 export function useChat(
   client: HarnessClient,
   sessionId: string | null,
-  onSession?: (sessionId: string) => void,
-  a2ui?: A2uiCapabilities,
-  { steering = false }: { steering?: boolean } = {},
+  options: {
+    /** Called with the id of the session that the first message created. */
+    onSession?: (sessionId: string) => void;
+    /**
+     * What this client can draw of generated interface. It goes with every
+     * run. Without it answers are text.
+     */
+    a2ui?: A2uiCapabilities;
+  } = {},
 ) {
+  const { onSession, a2ui } = options;
   const { session, deleted, error: loadError } = useSession(client, sessionId);
+  const steering =
+    useHostInfo(client)?.capabilities.includes("steering") ?? false;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const busy = useRef(false);
@@ -40,15 +47,20 @@ export function useChat(
 
   /**
    * Start a run, or add to the one that is going. Resolves to whether the host
-   * accepted it. Without `thinkingLevel` the host's default applies.
+   * accepted it. Without `model` the host's default model runs, and without
+   * `thinkingLevel` the host's default level applies.
    */
   const send = useCallback(
     async (
       input: RunInput,
-      model?: ModelRef,
-      images?: readonly ImageInput[],
-      thinkingLevel?: ThinkingLevel,
+      options: {
+        model?: ModelRef;
+        /** Images that go with the input, for a model that reads images. */
+        images?: readonly ImageInput[];
+        thinkingLevel?: ThinkingLevel;
+      } = {},
     ) => {
+      const { model, images, thinkingLevel } = options;
       const text = typeof input === "string" ? input.trim() : input;
       // One at a time: a second press while the first is on its way starts nothing.
       if (!text || busy.current) return false;
@@ -96,9 +108,9 @@ export function useChat(
   const resume = useCallback(
     async (
       decisions: Record<string, "retry" | "fail">,
-      model?: ModelRef,
-      thinkingLevel?: ThinkingLevel,
+      options: { model?: ModelRef; thinkingLevel?: ThinkingLevel } = {},
     ) => {
+      const { model, thinkingLevel } = options;
       if (!sessionId || busy.current) return false;
       busy.current = true;
       setPending(true);
@@ -157,24 +169,4 @@ export function useChat(
     decide,
     cancel,
   };
-}
-
-/** What the host supports. Null until it answered. */
-export function useHostInfo(client: HarnessClient) {
-  const [info, setInfo] = useState<HostInfo | null>(null);
-  useEffect(() => {
-    let active = true;
-    setInfo(null);
-    client
-      .hello()
-      .then((answer) => {
-        if (active) setInfo(answer);
-      })
-      // A host that cannot say is treated as one without optional features.
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [client]);
-  return info;
 }

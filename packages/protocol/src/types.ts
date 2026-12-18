@@ -486,6 +486,11 @@ export interface HostInfo {
   capabilities: string[];
   /** Present when the host can answer with A2UI: the specification version and its catalogs. */
   a2ui?: { version: string; catalogIds: string[] };
+  /**
+   * The kinds of endpoint a user may add at this host. Absent on a host
+   * without a provider registry, and on one from before this field.
+   */
+  providerKinds?: ProviderKind[];
 }
 
 /** What the browser reports about the origin's storage. */

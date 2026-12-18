@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isCommand,
   isHarnessEvent,
+  isHostInfo,
   isMessage,
   isProbeResult,
   isProviderInfo,
@@ -102,6 +103,26 @@ describe("what a client makes of a newer host", () => {
       expect(isProviderInfo(provider(kind))).toBe(true);
     for (const kind of ["", "OpenAI", "kind with spaces", 7])
       expect(isProviderInfo(provider(kind))).toBe(false);
+  });
+
+  it("reads the kinds of endpoint a host takes, and accepts one it does not know", () => {
+    const host = (fields: Record<string, unknown> = {}) => ({
+      protocol: [2],
+      capabilities: ["providers"],
+      ...fields,
+    });
+    // A host from before the field, or one without a provider registry.
+    expect(isHostInfo(host())).toBe(true);
+    expect(
+      isHostInfo(
+        host({
+          providerKinds: ["builtin", "openai-compatible", "google-genai"],
+        }),
+      ),
+    ).toBe(true);
+    expect(isHostInfo(host({ providerKinds: [] }))).toBe(true);
+    for (const providerKinds of ["openai-compatible", [""], ["OpenAI"], [7]])
+      expect(isHostInfo(host({ providerKinds }))).toBe(false);
   });
 
   it("speaks one protocol version", () => {

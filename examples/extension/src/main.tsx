@@ -20,7 +20,7 @@ createRoot(container).render(
     // Asks for host access to the endpoint that was entered, and nothing wider.
     requestAccess={requestEndpointPermission}
     a2ui={a2ui}
-    messages={{
+    labels={{
       "chat.title": "网页文档助手",
       "chat.empty":
         "在目标网页点击扩展图标授予读取权限，然后发送消息。模型将摘录选中文字或页面正文。未配置模型服务时使用离线演示模型。",

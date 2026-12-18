@@ -1,5 +1,5 @@
 import type { HarnessClient } from "@pi-web/client";
-import type { RunInput } from "@pi-web/protocol";
+import type { ProviderKind, RunInput } from "@pi-web/protocol";
 import {
   forwardRef,
   lazy,
@@ -18,8 +18,8 @@ import { Composer, type ComposerProps, type DraftImage } from "./composer.js";
 import {
   browserLocale,
   createTranslator,
+  type Labels,
   type Locale,
-  type Messages,
   TextContext,
 } from "./i18n.js";
 import {
@@ -31,7 +31,6 @@ import {
   PlusIcon,
 } from "./icons.js";
 import { type ChatStyles, Own, StylesContext } from "./own.js";
-import type { EndpointKind } from "./provider-settings.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { ResumeRun } from "./resume.js";
 import { SessionList } from "./session-list.js";
@@ -44,7 +43,8 @@ import type {
 } from "./slots.js";
 import { type ChatTokens, tokenStyle } from "./tokens.js";
 import { Transcript } from "./transcript.js";
-import { useChat, useHostInfo } from "./use-chat.js";
+import { useChat } from "./use-chat.js";
+import { useHostInfo } from "./use-host-info.js";
 import { modelKey, parseModelKey, useModels } from "./use-models.js";
 import { useSessions } from "./use-sessions.js";
 
@@ -89,8 +89,8 @@ export interface ChatOptions {
   layout?: "inline" | "floating";
   /** The language of the labels. `"auto"` follows the browser. Default `"auto"`. */
   locale?: Locale | "auto";
-  /** Replacements for single labels, by message key. */
-  messages?: Partial<Messages>;
+  /** Replacements for single labels, by key, such as `"composer.placeholder"`. */
+  labels?: Partial<Labels>;
   /** `"auto"` follows the system setting. Default `"auto"`. */
   theme?: "light" | "dark" | "auto";
   /**
@@ -138,8 +138,12 @@ export interface ChatOptions {
   defaultOpen?: boolean;
   /** Floating layout: called when the window opens or closes. */
   onOpenChange?: (open: boolean) => void;
-  /** The endpoint kinds the settings offer. Default: both compatible kinds. */
-  providerKinds?: EndpointKind[];
+  /**
+   * The kinds of endpoint the settings offer. Default: the kinds the host
+   * reports, or both compatible kinds from a host that does not say. Pass a
+   * list to offer fewer.
+   */
+  providerKinds?: Exclude<ProviderKind, "builtin">[];
   /**
    * Called with the base URL when the user saves a provider. An extension
    * passes `requestEndpointPermission` here.
@@ -173,7 +177,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     client,
     layout = "inline",
     locale = "auto",
-    messages,
+    labels,
     theme = "auto",
     tokens,
     features = NO_FEATURES,
@@ -193,8 +197,8 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
 ) {
   const language = locale === "auto" ? browserLocale() : locale;
   const t = useMemo(
-    () => createTranslator(language, messages),
-    [language, messages],
+    () => createTranslator(language, labels),
+    [language, labels],
   );
   const floating = layout === "floating";
   const [open, setOpen] = useState(defaultOpen);
@@ -232,8 +236,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   }, []);
   const can = (capability: string) =>
     info?.capabilities.includes(capability) ?? false;
-  const chat = useChat(client, selected, setSelected, a2ui?.capabilities, {
-    steering: can("steering"),
+  const chat = useChat(client, selected, {
+    onSession: setSelected,
+    a2ui: a2ui?.capabilities,
   });
   const { session, running } = chat;
   const sessionId = session?.id;
@@ -324,7 +329,11 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   const { send: start } = chat;
   const send = useCallback(
     async (text: RunInput, attached?: readonly DraftImage[]) => {
-      const accepted = await start(text, parseModelKey(model), attached, level);
+      const accepted = await start(text, {
+        model: parseModelKey(model),
+        images: attached,
+        thinkingLevel: level,
+      });
       return accepted;
     },
     [start, model, level],
@@ -617,7 +626,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                         run={chat.run}
                         disabled={chat.pending}
                         onResume={(decisions) => {
-                          void chat.resume(decisions, undefined, level);
+                          void chat.resume(decisions, {
+                            thinkingLevel: level,
+                          });
                         }}
                       />
                     )}

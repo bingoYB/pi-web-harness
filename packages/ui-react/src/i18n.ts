@@ -1,9 +1,9 @@
 import { createContext, useContext } from "react";
 
 /**
- * Every piece of text the components show. `{name}` marks a value that is
- * filled in. An application can replace any entry through the `messages`
- * option, and add a language by supplying all of them.
+ * Every label the components show. `{name}` marks a value that is filled
+ * in. An application can replace any entry through the `labels` option, and
+ * add a language by supplying all of them.
  */
 export const en = {
   "chat.label": "Assistant",
@@ -184,10 +184,12 @@ export const en = {
     "The answer is not the expected API. Check the base URL.",
 } as const;
 
-export type MessageKey = keyof typeof en;
-export type Messages = Record<MessageKey, string>;
+/** The key of one label, such as `"composer.placeholder"`. */
+export type LabelKey = keyof typeof en;
+/** Every label of the components, by key: a language. */
+export type Labels = Record<LabelKey, string>;
 
-export const zhCN: Messages = {
+export const zhCN: Labels = {
   "chat.label": "助手",
   "chat.title": "助手",
   "chat.open": "打开助手",
@@ -355,10 +357,7 @@ export const zhCN: Messages = {
 };
 
 /** The languages that ship with the components. */
-export const catalogs = { en, "zh-CN": zhCN } satisfies Record<
-  string,
-  Messages
->;
+export const catalogs = { en, "zh-CN": zhCN } satisfies Record<string, Labels>;
 export type Locale = keyof typeof catalogs;
 /** The name of each language in that language, for a language picker. */
 export const localeNames: Record<Locale, string> = {
@@ -376,19 +375,19 @@ export function browserLocale(): Locale {
   return matchLocale(globalThis.navigator?.language);
 }
 
-/** Look a message up and fill in its values. */
+/** Look a label up and fill in its values. */
 export type Translate = (
-  key: MessageKey,
+  key: LabelKey,
   values?: Record<string, string | number>,
 ) => string;
 
 export function createTranslator(
   locale: Locale,
-  overrides: Partial<Messages> = {},
+  overrides: Partial<Labels> = {},
 ): Translate {
-  const messages = { ...catalogs[locale], ...overrides };
+  const labels = { ...catalogs[locale], ...overrides };
   return (key, values) => {
-    const template = messages[key] ?? en[key] ?? key;
+    const template = labels[key] ?? en[key] ?? key;
     if (!values) return template;
     return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
       name in values ? String(values[name]) : whole,
