@@ -15,8 +15,6 @@ createRoot(container).render(
     className="panel"
     client={connectExtensionClient()}
     locale="zh-CN"
-    // The service worker bundles this kind only.
-    providerKinds={["openai-compatible"]}
     // Asks for host access to the endpoint that was entered, and nothing wider.
     requestAccess={requestEndpointPermission}
     a2ui={a2ui}

@@ -19,8 +19,6 @@ createRoot(container).render(
     </header>
     <ProviderSettings
       client={connectExtensionClient()}
-      // The service worker bundles this kind only.
-      kinds={["openai-compatible"]}
       // Asks for host access to the endpoint that was entered, and nothing wider.
       requestAccess={requestEndpointPermission}
     />

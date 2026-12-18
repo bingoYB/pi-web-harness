@@ -488,10 +488,15 @@ export async function checkElement(page, url) {
     .filter({ hasText: "读取当前文档" })
     .waitFor();
 
-  // The settings offer the kinds of endpoint the host reports. This one does
-  // not say, so they are the two compatible kinds.
-  await checkOfferedKinds(page, ["openai-compatible", "anthropic-compatible"]);
-  // Another client is another chat: one whose host reports its kinds.
+  // The settings offer the kinds of endpoint the host reports: the page's
+  // registry (examples/web/src/harness.ts) has four.
+  await checkOfferedKinds(page, [
+    "openai-compatible",
+    "anthropic-compatible",
+    "openai-responses",
+    "azure-openai",
+  ]);
+  // Another client is another chat: one whose host reports other kinds.
   await page.locator("pi-web-chat").evaluate((element) => {
     const { client } = element;
     element.client = {

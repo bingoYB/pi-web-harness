@@ -23,6 +23,7 @@ import {
   type ModelRef,
   type ProbeResult,
   type ProviderInfo,
+  type ProviderKind,
   type ProviderProfile,
 } from "@pi-web/protocol";
 import type { EndpointKind } from "./endpoint.js";
@@ -359,7 +360,19 @@ export function createProviderRegistry(options: ProviderRegistryOptions = {}) {
       .map(([, profile]) => profile)
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
+  /** What a user may add: the endpoint kinds in the order given, then the built-in providers. */
+  const providerKinds: readonly ProviderKind[] = [
+    ...kinds.keys(),
+    ...(builtins.size > 0 ? (["builtin"] as const) : []),
+  ];
+
   return {
+    /**
+     * The kinds of provider a user may add here: every entry of `kinds`, in
+     * order, then `"builtin"` when `builtins` has an entry. The host reports
+     * them in its answer to `hello`.
+     */
+    providerKinds,
     /**
      * Called by the host this registry is given to. The registry keeps its
      * data in that host's store, unless it was created with a store of its

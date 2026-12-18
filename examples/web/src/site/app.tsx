@@ -119,14 +119,6 @@ function ClosePanel() {
 /** The site's own content in the chat. Defined once, so the chat keeps what it drew. */
 const SLOTS: ChatSlots = { afterAnswer: ToolsUsed, headerActions: ClosePanel };
 
-/** The endpoint kinds the settings offer: every kind the host in harness.ts registers. */
-const PROVIDER_KINDS: ChatOptions["providerKinds"] = [
-  "openai-compatible",
-  "anthropic-compatible",
-  "openai-responses",
-  "azure-openai",
-];
-
 /** The assistant: the whole chat, inline in a panel next to the tool. */
 function Assistant({
   client,
@@ -176,7 +168,6 @@ function Assistant({
         labels={labels}
         suggestions={suggestions}
         slots={SLOTS}
-        providerKinds={PROVIDER_KINDS}
       />
     </>
   );
