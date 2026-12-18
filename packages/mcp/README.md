@@ -16,7 +16,7 @@ const mcp = createMcpTools({
   ],
 });
 
-const { client } = await createWebHarness({
+const { client } = createWebHarness({
   // ...
   toolSources: [mcp],
 });

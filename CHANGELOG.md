@@ -9,18 +9,40 @@ then, anything may change between minor versions.
 
 ### Removed
 
+- The root entry of `@pi-web/adapter-webextension`, because it repeated
+  `/client`. Import from there:
+  `import { connectExtensionClient } from "@pi-web/adapter-webextension"` →
+  `import { connectExtensionClient } from "@pi-web/adapter-webextension/client"`,
+  and the same for `requestEndpointPermission`.
+- `EndpointKind` from `@pi-web/ui-react`, because `@pi-web/model-pi-ai`
+  exports another thing by that name. Use `Exclude<ProviderKind, "builtin">`
+  from `@pi-web/protocol`.
+- `chatStyles`, `modelKey`, `parseModelKey`, `usageText`, `applyToSessions`
+  and `invalidateModels` from `@pi-web/ui-react`. They were internal and
+  documented nowhere. `Chat`, `chatRoot` and `adoptChatStyles` apply the
+  chat's styles, and a model reference is `{ providerId, modelId }`.
+- `StopProviding.announce`, because the client announces its tools again by
+  itself when its transport reports a reconnect. A transport of your own that
+  reconnects implements `onReconnect`, or uses `connectWire` and calls
+  `reconnected()` once the channel is open again: `stop.announce()` →
+  `wire.reconnected()`.
+
 - `SessionPanel` and `@pi-web/ui-react/styles.css`, as announced. `Chat`
   replaces the panel. A `ProviderSettings` placed outside the chat takes its
   styles from `@pi-web/ui-react/provider-settings.css`.
 
 ### Fixed
 
+- Tools that a client offered while its connection to a SharedWorker or an
+  extension's background was closing stayed with the host, and a call to one
+  waited until it timed out. They are withdrawn.
+
 - The transcript stays at its end while it follows the conversation and
   something grows after it was drawn, such as Markdown that loads on demand or
   an image. It stopped a few lines short before.
 - A tool call that waited for the user's answer said "Running" in the chat,
   because the host marks a call as started before it asks. While the approval
-  prompt asks about it, the call says "Waiting for your answer" (message
+  prompt asks about it, the call says "Waiting for your answer" (label
   `tool.waiting`). Once it is answered, it shows its status again. Nothing
   stored changes.
 - Input that a run took but the model had not read yet was lost when the host
@@ -54,6 +76,78 @@ then, anything may change between minor versions.
   worker was able to tell that the page had gone.
 
 ### Changed
+
+- A provider registry keeps its data in the store of the host it is given to,
+  and asks that host whether an endpoint can be reached. So an application
+  names its database once, on the adapter, and creates no store of its own.
+  `createProviderRegistry`'s `store` is optional, and a registry given its own
+  `store` or `canReach` keeps them. A registry used before it has a store
+  rejects with `INVALID_OPTIONS`. A registry without a store of its own throws
+  `INVALID_OPTIONS` when a second host with another store is given it, because
+  its keys and the sessions would end up in two databases. Code that passes
+  the store to both still works. To make it shorter, drop `store` from
+  `createProviderRegistry` and give the adapter `databaseName` alone:
+  `createWebHarness({ store, models: createProviderRegistry({ store, kinds }) })`
+  → `createWebHarness({ databaseName: "my-app", models: createProviderRegistry({ kinds }) })`.
+  `@pi-web/persistence` is then needed only by an application that creates a
+  store itself.
+- `startExtensionHost` gives its provider registry `hasEndpointPermission` as
+  `canReach`, unless the application sets `canReach` on the host. Drop
+  `canReach: hasEndpointPermission` from `createProviderRegistry` in the
+  background.
+- `createWebHarness` is synchronous and returns a `WebHarness`
+  (`{ client, dispose }`), because it awaited nothing, and a promise forced a
+  React application into an effect or a top-level `await`. A missing
+  `navigator.locks` (`WEB_LOCKS_REQUIRED`) and options the host refuses
+  (`INVALID_OPTIONS`) are thrown instead of rejected. Remove the `await`:
+  `const { client } = await createWebHarness(options)` →
+  `const { client } = createWebHarness(options)`. A `.then` on the result
+  fails, and a `.catch` no longer sees the errors: call it in a `try`.
+- The adapters' types are declared. `WebHarnessOptions`,
+  `SharedWorkerHostOptions` and `ExtensionHostOptions` are `RuntimeOptions`
+  with the adapter's own options. `startSharedWorkerHost` returns a
+  `SharedWorkerHost` and `startExtensionHost` an `ExtensionHost`, and
+  `connectSharedWorker`, `connectExtensionClient` and `connectContentClient`
+  return `HarnessClient & { disconnect(): void }`. Nothing changes at run
+  time.
+- `HarnessClient` is a declared interface in `@pi-web/client`, and
+  `createClient(transport)` returns it. Editors, type errors and the API
+  reference show the name instead of the whole object. Nothing to do.
+- The chat's settings offer the kinds of endpoint the host reports in
+  `hello`, so an application no longer repeats its registry's `kinds`.
+  `providerKinds` on `Chat`, `mountChat` and `<pi-web-chat>`, and `kinds` on
+  `ProviderSettings`, default to them, and to `openai-compatible` and
+  `anthropic-compatible` on a host that does not report any. Remove one that
+  repeats the registry's `kinds`, and pass one only to offer fewer. Their type
+  is `Exclude<ProviderKind, "builtin">[]`.
+- `RuntimeHost` is an interface and has `connect()` (see Added). Code that
+  calls a host is unaffected. An object of your own typed as `RuntimeHost`,
+  such as a test double, needs a `connect` member.
+- The SharedWorker and extension adapters take one `host.connect()` for each
+  port, and use the protocol's wire, so the rules of a client behind a channel
+  and the handling of its messages are each written once. The messages keep
+  their shapes. A request's `id` is a counter of the wire instead of a random
+  id, which a host never read.
+- The option that replaces interface labels is `labels`, not `messages`, on
+  `Chat`, `ChatView`, `mountChat` and the `options` of `<pi-web-chat>`, because
+  `messages` read as the conversation. The types are `Labels` and `LabelKey`,
+  not `Messages` and `MessageKey`. Keys and texts are unchanged. Migrate:
+  `<Chat messages={{ "chat.title": "…" }}>` →
+  `<Chat labels={{ "chat.title": "…" }}>`; `mountChat(el, { messages })` →
+  `mountChat(el, { labels })`; `Partial<Messages>` → `Partial<Labels>`.
+- `useChat` takes options, `useChat(client, sessionId, { onSession, a2ui })`,
+  because five arguments in a row were hard to read, and it reads from the
+  host whether a run takes input, so `steering` is gone. `send` and `resume`
+  take options too. Migrate:
+  `useChat(client, id, setId, a2ui, { steering })` →
+  `useChat(client, id, { onSession: setId, a2ui })`;
+  `send(text, model, images, level)` →
+  `send(text, { model, images, thinkingLevel: level })`;
+  `resume(decisions, model, level)` →
+  `resume(decisions, { model, thinkingLevel: level })`.
+- The hooks of one client share one `hello`. `useHostInfo` answers at once in
+  a component that mounts after the host answered, and asks again after a
+  `hello` that failed.
 
 - The bundle check no longer has size budgets. It reports the chat's first
   load, each part that loads on demand, the content script and each package,
@@ -131,7 +225,7 @@ then, anything may change between minor versions.
 - Both examples use the chat app. The web example floats it over the document,
   and the extension's side panel is filled with it. Provider settings are a
   page of the chat. The extension keeps its options page as well.
-- `ProviderSettings` takes its labels from the message catalog. Outside a
+- `ProviderSettings` takes its labels from the label catalog. Outside a
   `Chat` they are Chinese as before, until a `TextContext` says otherwise.
 - `@pi-web/ui-react` has `react-dom` as a peer dependency.
 - `HarnessEvent` includes `{ kind: "providers.changed" }`, which has neither a
@@ -196,6 +290,36 @@ then, anything may change between minor versions.
 
 ### Added
 
+- `HostInfo.providerKinds`: the kinds of endpoint a user may add at a host. A
+  provider registry lists them as `providerKinds`, the kind of each entry of
+  its `kinds` in order, then `"builtin"` when `builtins` has one, and `hello`
+  reports them. A host with a fixed model or a resolver that is no registry,
+  and a host from before this field, leave it out. The protocol version stays
+  2.
+- `RuntimeHost.connect()` in `@pi-web/runtime-host` returns a
+  `HostConnection`: the host as one client behind a channel sees it. A tool
+  invocation reaches only the connection that provides the tool, a task's
+  progress only the connection that waits for it, and every other event every
+  connection. Tools of a provider that another connection provides are
+  refused with `FORBIDDEN`. `close()` withdraws its tools, cancels the tasks
+  it waits for and stops its events. Its runs go on.
+- `serveWire` and `connectWire` in `@pi-web/protocol`, with `WireMessage`,
+  `WireServer` and `WireTransport`: both ends of the message wire the adapters
+  use, for a host behind anything else that carries messages, such as a
+  WebSocket or an iframe. `docs/architecture.md` has a sample. The messages
+  are those of protocol 2, so builds of different releases still talk.
+- `ClientTransport.onReconnect?(listener)`. After a reconnect, a client over a
+  transport that has it loads each session it follows again, hands it to that
+  session's listeners and to those of `client.subscribe` as a `snapshot`
+  event, and announces the tools it provides again. It sends no other command
+  again: a request in flight at the loss rejects with `DISCONNECTED`. A
+  `snapshot` event is made by the client and never sent by a host.
+- `HostEnvironment`, `ModelResolver.attach` and `RuntimeOptions.canReach` in
+  `@pi-web/runtime-host`: a host hands its resolver its store and its reach
+  check once, when it is created.
+- The types `WebHarness`, `SharedWorkerHost` and `ExtensionHost`, and in
+  `@pi-web/ui-react` and `@pi-web/chat` the types `Labels` and `LabelKey`.
+
 - A task can be retried. With `retries` in what `prepare` returns, a result
   that is refused is not the end: the host asks the model again, in the same
   conversation, and tells it what was wrong. A submission the result tool
@@ -227,8 +351,8 @@ then, anything may change between minor versions.
   deployments. Neither stores the conversation with the provider. Without a
   thinking level neither sends a reasoning field, as with the compatible kinds.
   The settings name both kinds, and say for Azure that the models are
-  deployments. A host offers them by passing them in `kinds`, and the chat by
-  `providerKinds`. The web example offers all four kinds. `pnpm test:live`
+  deployments. A host offers them by passing them in `kinds`, and the chat
+  offers what the host does. The web example offers all four kinds. `pnpm test:live`
   takes them as `AI_KIND`.
 - Design tokens for the chat. The `tokens` option of `Chat`, `ChatView` and
   `mountChat`, typed as `ChatTokens`, sets colours, type, radius, spacing and
@@ -265,7 +389,7 @@ then, anything may change between minor versions.
 - `RuntimeOptions.maxTurns`, the most model requests one run may make. A run
   that reaches it while the model would be asked again ends as `failed`, with
   the new run error code `TURN_LIMIT`. Off by default. Both catalogs have the
-  message `error.TURN_LIMIT`.
+  label `error.TURN_LIMIT`.
 - What an endpoint's model list says about a model is read: its context
   window, its output limit, whether it reads images and whether it reasons.
   The registry reads the fields that OpenRouter, Anthropic, Groq, Mistral,
@@ -279,7 +403,7 @@ then, anything may change between minor versions.
 - The provider settings can mark a model as one that reads images or that
   reasons, and set its output limit, for a model the user typed or one the
   endpoint lists. A listed model the user describes joins the provider's
-  profile. Six new messages in both catalogs: `providers.details`,
+  profile. Six new labels in both catalogs: `providers.details`,
   `providers.detailsModel`, `providers.images`, `providers.reasoning`,
   `providers.maxTokens` and `providers.detailsHint`.
 - Slots for an application's own content in the chat, so that it can keep
@@ -338,8 +462,9 @@ then, anything may change between minor versions.
   `isThinkingLevel`.
 - `features.thinking` for `Chat` and `mountChat`, off by default: a choice next
   to the model of the host's default, off, low, medium or high, shown for a
-  model that reasons. `useChat`'s `send` and `resume` take a level, `Composer`
-  takes `thinking` and `onThinking`, and both catalogs have six new messages.
+  model that reasons. `useChat`'s `send` and `resume` take a `thinkingLevel`,
+  `Composer` takes `thinking` and `onThinking`, and both catalogs have six new
+  labels.
 - A readable approval prompt. The host can say what a call does, what it acts
   on and what happens when it is allowed: `HostTool.approval` for one tool and
   `RuntimeOptions.approvalPrompt` for every tool, including those of MCP

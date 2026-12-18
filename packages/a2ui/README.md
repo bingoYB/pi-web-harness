@@ -19,7 +19,7 @@ passes neither has none of this code in its bundle.
 ```ts
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const { client } = await createWebHarness({
+const { client } = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });

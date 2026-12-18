@@ -8,27 +8,30 @@ bindings for a model you configure yourself, and an offline demo model.
 ```ts
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-app-agent");
-const models = createProviderRegistry({ store, kinds: [openAICompatible] });
+const models = createProviderRegistry({ kinds: [openAICompatible] });
 
-createRuntimeHost({ store, models, tools });
+// Or startExtensionHost, startSharedWorkerHost, createRuntimeHost.
+createWebHarness({ databaseName: "my-app-agent", models, tools });
 ```
 
 The registry resolves a model for each run and each task, and backs the
-`client.providers` and `client.models` API. Profiles live in the store. Keys are
-sealed in the store's credential vault and reach pi-ai through its own auth
-path, so no method returns one.
+`client.providers` and `client.models` API. Profiles live in the store of the
+host it is given to, unless you pass a `store` of its own. Without one, every
+method rejects with `INVALID_OPTIONS` until a host has it. Such a registry
+serves one database, so a second host with another store is refused: create
+one registry per host. Keys are sealed in the store's credential vault and
+reach pi-ai through its own auth path, so no method returns one. In an
+extension the host tells the registry which endpoints its permissions reach.
 
 | Option           | Purpose                                                                      |
 | ---------------- | ---------------------------------------------------------------------------- |
-| `store`          | Holds profiles, sealed keys and the default model. Share it with the host.   |
+| `store`          | Holds profiles, sealed keys and the default model. Default: the host's.      |
 | `kinds`          | The endpoint kinds users may add by URL                                      |
 | `builtins`       | pi-ai provider factories users may enable by id, such as `openaiProvider`    |
 | `fallback`       | A binding that runs while the user has chosen no default model               |
 | `fetch`          | Replaces `fetch` for every provider request, for an application with a relay |
-| `canReach`       | Whether a URL may be called. Extensions pass `hasEndpointPermission`.        |
+| `canReach`       | Whether a URL may be called. Default: the host's `canReach`.                 |
 | `passphrase`     | Derives the vault's key from a passphrase instead of storing one             |
 | `probeTimeoutMs` | How long a connection test may take. Default 20 seconds.                     |
 
@@ -42,7 +45,8 @@ path, so no method returns one.
 
 A kind is imported only where it is used, so a bundle carries the API
 implementations of the kinds it lists and no others. In a page each one loads on
-first use. An extension service worker cannot do that and includes them.
+first use. An extension service worker cannot do that and includes them. The
+host reports the kinds to its clients, and the chat's settings offer them.
 
 **OpenAI's Responses API** takes the same base URL as Chat Completions, such as
 `https://api.openai.com/v1`. A reasoning model's reasoning comes back sealed

@@ -82,22 +82,26 @@ flowchart TB
 interface ClientTransport {
   request(command: Command): Promise<unknown>;
   subscribe(listener: (event: HarnessEvent) => void): () => void;
+  onReconnect?(listener: () => void): () => void; // a transport that reconnects
 }
 ```
 
-Runtime Host 直接实现这个接口。适配器要么把 Host 原样交给客户端，要么在中间放一条通道，并在另一端实现这个接口。
+Runtime Host 直接实现这个接口，供同一个上下文中的客户端使用，这个客户端能看到所有事件。
+对于隔着一条通道的客户端，`host.connect()` 返回一个 `HostConnection`：它是这个客户端专属的传输层，
+只收到发给这个客户端的事件，并拥有它提供的工具。协议包中的 `serveWire` 在通道上提供这个连接，
+`connectWire` 则是客户端一侧的传输层。两个带通道的适配器都由这三样东西搭成（[4.4 节](#44-放在你自己的通道之后的-host)）。
 
 ## 3. 包
 
 | 包                     | 依赖                                                            | 职责                                                                                                                                   |
 | ---------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol`             | 无                                                              | 领域类型、命令、事件、`HarnessError`、运行时类型守卫                                                                                   |
+| `protocol`             | 无                                                              | 领域类型、命令、事件、`HarnessError`、运行时类型守卫、消息线路的两端                                                                   |
 | `client`               | `protocol`                                                      | 基于 `ClientTransport` 的公开 SDK 接口                                                                                                 |
 | `persistence`          | `protocol`、`idb`                                               | `Store` 接口及其 IndexedDB 和内存实现、数据迁移、凭证保险库                                                                            |
-| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema`         | 命令分发、运行准入与所有权、事件发布、任务、模型解析器接缝                                                                             |
+| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema`         | 命令分发、运行准入与所有权、事件发布、客户端连接的规则、任务、模型解析器接缝                                                           |
 | `model-pi-ai`          | `protocol`、`persistence`、`pi-ai`                              | Provider 注册表及其连接测试、端点类型、固定 pi-ai 模型的绑定、演示模型                                                                 |
 | `adapter-web`          | `client`、`persistence`、`protocol`、`runtime-host`             | 页面内 Host，以及跨标签页的事件中继和取消路由。另有两个独立入口：SharedWorker 中的 Host 和它的页面客户端。                             |
-| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`             | Service Worker Host、Port 线上格式、自动重连的页面客户端、给内容脚本提供工具用的 Port、内容脚本用的客户端、主机权限辅助函数            |
+| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`             | Service Worker Host、Port 准入、自动重连的页面客户端、给内容脚本提供工具用的 Port、内容脚本用的客户端、主机权限辅助函数                |
 | `ui-react`             | `client`、`protocol`、React 和 React DOM（peer）                | 客户端之上的 Hook、`Chat` 组件及其组成部分、文案目录                                                                                   |
 | `chat`                 | `client`、`protocol`、`ui-react`、React、React DOM              | `mountChat()` 和 `<pi-web-chat>` 元素，面向不使用 React 的应用                                                                         |
 | `a2ui`                 | `protocol`、A2UI 的库，以及 `runtime-host` 和 `ui-react` 的类型 | 可选开启的生成式界面：`@pi-web/a2ui/host` 是给 Host 用的响应格式，`@pi-web/a2ui/react` 在对话中绘制 surface。唯一导入 `@a2ui/*` 的包。 |
@@ -161,7 +165,7 @@ flowchart LR
   HB -.-> Locks
 ```
 
-`createWebHarness` 在页面内构建一个 Host。每个打开相同 `databaseName` 的标签页，
+`createWebHarness` 在页面内构建一个 Host，并立即返回它的客户端。每个打开相同 `databaseName` 的标签页，
 都会在同一个 IndexedDB 数据库上得到自己的 Host，因此各标签页是对等的。
 
 - **事件。** Host 把会话事件发布给自己的监听者，同时发布到
@@ -172,7 +176,7 @@ flowchart LR
 - **取消。** `run.cancel` 先发给本地 Host。如果 Host 返回 `NOT_OWNER`，适配器会在通道上发出取消请求，
   并等待所有者确认。5 秒内没有确认，调用以 `OWNER_UNAVAILABLE` 失败。
 
-适配器需要 `navigator.locks`，而它只在安全上下文中可用。没有它时适配器拒绝启动（`WEB_LOCKS_REQUIRED`）。
+`createWebHarness` 需要 `navigator.locks`，而它只在安全上下文中可用。没有它时会抛出 `WEB_LOCKS_REQUIRED`。
 
 运行与持有它的标签页共存亡。关闭该标签页会中断运行，其他标签页看到的状态是 `interrupted`。
 [4.3 节](#43-使用-sharedworker-host-的网页应用)的拓扑解除了这个限制。
@@ -209,15 +213,17 @@ Service Worker，或 Firefox 在 Manifest V2 或 V3 中的事件页。它必须�
   Port 名称，用于网页里的界面：由 `connectContentClient` 打开。它和页面一样是客户端，但会被拒绝
   `refuse` 中的命令，默认是对提供方、密钥和默认模型的一切修改。打开页面 Port 的内容脚本仍然会被断开。
   详见 [9.3 节](#93-内容脚本)。
-- **线上格式。** 页面发送 `{ type: "request", id, command }`。Host 回复
-  `{ type: "result", id, value }` 或 `{ type: "failure", id, code, message }`，
-  并推送 `{ type: "event", event }`。
+- **线上格式。** 每个 Port 上走的都是协议包定义的消息线路：页面发送 `{ type: "request", id, command }`，
+  Host 回复 `{ type: "result", id, value }` 或 `{ type: "failure", id, code, message }`，
+  并推送 `{ type: "event", event }`。`serveWire` 和 `connectWire` 是它的两端（[4.4 节](#44-放在你自己的通道之后的-host)）。
 - **重连。** `connectExtensionClient` 会重新打开断开的 Port，退避间隔从 100 毫秒到 5 秒。
   未完成的请求以 `DISCONNECTED` 失败，不会重发，因为请求可能在 Port 断开之前已经提交。
-  重连后，客户端会重新加载每个已订阅的会话，并把它作为 `snapshot` 事件交出去，
-  这就覆盖了 Port 断开期间发出的全部内容。
-- **事件。** 会话事件发给每个已连接的页面。任务的进度只发给发起该任务的页面，
-  工具调用只发给提供该工具的连接。
+  Port 重新打开后，传输层会告诉客户端（`onReconnect`），客户端自行恢复：重新加载它跟随的每个会话，
+  把每个会话作为 `snapshot` 事件交给该会话的监听函数和 `client.subscribe` 的监听函数，
+  这就覆盖了 Port 断开期间发出的全部内容；然后再次宣告它提供的工具。除此之外，它不会重发任何命令。
+- **事件。** 每个 Port 都从 `host.connect()` 得到自己的连接，由连接的规则决定它收到什么：
+  会话事件发给每个已连接的页面，任务的进度只发给发起该任务的页面，工具调用只发给提供该工具的连接。
+  Port 关闭时，适配器关闭它的连接。
 - **版本。** Host 检查每一条命令。跨越扩展更新仍然开着的页面会收到 `UNSUPPORTED_VERSION`，
   可以据此提示用户刷新。
 - **在 Worker 内。** `startExtensionHost` 还会返回一个不经过 Port、直接绑定到 Host 的 `client`。
@@ -261,7 +267,7 @@ flowchart LR
 `startSharedWorkerHost` 在一个 SharedWorker 里运行一个 Host，供该源的所有标签页共用；
 `connectSharedWorker` 通过 Worker 的端口给页面一个客户端。
 Worker 由页面自己创建，这样打包工具看得到 Worker 的脚本，页面自己的包里也没有 Agent 运行时。
-端口上传输的消息与扩展的 Port 相同。
+端口上走的消息线路与扩展的 Port 相同，每个端口也有自己的连接。
 
 - **运行属于 Worker。** 不管由哪个标签页发起，只要应用还有任何一个标签页开着，运行就会继续。
   只有一个 Host，所以标签页之间不需要中继，取消和追加输入从任何标签页都能到达运行。
@@ -269,12 +275,60 @@ Worker 由页面自己创建，这样打包工具看得到 Worker 的脚本，�
   每个标签页各自提供，通常同名，一次运行使用发起它的那个标签页的工具。
 - **关闭的标签页。** `MessagePort` 不会报告另一端已经消失。每个页面用一个随机名字取得一把 Web Lock，
   拿到之后把名字告诉 Worker。Worker 请求同一把锁，浏览器随页面释放它时 Worker 就拿到了。
-  随后它撤回该页面的工具，取消该页面在等待的任务。运行不受影响。
+  随后它关闭该页面的连接，连接会撤回它的工具，取消它在等待的任务。运行不受影响。
   没有 Web Locks 时，消失的页面不会被察觉，对它的工具的调用要等超时才失败。
 - **事件。** 会话事件发给每个页面。任务的进度发给发起任务的页面，工具调用发给提供该工具的页面。
 - **只有页面能做的事。** `storage.persist` 由传输层在页面一侧回答，因为 Worker 无法向浏览器提出这个请求。
 - **后备。** 有些浏览器没有 SharedWorker，Android 版 Chrome 就是其一。
   4.1 节的页面内 Host 接受同样的选项，应用在启动时二选一。
+
+### 4.4 放在你自己的通道之后的 Host
+
+适配器覆盖了页面、SharedWorker 和扩展。其他任何能传递消息的通道，比如 WebSocket、iframe 的 `postMessage`
+或者 `MessagePort`，用的是同样的三样东西：每个客户端一个 `host.connect()`，Host 一侧用 `serveWire`，
+客户端一侧用 `connectWire`。
+
+```ts
+// The host's side: one connection for each socket.
+import { serveWire } from "@pi-web/protocol";
+import { createRuntimeHost } from "@pi-web/runtime-host";
+
+const host = createRuntimeHost({ models, store });
+server.on("connection", (socket) => {
+  const connection = host.connect();
+  const wire = serveWire(connection, (message) =>
+    socket.send(JSON.stringify(message)),
+  );
+  socket.on("message", (data) => wire.receive(JSON.parse(String(data))));
+  socket.on("close", () => {
+    wire.close();
+    connection.close(); // its tools are withdrawn, its tasks cancelled; its runs go on
+  });
+});
+```
+
+```ts
+// The client's side.
+import { createClient } from "@pi-web/client";
+import { connectWire } from "@pi-web/protocol";
+
+const socket = new WebSocket("wss://agent.example/harness");
+const wire = connectWire((message) => socket.send(JSON.stringify(message)));
+socket.onmessage = (event) => wire.receive(JSON.parse(event.data));
+socket.onclose = () => wire.disconnected("The connection closed");
+const client = createClient(wire);
+// For a socket opened again: post through it, pass what it receives to
+// wire.receive, and call wire.reconnected() once it is open.
+```
+
+一个连接只收到发给它的客户端的事件：工具调用只在它提供该工具时收到，任务的进度只在它等待该任务时收到，
+其他事件都会收到。某个提供方的工具已由另一个连接提供时，会以 `FORBIDDEN` 拒绝。
+`close()` 撤回它的工具，取消它在等待的任务，并停止它的事件，它的运行会继续。
+消息就是协议第 2 版的消息，所以不同版本的构建之间仍然能通信。
+
+谁可以连接由通道自己决定：一个连接发来什么，Host 就执行什么，和任何客户端一样。
+需要做到什么，可以参考扩展适配器在上文中的准入规则。经由 iframe 或 `MessagePort` 时，
+在调用 `receive` 之前先检查 `event.origin` 和 `event.source`。
 
 ## 5. 协议
 
@@ -319,6 +373,8 @@ Worker 由页面自己创建，这样打包工具看得到 Worker 的脚本，�
 
 **版本。** `hello` 返回 `{ protocol: number[], capabilities: string[] }`：Host 支持的协议版本，
 以及它具备的可选能力，例如持有 Provider 注册表时的 `providers`。
+这样的 Host 还会给出 `providerKinds?: ProviderKind[]`，即用户在这里可以添加的端点类型。
+客户端的设置页提供的就是这些类型，应用不必再写一遍。
 它是唯一一条 Host 在任何 `v` 下都会回答的命令，因为客户端是在还不知道版本时询问的。
 其他命令如果带着 Host 不支持的 `v`，会以 `UNSUPPORTED_VERSION` 失败。
 
@@ -372,15 +428,15 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 
 **事件。** 会话把每一次变化作为一个小事件报告：
 
-| 类型              | 携带                                | 含义                                                                      |
-| ----------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| `snapshot`        | `snapshot`                          | 整个会话。由传输层在重连之后发出。                                        |
-| `message.added`   | `message`                           | 末尾新增了一条消息                                                        |
-| `message.delta`   | `messageId`、`part`、`type`、`text` | 追加到某个 text 或 thinking 片段的文本。`part` 等于片段数时新开一个片段。 |
-| `message.updated` | `message`                           | 整条消息被替换，例如工具调用的状态发生变化                                |
-| `run.updated`     | `run`                               | 运行的状态、工具调用或用量发生变化                                        |
-| `session.updated` | `title`、`updatedAt`、`model?`      | 会话被重命名或收到了输入                                                  |
-| `session.deleted` |                                     | 会话已被删除                                                              |
+| 类型              | 携带                                | 含义                                                                                      |
+| ----------------- | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `snapshot`        | `snapshot`                          | 整个会话。由客户端在重新加载会话时生成：订阅时、漏掉事件之后、重连之后。Host 不会发送它。 |
+| `message.added`   | `message`                           | 末尾新增了一条消息                                                                        |
+| `message.delta`   | `messageId`、`part`、`type`、`text` | 追加到某个 text 或 thinking 片段的文本。`part` 等于片段数时新开一个片段。                 |
+| `message.updated` | `message`                           | 整条消息被替换，例如工具调用的状态发生变化                                                |
+| `run.updated`     | `run`                               | 运行的状态、工具调用或用量发生变化                                                        |
+| `session.updated` | `title`、`updatedAt`、`model?`      | 会话被重命名或收到了输入                                                                  |
+| `session.deleted` |                                     | 会话已被删除                                                                              |
 
 每个事件都带有 `sessionId` 和 `sequence`。序号每个事件加一，
 `Session.sequence` 则是这份状态已包含的最后一个事件的序号。客户端只靠这一点就能保持正确：
@@ -393,7 +449,8 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 其中的 reducer 以 `applyEvent(session, event)` 导出，供自己管理状态的调用方使用。
 它返回一个新的会话对象，没有变化的消息与旧对象共享。
 丢失的事件要等下一个事件到达时才会被发现，所以一次运行的最后一个事件是客户端自己无法察觉的唯一一种丢失。
-扩展客户端通过在每次重连后加载快照来覆盖这种情况。
+会重连的传输层上的客户端覆盖了这种情况：每次重连后，它重新加载自己跟随的每个会话，
+并把它作为 `snapshot` 事件交给该会话的监听函数和 `client.subscribe` 的监听函数。
 
 要求了进度的任务会报告 `task.delta` 和 `task.tool` 事件，以 `taskId` 标识。
 它们没有序号，也不会被存储。见[第 11 节](#11-任务)。
@@ -434,7 +491,7 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 | `TASK_TURN_LIMIT`         | Host         | 循环模式的任务没有在 `maxTurns` 之内完成                                   |
 | `TASK_FAILED`             | Host         | `prepare` 抛出了异常，或 Provider 调用失败                                 |
 | `TASK_CANCELLED`          | Host、客户端 | 这次调用被取消                                                             |
-| `INVALID_OPTIONS`         | Host         | 没有给 Host 模型来源，或者给了两个，或者某个选项的值无法使用               |
+| `INVALID_OPTIONS`         | Host、注册表 | 没有模型来源或有两个，或某个选项无法使用；注册表没有存储（8.1 节）         |
 | `MODEL_REQUIRED`          | 注册表       | 没有指定模型，也没有默认模型和后备模型                                     |
 | `MODEL_NOT_FOUND`         | Host、注册表 | 指定的模型不存在，或者 Host 只运行一个固定模型                             |
 | `PROVIDER_NOT_FOUND`      | 注册表       | 没有这个 id 的 Provider                                                    |
@@ -827,10 +884,13 @@ interface ModelResolver {
     ref: ModelRef | undefined, // { providerId, modelId }
     signal: AbortSignal,
   ): Promise<ModelBinding>; // { model, streamFn, ref?, redact? }
+  attach?(host: HostEnvironment): void; // { store, canReach? }
 }
 ```
 
 调用方没有指定模型时 `ref` 为 undefined，解析器此时返回它的默认模型。
+Host 在创建时调用一次 `attach`，交给解析器自己的存储和可达性检查。
+需要保存数据的解析器就存在那里，这样应用只创建一个存储，而不是两个。
 
 pi-ai 按需加载每种线上 API 的实现，所以在页面中，某种 API 的 SDK 会在首次使用时以独立的代码块到达。
 
@@ -842,15 +902,20 @@ pi-ai 按需加载每种线上 API 的实现，所以在页面中，某种 API �
 所以设置界面只是普通的客户端代码。
 
 ```ts
+import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 
-const store = createIndexedDBStore("my-app");
-const harness = await createWebHarness({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+const harness = createWebHarness({
+  databaseName: "my-app",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+注册表把数据存在它所交给的 Host 的存储中，除非创建时给了它自己的 `store`。
+没有自己的 `store` 时，在交给某个 Host 之前，它的每个调用都以 `INVALID_OPTIONS` 失败。
+再交给另一个使用不同存储的 Host 时，它会抛出 `INVALID_OPTIONS`，因为密钥和会话会分散到两个数据库里：
+每个 Host 创建一个注册表。
 
 **Provider 配置**是不含机密的设置，保存在存储中：
 
@@ -873,6 +938,9 @@ Host 支持哪些类型由应用决定，这同时是一个体积上的决定：
   这对扩展的 Service Worker 影响最大，因为它无法按需加载代码，注册的每一种 API 都在它的包里。
 - **内置 Provider** 是通过 `builtins` 传入的 pi-ai provider 工厂函数，例如 `openaiProvider`。
   它的配置使用工厂函数的 id，地址和模型目录由 provider 自带。
+
+Host 在 `hello` 的 `providerKinds` 中报告这些类型，有内置 Provider 时再加上 `builtin`，
+对话应用的设置页提供其中的端点类型。对话的 `providerKinds` 选项可以只提供其中一部分。
 
 **模型。** 一个 Provider 的模型列表，是用户填写的与端点列出的两者合并，用户填写的字段逐项优先。
 端点列出的结果会保存在存储中，所以重启后不必再请求一次就能知道。
@@ -955,7 +1023,7 @@ pi-ai 在构造请求的那一刻通过它自己的认证路径读取密钥，Ha
 这使得扩展成为能够访问任意端点的目标。清单中声明 `optional_host_permissions`。
 保存 Provider 的页面在点击事件中直接调用 `requestEndpointPermission(baseUrl)`，
 因为 Chrome 只在用户手势中授予主机权限。它只请求该端点的协议和主机，不会更宽。
-Worker 把 `hasEndpointPermission` 作为 `canReach` 传给注册表，
+扩展 Host 把 `hasEndpointPermission` 作为 `canReach` 交给它的注册表，除非应用另给了一个，
 连接测试正是靠它才能回答 `permission_required`。
 
 哪些托管 API 接受来自浏览器的请求，会随时间变化。
@@ -1095,7 +1163,7 @@ Host 把每个工具包装成一个 `AgentTool`。它的 `execute` 发布 `tool.
 客户端撤回工具、连接结束，或者没有在时限内回答时，调用会带着明确的原因失败。
 时限默认是 60 秒，可以用 `providedToolTimeoutMs` 调整。
 
-Host 看不到客户端离开。承载客户端的传输层可以，所以由它撤回该客户端的工具：扩展适配器在 Port 关闭时这样做。
+Host 看不到客户端离开。承载客户端的通道可以，它会关闭该客户端的连接，连接随之撤回它的工具：两个适配器都在 Port 断开时这样做。
 这里没有定时发送的心跳，因为页面每隔几秒发一次，就会让扩展的 Service Worker 一直醒着。
 
 两个客户端可以提供同名的工具。同一个应用的各个标签页就是这样：每个都提供读取自己页面的那个工具。
@@ -1362,7 +1430,7 @@ const { output } = await client.tasks.run(analyzeBookmark, { url, text });
 **上限与取消。** 循环在 `maxTurns` 次请求之后仍然想调用工具时，以 `TASK_TURN_LIMIT` 失败，
 下一次请求不会发出。`client.tasks.run` 接受 `AbortSignal`。中止它会发送 `task.cancel`，
 Host 中止 Agent，调用以 `TASK_CANCELLED` 拒绝。销毁 Host 会取消它的全部任务。
-页面的 Port 关闭时，扩展 Host 也会取消该页面的任务，因为结果已经无处可送。
+关闭的连接会取消它的客户端在等待的任务，因为结果已经无处可送：SharedWorker 和扩展的 Host 在页面的 Port 断开时关闭它的连接。
 
 **进度。** 想展示任务执行过程的调用方传入 `onProgress`：
 
@@ -1417,10 +1485,11 @@ Hook 只持有状态，不渲染任何东西：
 - `useSessions(client)` 是会话列表，最新的在前，按页加载。它监听 Host 的每一个事件，
   所以标题变化、运行开始、另一个标签页删除了会话，都无需刷新就能看到。
   遇到列表里没有的会话的事件时，它会重新加载列表。
-- `useChat(client, sessionId)` 是一段对话：会话、是否有运行在进行、`send` 和 `cancel`。
-  没有会话 id 时，第一条消息会创建会话。
+- `useChat(client, sessionId, { onSession, a2ui })` 是一段对话：会话、是否有运行在进行、`send` 和 `cancel`。
+  没有会话 id 时，第一条消息会创建会话，并把它的 id 交给 `onSession`。
+  运行期间能否继续输入，由它从 Host 读取。
 - `useProviders(client)` 和 `useModels(client)` 加载用户配置的内容，并在 Host 发出 `providers.changed` 时重新加载。
-- `useHostInfo(client)` 是 Host 对 `hello` 的回答。
+- `useHostInfo(client)` 是 Host 对 `hello` 的回答。同一个客户端的 Hook 和组件只询问一次，共用这个回答。
 
 组件包括 `Chat`，它的组成部分 `Transcript`、`Composer` 和 `SessionList`，以及 `ProviderSettings`。
 这些组件在两种目标上的表现完全相同，因为它们只认识客户端。
@@ -1515,7 +1584,7 @@ chat.unmount();
 | 配色方案         | `theme` 为 `light`、`dark` 或 `auto`，后者跟随 `prefers-color-scheme`                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 每个标签都来自文案目录，目录自带英文和简体中文。`locale` 选择语言，`auto` 跟随浏览器。
-`messages` 按 key 替换单个标签，传入全部标签的应用就等于添加了一种语言。
+`labels` 按 key 替换单个标签，传入全部标签的应用就等于添加了一种语言。
 当某个组件自己写了标签、某种语言缺了 key，或者某个 key 不再被使用时，测试会失败。
 
 窗口包含的内容：
@@ -1563,7 +1632,7 @@ A2UI 改变了要求模型产出的内容，也增加了一条信任边界。
 // 创建 Host 的地方：页面，或者扩展的 Service Worker。
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -1848,7 +1917,7 @@ Firefox，而 BiDi 打不开扩展自身的页面，所以扩展通过网页里�
 | 网页里的聊天是那个网页的一部分                                 | 网页的捕获阶段监听器能看到键入的内容，被攻破的渲染进程能使用这个客户端。框架隔离得更好。                               |
 | MCP 服务器在代码中设置，使用固定的令牌                         | 没有 OAuth 登录，没有用户添加的服务器，没有资源和提示词                                                                |
 | 任务既不记录也不去重                                           | Worker 中途停止时调用方只能再调用一次，也就是第二次模型调用                                                            |
-| 文案目录自带两种语言                                           | 英文和简体中文。应用传入全部消息即可添加另一种语言                                                                     |
+| 文案目录自带两种语言                                           | 英文和简体中文。应用传入全部文案即可添加另一种语言                                                                     |
 | 会话搜索只在浏览器中匹配标题                                   | 它会先加载列表的其余部分，并且不搜索消息内容                                                                           |
 | 消息记录是分窗加载，不是虚拟化                                 | 先绘制最新的 60 条消息。一次显示上千条时，速度与条数成正比                                                             |
 | Markdown 只支持一个子集                                        | 没有脚注、任务列表、数学公式和 HTML。代码高亮只识别注释、字符串、数字和关键字，不区分各语言                            |

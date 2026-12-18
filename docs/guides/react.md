@@ -11,7 +11,7 @@ The other guides: [plain TypeScript](./plain-typescript.md) and
 ## 1. Install
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/persistence @pi-web/ui-react
+pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/runtime-host @pi-web/ui-react
 ```
 
 `react` and `react-dom`, version 18 or 19, are peer dependencies. Keep every
@@ -28,7 +28,7 @@ component, so that a re-render or React's strict mode does not create a second.
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
-export const harness = await createWebHarness({
+export const harness = createWebHarness({
   ...createDemoModel(),
   databaseName: "my-app-agent",
 });
@@ -59,20 +59,18 @@ not reach you. It needs no style sheet import.
 ## 4. Let users connect their own model
 
 Replace the fixed model with a registry of providers. The chat then shows a
-settings page where a user adds an endpoint and a key.
+settings page where a user adds an endpoint of a kind you list, and a key. The
+registry keeps both in the harness's database.
 
 ```ts
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-app-agent");
-export const harness = await createWebHarness({
-  store,
+export const harness = createWebHarness({
+  databaseName: "my-app-agent",
   models: createProviderRegistry({
-    store,
     // Only the kinds listed here reach your bundle, and each loads on first use.
     kinds: [openAICompatible, anthropicCompatible],
     // Answers until the user has chosen a model. Leave it out in production.
@@ -80,6 +78,8 @@ export const harness = await createWebHarness({
   }),
 });
 ```
+
+`providerKinds` on `Chat` offers fewer kinds than the registry has.
 
 In a web page the endpoint has to allow requests from your origin. The
 settings page tests the connection and says which of the possible reasons made
@@ -182,7 +182,7 @@ useEffect(
   // Hide what your users must not change.
   features={{ settings: false, modelPicker: false }}
   // Any label, by key.
-  messages={{ "composer.placeholder": "Ask about this document" }}
+  labels={{ "composer.placeholder": "Ask about this document" }}
   // Your own card for one of your tools.
   renderers={{ tools: { read_document: DocumentCard } }}
   // Images in replies load from these origins only. None by default.
@@ -262,7 +262,7 @@ function OwnChat() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const { sessions } = useSessions(client);
   // With no session id, the first message creates the session.
-  const chat = useChat(client, sessionId, setSessionId);
+  const chat = useChat(client, sessionId, { onSession: setSessionId });
 
   return (
     <>

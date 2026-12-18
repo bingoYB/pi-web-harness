@@ -92,25 +92,30 @@ Between them is `ClientTransport`:
 interface ClientTransport {
   request(command: Command): Promise<unknown>;
   subscribe(listener: (event: HarnessEvent) => void): () => void;
+  onReconnect?(listener: () => void): () => void; // a transport that reconnects
 }
 ```
 
-A runtime host implements this interface directly. An adapter either hands the
-host to the client as is, or puts a channel in between and implements the
-interface on the far side.
+A runtime host implements this interface directly, for a client in the same
+context, which sees every event. For a client behind a channel,
+`host.connect()` returns a `HostConnection`: a transport of its own that gets
+the events meant for that client and owns the tools it provides. The protocol's
+`serveWire` serves it over the channel, and `connectWire` is the transport on
+the client's side. Both adapters that have a channel are built from these
+three pieces ([section 4.4](#44-a-host-behind-a-channel-of-your-own)).
 
 ## 3. Packages
 
 | Package                | Depends on                                                             | Responsibility                                                                                                                                                               |
 | ---------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol`             | nothing                                                                | Domain types, commands, events, `HarnessError`, runtime type guards                                                                                                          |
+| `protocol`             | nothing                                                                | Domain types, commands, events, `HarnessError`, runtime type guards, both ends of the message wire                                                                           |
 | `client`               | `protocol`                                                             | The public SDK surface over a `ClientTransport`                                                                                                                              |
 | `persistence`          | `protocol`, `idb`                                                      | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault                                                                      |
-| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, tasks, the model resolver seam                                                                              |
+| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, the rules of a client's connection, tasks, the model resolver seam                                          |
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
 | `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                         |
-| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                   |
-| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
+| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port admission, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                     |
+| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the label catalog                                                                                                 |
 | `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
 | `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
 | `mcp`                  | Types of `runtime-host`                                                | MCP servers over HTTP as a source of tools for the host, with a client of its own on `fetch`                                                                                 |
@@ -184,9 +189,9 @@ flowchart LR
   HB -.-> Locks
 ```
 
-`createWebHarness` builds a host inside the page. Every tab that opens the same
-`databaseName` gets its own host over the same IndexedDB database, so the tabs
-are peers.
+`createWebHarness` builds a host inside the page and returns its client at
+once. Every tab that opens the same `databaseName` gets its own host over the
+same IndexedDB database, so the tabs are peers.
 
 - **Events.** A host publishes session events to its own listeners and to
   `BroadcastChannel("pi-web/v2/<databaseName>")`. Each adapter forwards what it
@@ -201,8 +206,8 @@ are peers.
   waits for the owner to acknowledge. With no acknowledgement in 5 seconds the
   call fails with `OWNER_UNAVAILABLE`.
 
-The adapter refuses to start without `navigator.locks`, which requires a secure
-context (`WEB_LOCKS_REQUIRED`).
+`createWebHarness` throws `WEB_LOCKS_REQUIRED` without `navigator.locks`, which
+requires a secure context.
 
 A run lives and dies with the tab that owns it. Closing that tab interrupts the
 run, and the other tabs observe it as `interrupted`. The topology in
@@ -249,17 +254,24 @@ Firefox's `chrome` takes callbacks and returns no promise.
   refused the commands in `refuse`, by default every change to a provider, a
   key or the default model. A content script that opens the page port is still
   disconnected. [Section 9.3](#93-content-scripts) has more.
-- **Wire format.** Pages send `{ type: "request", id, command }`. The host
-  answers `{ type: "result", id, value }` or `{ type: "failure", id, code,
-  message }`, and pushes `{ type: "event", event }`.
+- **Wire format.** Each port carries the protocol's wire: pages send
+  `{ type: "request", id, command }`, and the host answers
+  `{ type: "result", id, value }` or `{ type: "failure", id, code, message }`,
+  and pushes `{ type: "event", event }`. `serveWire` and `connectWire` are its
+  two ends ([section 4.4](#44-a-host-behind-a-channel-of-your-own)).
 - **Reconnect.** `connectExtensionClient` reopens a dropped port with backoff
   from 100 ms up to 5 s. Pending requests fail with `DISCONNECTED`. They are not
-  resent, because a request may have committed before the port dropped. After a
-  reconnect the client loads every subscribed session again and hands it on as a
-  `snapshot` event, which covers whatever was sent while the port was down.
-- **Events.** Session events go to every connected page. A task's progress goes
-  only to the page that started the task, and a tool invocation only to the
-  connection that provides the tool.
+  resent, because a request may have committed before the port dropped. Once the
+  port is open again the transport says so (`onReconnect`), and the client
+  restores itself: it loads every session it follows again, hands each to that
+  session's listeners and to those of `client.subscribe` as a `snapshot` event,
+  which covers whatever was sent while the port was down, and announces its
+  tools again. It sends no other command again.
+- **Events.** Each port gets a connection of its own from `host.connect()`,
+  whose rules decide what reaches it: session events go to every connected
+  page, a task's progress only to the page that started the task, and a tool
+  invocation only to the connection that provides the tool. When a port closes,
+  the adapter closes its connection.
 - **Versions.** The host checks each command. A page left open across an
   extension update gets `UNSUPPORTED_VERSION` and can ask the user to reload.
 - **In the worker.** `startExtensionHost` also returns a `client` bound to the
@@ -313,7 +325,7 @@ flowchart LR
 origin, and `connectSharedWorker` gives a page a client over the worker's port.
 The page creates the worker itself, so its bundler sees the worker's script,
 and the page's own bundle has no agent runtime in it. The port carries the same
-messages as an extension's port.
+wire as an extension's port, and has a connection of its own.
 
 - **A run belongs to the worker.** It goes on for as long as any tab of the
   application is open, whichever tab started it. There is one host, so there is
@@ -326,8 +338,9 @@ messages as an extension's port.
 - **A closed tab.** A `MessagePort` does not report that its other end is
   gone. Each page takes a Web Lock with a random name, and tells the worker the
   name once it holds it. The worker asks for the same lock, which it gets when
-  the browser releases it with the page. It then withdraws that page's tools and
-  cancels the tasks that page was waiting for. Runs are not touched. Without
+  the browser releases it with the page. It then closes that page's connection,
+  which withdraws its tools and cancels the tasks it was waiting for. Runs are
+  not touched. Without
   Web Locks a page that vanishes is not noticed, and a call to one of its tools
   fails when it times out.
 - **Events.** Session events go to every page. A task's progress goes to the
@@ -338,6 +351,58 @@ messages as an extension's port.
 - **Fallback.** SharedWorker is missing in some browsers, Chrome for Android
   among them. The in-page host of section 4.1 takes the same options, and an
   application chooses between the two when it starts.
+
+### 4.4 A host behind a channel of your own
+
+The adapters cover a page, a SharedWorker and an extension. Any other channel
+that carries messages, such as a WebSocket, an iframe's `postMessage` or a
+`MessagePort`, takes the same three pieces: `host.connect()` for each client,
+`serveWire` on the host's side and `connectWire` on the client's.
+
+```ts
+// The host's side: one connection for each socket.
+import { serveWire } from "@pi-web/protocol";
+import { createRuntimeHost } from "@pi-web/runtime-host";
+
+const host = createRuntimeHost({ models, store });
+server.on("connection", (socket) => {
+  const connection = host.connect();
+  const wire = serveWire(connection, (message) =>
+    socket.send(JSON.stringify(message)),
+  );
+  socket.on("message", (data) => wire.receive(JSON.parse(String(data))));
+  socket.on("close", () => {
+    wire.close();
+    connection.close(); // its tools are withdrawn, its tasks cancelled; its runs go on
+  });
+});
+```
+
+```ts
+// The client's side.
+import { createClient } from "@pi-web/client";
+import { connectWire } from "@pi-web/protocol";
+
+const socket = new WebSocket("wss://agent.example/harness");
+const wire = connectWire((message) => socket.send(JSON.stringify(message)));
+socket.onmessage = (event) => wire.receive(JSON.parse(event.data));
+socket.onclose = () => wire.disconnected("The connection closed");
+const client = createClient(wire);
+// For a socket opened again: post through it, pass what it receives to
+// wire.receive, and call wire.reconnected() once it is open.
+```
+
+A connection gets the events meant for its client: a tool invocation only when
+it provides the tool, a task's progress only while it waits for that task, and
+every other event. Tools of a provider that another connection provides are
+refused with `FORBIDDEN`. `close()` withdraws its tools, cancels the tasks it
+waits for and stops its events, and its runs go on. The messages are those of
+protocol version 2, so builds of different releases still talk.
+
+Who may connect is the channel's business: the host carries out whatever a
+connection sends, as for any client. The extension adapter shows what that
+takes, in its admission rules above. Over an iframe or a `MessagePort`, check
+`event.origin` and `event.source` before `receive`.
 
 ## 5. Protocol
 
@@ -385,7 +450,10 @@ manage providers fail with `PROVIDERS_UNAVAILABLE`.
 
 **Versions.** `hello` answers `{ protocol: number[], capabilities: string[] }`:
 the versions the host speaks and the optional features it has, such as
-`providers` when it holds a provider registry. It is the one command a host
+`providers` when it holds a provider registry. Such a host adds
+`providerKinds?: ProviderKind[]`, the kinds of endpoint a user may add there,
+and a client's settings offer those, so an application does not repeat them.
+It is the one command a host
 answers at any `v`, because a client asks it before it knows the version. Any
 other command with a `v` the host does not speak fails with
 `UNSUPPORTED_VERSION`.
@@ -445,15 +513,15 @@ is taken from the first input until `session.rename` sets one.
 
 **Events.** A session reports each change as a small event:
 
-| Kind              | Carries                             | Meaning                                                                               |
-| ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
-| `snapshot`        | `snapshot`                          | The whole session. Sent by a transport after it reconnects.                           |
-| `message.added`   | `message`                           | A new message at the end                                                              |
-| `message.delta`   | `messageId`, `part`, `type`, `text` | Text appended to a text or thinking part. A `part` one past the end starts a new one. |
-| `message.updated` | `message`                           | A message replaced as a whole, for example when a tool call changes status            |
-| `run.updated`     | `run`                               | The run's status, tool calls or usage changed                                         |
-| `session.updated` | `title`, `updatedAt`, `model?`      | The session was renamed or given input                                                |
-| `session.deleted` |                                     | The session is gone                                                                   |
+| Kind              | Carries                             | Meaning                                                                                                                                              |
+| ----------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshot`        | `snapshot`                          | The whole session. Made by the client when it loads the session anew: on subscribe, after missed events, after a reconnect. A host does not send it. |
+| `message.added`   | `message`                           | A new message at the end                                                                                                                             |
+| `message.delta`   | `messageId`, `part`, `type`, `text` | Text appended to a text or thinking part. A `part` one past the end starts a new one.                                                                |
+| `message.updated` | `message`                           | A message replaced as a whole, for example when a tool call changes status                                                                           |
+| `run.updated`     | `run`                               | The run's status, tool calls or usage changed                                                                                                        |
+| `session.updated` | `title`, `updatedAt`, `model?`      | The session was renamed or given input                                                                                                               |
+| `session.deleted` |                                     | The session is gone                                                                                                                                  |
 
 Every event carries `sessionId` and `sequence`. The sequence grows by one per
 event, and `Session.sequence` is the number of the last event the state
@@ -469,8 +537,10 @@ every change together with the event that caused it. The reducer is exported as
 `applyEvent(session, event)` for callers that keep their own state. It returns a
 new session that shares every unchanged message with the old one. A missing
 event is noticed when the next one arrives, so the last event of a run is the
-one loss a client cannot see by itself. The extension client covers that case by
-loading a snapshot after every reconnect.
+one loss a client cannot see by itself. A client over a transport that
+reconnects covers that case: after each reconnect it loads every session it
+follows again, and hands it to that session's listeners and to those of
+`client.subscribe` as a `snapshot` event.
 
 A task that asked for it reports `task.delta` and `task.tool` events, keyed by
 `taskId`. They have no sequence and are not stored. See
@@ -517,7 +587,7 @@ The codes are exported as the `ErrorCode` type:
 | `TASK_TURN_LIMIT`         | host             | A looping task did not finish within `maxTurns`                                              |
 | `TASK_FAILED`             | host             | `prepare` threw, or the provider failed                                                      |
 | `TASK_CANCELLED`          | host, client     | The invocation was cancelled                                                                 |
-| `INVALID_OPTIONS`         | host             | The host was given no model source, or two, or an option it cannot use                       |
+| `INVALID_OPTIONS`         | host, registry   | No model source, or two, or an option it cannot use. A registry with no store (section 8.1)  |
 | `MODEL_REQUIRED`          | registry         | No model was named, and there is no default and no fallback                                  |
 | `MODEL_NOT_FOUND`         | host, registry   | The named model does not exist, or the host runs one fixed model                             |
 | `PROVIDER_NOT_FOUND`      | registry         | No provider has that id                                                                      |
@@ -1020,11 +1090,14 @@ interface ModelResolver {
     ref: ModelRef | undefined, // { providerId, modelId }
     signal: AbortSignal,
   ): Promise<ModelBinding>; // { model, streamFn, ref?, redact? }
+  attach?(host: HostEnvironment): void; // { store, canReach? }
 }
 ```
 
 `ref` is undefined when the caller named no model, and the resolver then
-answers with its default.
+answers with its default. The host calls `attach` once, when it is created,
+with its store and its reach check. A resolver that keeps data keeps it there,
+so the application creates one store and not two.
 
 pi-ai loads each wire API implementation lazily, so in a page the SDK for an
 API arrives in its own chunk on first use.
@@ -1038,15 +1111,21 @@ implements the management interface that the host maps the `provider.*`,
 client code.
 
 ```ts
+import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 
-const store = createIndexedDBStore("my-app");
-const harness = await createWebHarness({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+const harness = createWebHarness({
+  databaseName: "my-app",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+The registry keeps its data in the store of the host it is given to, unless it
+was created with a `store` of its own. Without one, it rejects every call with
+`INVALID_OPTIONS` until it is given to a host. Given to a second host with
+another store, it throws `INVALID_OPTIONS`, because its keys and the sessions
+would end up in two databases: create one registry per host.
 
 A **provider profile** is non-secret configuration, kept in the store:
 
@@ -1074,6 +1153,10 @@ Which kinds a host supports is the application's choice, and a size decision:
 - A **built-in provider** is a pi-ai provider factory passed in `builtins`,
   such as `openaiProvider`. Its profile carries the factory's id, and the
   provider brings its own address and model catalog.
+
+The host reports these kinds in `hello` as `providerKinds`, with `builtin` when
+there are built-in providers, and the chat's settings offer the endpoint kinds
+among them. `providerKinds` on the chat offers fewer.
 
 **Models.** A provider's model list is what the user entered merged with what
 the endpoint listed, and the user's fields win, one by one. The endpoint's list
@@ -1183,9 +1266,10 @@ permission it is not subject to CORS, which makes the extension the target that
 can reach any endpoint. The manifest declares `optional_host_permissions`. The
 page that saves a provider calls `requestEndpointPermission(baseUrl)` from the
 click itself, because Chrome grants host access only from a user gesture. It
-asks for the endpoint's scheme and host and nothing wider. The worker passes
-`hasEndpointPermission` to the registry as `canReach`, which is how a connection
-test can answer `permission_required`.
+asks for the endpoint's scheme and host and nothing wider. The extension host
+hands `hasEndpointPermission` to its registry as `canReach`, unless the
+application sets its own, which is how a connection test can answer
+`permission_required`.
 
 Which hosted APIs accept a browser's request changes over time.
 [compatibility.md](./compatibility.md) records what was checked, and when.
@@ -1359,9 +1443,9 @@ is passed on as `tool.cancel`. A call fails with a plain reason when the client
 withdraws, when its connection ends, or when it does not answer in time, which
 is 60 seconds unless `providedToolTimeoutMs` says otherwise.
 
-The host cannot see a client leave. The transport that carries the client can,
-so it withdraws the client's tools: the extension adapter does when a port
-closes. There is no sign of life on a timer, because one sent from a page every
+The host cannot see a client leave. The channel that carries the client can,
+and closes the client's connection, which withdraws its tools: both adapters do
+when a port goes. There is no sign of life on a timer, because one sent from a page every
 few seconds would keep an extension's service worker awake for good.
 
 Two clients may provide a tool of the same name, which is what the tabs of one
@@ -1689,8 +1773,9 @@ retried. The result's `requests` and `usage` count every attempt, and its
 requests fails with `TASK_TURN_LIMIT`, and the next request is not sent.
 `client.tasks.run` accepts an `AbortSignal`. Aborting it sends `task.cancel`,
 the host aborts the agent, and the call rejects with `TASK_CANCELLED`. Disposing
-a host cancels its tasks. The extension host also cancels the tasks of a page
-whose port closes, since their results have nowhere to go.
+a host cancels its tasks. A connection that closes cancels the tasks its client
+waits for, since their results have nowhere to go: the SharedWorker and
+extension hosts close a page's connection when its port goes.
 
 **Progress.** A caller that wants to show a task at work passes `onProgress`:
 
@@ -1752,12 +1837,14 @@ The hooks hold state and render nothing:
   time. It listens to every event of the host, so a title that changes, a run
   that starts and a session that another tab deletes show without a reload. An
   event for a session the list does not know makes it load again.
-- `useChat(client, sessionId)` is one conversation: the session, whether a run
-  is going, `send` and `cancel`. With no session id the first message creates
-  the session.
+- `useChat(client, sessionId, { onSession, a2ui })` is one conversation: the
+  session, whether a run is going, `send` and `cancel`. With no session id the
+  first message creates the session and reports its id to `onSession`. It reads
+  from the host whether a run takes input while it goes.
 - `useProviders(client)` and `useModels(client)` load what the user configured,
   and load it again when the host sends `providers.changed`.
-- `useHostInfo(client)` is the host's answer to `hello`.
+- `useHostInfo(client)` is the host's answer to `hello`. The hooks and
+  components of one client ask once and share the answer.
 
 The components are `Chat`, its parts `Transcript`, `Composer` and `SessionList`,
 and `ProviderSettings`. They work identically on both targets because they only
@@ -1883,9 +1970,9 @@ What crosses the shadow boundary:
 | Parts (`::part`) | `launcher`, `window`, `header`, `sidebar`, `transcript`, `composer`. The launcher is also `launcher-busy` during a run and `launcher-waiting` while a question waits for the user. Elements in a slot carry the part names the application gives them.                                                                                                                                                                                                                                                                                            |
 | Scheme           | `theme` is `light`, `dark` or `auto`, which follows `prefers-color-scheme`                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-Every label comes from a message catalog that ships in English and Simplified
+Every label comes from a label catalog that ships in English and Simplified
 Chinese. `locale` picks the language, and `auto` follows the browser.
-`messages` replaces single labels by key, and an application that passes all of
+`labels` replaces single labels by key, and an application that passes all of
 them has added a language. A test fails when a component holds a label of its
 own, when a language misses a key, and when a key is no longer used.
 
@@ -1950,7 +2037,7 @@ off unless asked for:
 // Where the host is created: the page, or the extension service worker.
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -2236,7 +2323,7 @@ SSE, so the gateway route is exercised the same way.
 The chat app is tested at two levels. In Node, its parts are rendered to
 markup: what the Markdown renderer does with hostile input, how the transcript
 pairs tool calls with results and windows a long session, and the rules of the
-message catalog. In the browser, the smoke test checks what only a browser can
+label catalog. In the browser, the smoke test checks what only a browser can
 show:
 
 - A page without a framework mounts the chat with one call, completes a run
@@ -2320,7 +2407,7 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | The chat inside a page is part of that page                          | A capture listener of the page sees what is typed, and a compromised renderer can use the client. A frame isolates better          |
 | MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                       |
 | A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                  |
-| The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                               |
+| The label catalog ships two languages                                | English and Simplified Chinese. An application adds another by passing every label                                                 |
 | Session search reads titles, in the browser                          | It loads the rest of the list first, and does not look inside messages                                                             |
 | The transcript is windowed, not virtualized                          | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                       |
 | Markdown is a subset                                                 | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language         |

@@ -23,7 +23,7 @@ you draw everything yourself.
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   ...createDemoModel(), // Answers offline. See step 5 for a real model.
   databaseName: "my-app-agent",
 });

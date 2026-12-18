@@ -25,7 +25,7 @@ CORS 限制；密钥位于扩展的源中，任何网页都碰不到。
 ## 1. 安装
 
 ```bash
-pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/persistence @pi-web/ui-react
+pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/ui-react
 ```
 
 需要现成的读取页面或操作标签页的工具时，再加上 `@pi-web/extension-tools`。
@@ -57,23 +57,15 @@ pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/persistence @p
 
 ```ts
 // background.ts
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-extension-agent");
 startExtensionHost({
-  store,
+  databaseName: "my-extension-agent",
   models: createProviderRegistry({
-    store,
     // A service worker cannot load code on demand: every kind listed is in its bundle.
     kinds: [openAICompatible],
-    // Tells the connection test apart: no permission, or the endpoint is down.
-    canReach: hasEndpointPermission,
   }),
 });
 
@@ -81,6 +73,9 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 });
 ```
+
+注册表把 Provider 和密钥存在宿主的数据库里。宿主会替它查看扩展的主机权限，所以
+连接测试失败时，能分清是缺少权限还是端点不可用。
 
 把 worker 构建成单个文件。它不能在运行时导入代码块。
 
@@ -98,15 +93,15 @@ import { createRoot } from "react-dom/client";
 createRoot(document.getElementById("root")!).render(
   <Chat
     client={connectExtensionClient()}
-    // The kinds the service worker bundles.
-    providerKinds={["openai-compatible"]}
     // Asks for access to the endpoint the user entered, and nothing wider.
     requestAccess={requestEndpointPermission}
   />,
 );
 ```
 
-给侧边栏的根元素一个高度（`height: 100vh`），因为聊天会填满它的父元素。不用
+设置页提供的是 service worker 中注册表所支持的端点类型，用 `providerKinds` 可以
+只提供其中一部分。给侧边栏的根元素一个高度（`height: 100vh`），因为聊天会填满它
+的父元素。不用
 React 的话，用 `@pi-web/chat` 的 `mountChat` 和同一个客户端。
 
 Chrome 停掉 service worker 之后，客户端会自己重新连接，聊天会重新加载会话。
@@ -280,7 +275,7 @@ Manifest V3 用 `"background": { "scripts": ["background.js"] }`，用 `action`
   点击，所以 `requestEndpointPermission` 必须是点击做的第一件事。
   `ProviderSettings` 和 `Chat` 就是这样调用的。
 - **Manifest V3 的主机权限**从 Firefox 127 起在安装时授予，用户可以在附加组件
-  管理器中收回。按端点请求和 `canReach` 在两个版本中的用法相同。
+  管理器中收回。按端点请求，以及宿主对权限的检查，在两个版本中都一样。
 - **`scripting.executeScript`** 从 Firefox 102 起在 Manifest V2 中也有，所以
   `contentTools: { inject }` 不需要别的调用。
 - **最低版本。** harness 需要 `AbortSignal.any`，Firefox 从 124 起支持；

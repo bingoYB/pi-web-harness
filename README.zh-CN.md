@@ -142,7 +142,7 @@ Provider 可以在侧边栏的设置中添加，也可以在扩展的选项页�
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   ...createDemoModel(), // 换成真实模型，见“接入模型”。
   tools: [readDocument],
   databaseName: "my-app-agent",
@@ -227,7 +227,7 @@ chat.send("总结这个页面");
   // 把用户不该改的东西藏起来。
   features={{ sessions: true, settings: false, modelPicker: false }}
   // 按 key 替换任意文案。全部传入就等于添加了一种语言。
-  messages={{ "composer.placeholder": "针对这篇文档提问" }}
+  labels={{ "composer.placeholder": "针对这篇文档提问" }}
   // 为你自己的某个工具绘制专属卡片。
   renderers={{ tools: { read_document: DocumentCard } }}
   // 回复中的图片只从这些来源加载。
@@ -257,7 +257,7 @@ chat.send("总结这个页面");
 // 创建 Host 的地方。
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const { client } = await createWebHarness({
+const { client } = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -442,7 +442,7 @@ createWebHarness({ toolSources: [mcp] /* ... */ });
 // agent-worker.ts
 import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
 
-startSharedWorkerHost({ store, models });
+startSharedWorkerHost({ databaseName: "my-app-agent", models });
 ```
 
 ```ts
@@ -524,7 +524,7 @@ export const analyzeBookmark = defineTask<
 在创建 Host 的地方注册，然后通过客户端调用：
 
 ```ts
-const harness = await createWebHarness({ ...model, tasks: [analyzeBookmark] });
+const harness = createWebHarness({ ...model, tasks: [analyzeBookmark] });
 // 在扩展中：startExtensionHost({ ...model, tasks: [analyzeBookmark] });
 
 const { output, usage } = await client.tasks.run(analyzeBookmark, {
@@ -561,25 +561,26 @@ import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-app-agent");
-const { client } = await createWebHarness({
-  store,
+const { client } = createWebHarness({
+  databaseName: "my-app-agent",
   models: createProviderRegistry({
-    store,
     // 用户可以添加的端点类型。只有这些会进入你的打包产物。
     kinds: [openAICompatible, anthropicCompatible],
   }),
 });
 ```
 
+注册表把 Provider 配置、加密后的密钥和默认模型存在 Host 的数据库里，与会话放在一起，除非你另给它一个 `store`。
+没有自己的 `store` 时，在交给某个 Host 之前，它的每个调用都以 `INVALID_OPTIONS` 失败。
+
 一共有四种类型：大多数网关和本地服务使用的 OpenAI Chat Completions API、Anthropic 的 Messages API、
 OpenAI 的 Responses API，以及 Azure OpenAI 资源的 Responses API。各自需要填什么，见
 [`@pi-web/model-pi-ai`](./packages/model-pi-ai)。
 
 其余都是客户端代码，所以在页面中和在扩展页面中写法相同。
-对话应用自带一个设置页，`<ProviderSettings client={client} />` 则是可以单独使用的同一个表单。也可以自己调用客户端：
+对话应用自带一个设置页，提供注册表所支持的端点类型（用 `providerKinds` 可以只提供其中一部分），
+`<ProviderSettings client={client} />` 则是可以单独使用的同一个表单。也可以自己调用客户端：
 
 ```ts
 await client.providers.put({
@@ -657,20 +658,15 @@ import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
 
 ```ts
 // background.ts
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 
 startExtensionHost({
-  store,
-  models: createProviderRegistry({
-    store,
-    kinds: [openAICompatible],
-    canReach: hasEndpointPermission,
-  }),
+  databaseName: "my-extension-agent",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+Host 会自己查看扩展的权限，所以缺少权限时，连接测试会直接说明。
 
 **使用一个固定的模型。** 传入 `model` 和 `streamFn`，而不是 `models`。
 `createPiModel` 从一个由你自己配置的 [pi-ai](https://github.com/earendil-works/pi) `Models` 集合生成这两个参数。
