@@ -48,6 +48,8 @@ function setup(
     temperature?: number;
     maxTokens?: number;
     user: unknown;
+    /** The role of the last message the model was given. */
+    last: string;
   }[] = [];
   faux.setResponses(
     steps.map(
@@ -62,6 +64,7 @@ function setup(
             temperature: streamOptions?.temperature,
             maxTokens: streamOptions?.maxTokens,
             user,
+            last: context.messages.at(-1)?.role ?? "",
           });
           return typeof step === "function"
             ? step(context, streamOptions, state, model)
@@ -142,6 +145,7 @@ describe("tasks", () => {
         temperature: 0.1,
         maxTokens: 64,
         user: "你好",
+        last: "user",
       },
     ]);
     // A task is not a conversation: it leaves no session behind.
@@ -296,6 +300,118 @@ describe("tasks", () => {
     await host.dispose();
   });
 
+  it("asks again when told to, saying what was wrong with the result", async () => {
+    const task = (name: string, outputMode: "tool" | "text") =>
+      defineTask<string, Bookmark>({
+        name,
+        outputSchema: bookmarkSchema,
+        outputMode,
+        prepare: (prompt) => ({ prompt, retries: 1 }),
+      });
+    const valid = { title: "Example", tags: ["a"] };
+    const { host, client, requests } = setup(
+      [task("tool", "tool"), task("text", "text")],
+      [
+        submit({ title: 7 }),
+        submit(valid),
+        fauxAssistantMessage('{"title":"Only a title"}'),
+        fauxAssistantMessage(JSON.stringify(valid)),
+      ],
+    );
+
+    // Through the result tool, its refusal is what the model reads.
+    const viaTool = await client.tasks.run<string, Bookmark>("tool", "x");
+    expect(viaTool.output).toEqual(valid);
+    expect(viaTool.requests).toBe(2);
+    expect(requests[1].last).toBe("toolResult");
+    // In text, the model is told in a message of its own.
+    const viaText = await client.tasks.run<string, Bookmark>("text", "x");
+    expect(viaText.output).toEqual(valid);
+    expect(viaText.requests).toBe(2);
+    expect(requests[3].last).toBe("user");
+    expect(requests[3].user).toMatch(
+      /^That reply cannot be used: .*tags.*\. Reply again with one JSON value and nothing else\.$/,
+    );
+    // Usage counts every request.
+    expect(viaText.usage.totalTokens).toBeGreaterThan(0);
+    await host.dispose();
+  });
+
+  it("reads a reply with the task's own parser, and stops when the retries are used", async () => {
+    const tags = defineTask<string, string[]>({
+      name: "tags",
+      prepare: (prompt) => ({
+        prompt,
+        retries: 1,
+        parse(reply) {
+          const lines = reply.split("\n").filter(Boolean);
+          if (lines.length < 2) throw new Error("expected one tag per line");
+          return lines;
+        },
+        retryPrompt: (reason) =>
+          `上次输出的格式无效：${reason}。请改正这个问题。`,
+      }),
+    });
+    const { host, client, requests } = setup(
+      [tags],
+      [
+        fauxAssistantMessage("indexeddb, storage"),
+        fauxAssistantMessage("indexeddb\nstorage"),
+        fauxAssistantMessage("one"),
+        fauxAssistantMessage("two"),
+      ],
+    );
+
+    const result = await client.tasks.run(tags, "x");
+    expect(result.output).toEqual(["indexeddb", "storage"]);
+    expect(result.text).toBe("indexeddb\nstorage");
+    expect(requests[1].user).toBe(
+      "上次输出的格式无效：expected one tag per line。请改正这个问题。",
+    );
+    await expect(client.tasks.run(tags, "x")).rejects.toMatchObject({
+      code: "INVALID_TASK_OUTPUT",
+      message: expect.stringContaining(
+        "expected one tag per line. Model reply: two",
+      ),
+    });
+    // One retry, so two requests for the second invocation and no third.
+    expect(requests).toHaveLength(4);
+    await host.dispose();
+  });
+
+  it("takes the output mode of the invocation over the definition's", async () => {
+    const extract = defineTask<{ small: boolean }, Bookmark>({
+      name: "extract",
+      outputSchema: bookmarkSchema,
+      prepare: ({ small }) => ({
+        prompt: "x",
+        ...(small ? { outputMode: "text" as const } : {}),
+      }),
+    });
+    const { host, client, requests } = setup(
+      [extract],
+      [
+        submit({ title: "A", tags: [] }),
+        fauxAssistantMessage('{"title":"B","tags":[]}'),
+      ],
+    );
+
+    expect((await client.tasks.run(extract, { small: false })).output).toEqual({
+      title: "A",
+      tags: [],
+    });
+    expect((await client.tasks.run(extract, { small: true })).output).toEqual({
+      title: "B",
+      tags: [],
+    });
+    expect(requests[0].tools).toEqual(["submit_result"]);
+    expect(requests[1].tools).toEqual([]);
+    expect(requests[1].systemPrompt).toContain(
+      "It must match this JSON Schema",
+    );
+    await host.dispose();
+  });
+
   it("loops over tool calls until the model submits, under the host's tool policy", async () => {
     const looked: string[] = [];
     const define = defineTask<string, Bookmark>({
@@ -404,8 +520,25 @@ describe("tasks", () => {
         throw new Error("no page is open");
       },
     });
+    const badRetries = defineTask<string>({
+      name: "badRetries",
+      prepare: (prompt) => ({ prompt, retries: -1 }),
+    });
+    const badMode = defineTask<string>({
+      name: "badMode",
+      outputSchema: bookmarkSchema,
+      prepare: (prompt) => ({ prompt, outputMode: "json" as never }),
+    });
     const { host, client, requests } = setup(
-      [strict, toolsWithoutLoop, arrayViaTool, noPrompt, throwing],
+      [
+        strict,
+        toolsWithoutLoop,
+        arrayViaTool,
+        noPrompt,
+        throwing,
+        badRetries,
+        badMode,
+      ],
       [],
     );
 
@@ -416,7 +549,13 @@ describe("tasks", () => {
       client.tasks.run("strict", { text: 42 }),
     ).rejects.toMatchObject({ code: "INVALID_TASK_INPUT" });
     expect(prepared).toBe(0);
-    for (const name of ["toolsWithoutLoop", "arrayViaTool", "noPrompt"])
+    for (const name of [
+      "toolsWithoutLoop",
+      "arrayViaTool",
+      "noPrompt",
+      "badRetries",
+      "badMode",
+    ])
       await expect(client.tasks.run(name, "x")).rejects.toMatchObject({
         code: "INVALID_TASK",
       });

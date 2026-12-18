@@ -222,6 +222,17 @@ export interface ChatOptions {
      * below each answer, and the header.
      */
     slots?: ChatSlots;
+    /**
+     * Style sheets for what `slots` and `renderers` draw, such as the
+     * application's own CSS. With them, each piece of that content is drawn in
+     * a shadow root of its own that holds these sheets and nothing of the
+     * chat's: they style that content and not the chat, and the chat's styles
+     * do not reach it. Inherited properties, such as the font and the text
+     * colour, and the `--pi-*` custom properties still reach it, and `::part()`
+     * from the page no longer does. A string is CSS text without `@import`. A
+     * `CSSStyleSheet` has to belong to the chat's document.
+     */
+    styles?: ChatStyles;
     /** Buttons in an empty conversation. Each sends its text as the user's message. */
     suggestions?: readonly ChatSuggestion[];
     /**
@@ -276,7 +287,8 @@ export interface ChatProps extends ChatOptions {
  * Places in the chat for the application's own content. Each one is drawn
  * inside the chat's shadow root, so the page's style sheets do not reach it:
  * give its elements a `part` name and style them with `::part()` from the
- * page. Anything left out is drawn the default way, or not at all.
+ * page, or give the chat the application's style sheets in `styles`. Anything
+ * left out is drawn the default way, or not at all.
  */
 export interface ChatSlots {
     /**
@@ -303,6 +315,16 @@ export interface ChatState {
     /** True while a tool call waits for the user's answer to its approval prompt. */
     waiting: boolean;
 }
+```
+
+### ChatStyles
+
+```ts
+/**
+ * Style sheets for the application's own content in the chat: CSS text, or
+ * constructed sheets of the document the chat is in.
+ */
+export type ChatStyles = readonly (string | CSSStyleSheet)[];
 ```
 
 ### ChatSuggestion
@@ -808,6 +830,8 @@ export declare const catalogs: {
         readonly "providers.kind": "API type";
         readonly "providers.kind.openai-compatible": "OpenAI compatible";
         readonly "providers.kind.anthropic-compatible": "Anthropic compatible";
+        readonly "providers.kind.openai-responses": "OpenAI Responses";
+        readonly "providers.kind.azure-openai": "Azure OpenAI";
         readonly "providers.kind.builtin": "Built in";
         readonly "providers.url": "Base URL";
         readonly "providers.key": "API key";
@@ -817,6 +841,7 @@ export declare const catalogs: {
         readonly "providers.keyOptional": "Optional for a local server";
         readonly "providers.models": "Models";
         readonly "providers.modelsHint": "One model ID per line. Leave empty to fetch them after the connection test passes.";
+        readonly "providers.deploymentsHint": "One deployment name per line. Azure does not list your deployments, so enter them here.";
         readonly "providers.offered": "Available models: {models}";
         readonly "providers.details": "What a model can do";
         readonly "providers.detailsModel": "Model";
@@ -987,6 +1012,8 @@ export declare const en: {
     readonly "providers.kind": "API type";
     readonly "providers.kind.openai-compatible": "OpenAI compatible";
     readonly "providers.kind.anthropic-compatible": "Anthropic compatible";
+    readonly "providers.kind.openai-responses": "OpenAI Responses";
+    readonly "providers.kind.azure-openai": "Azure OpenAI";
     readonly "providers.kind.builtin": "Built in";
     readonly "providers.url": "Base URL";
     readonly "providers.key": "API key";
@@ -996,6 +1023,7 @@ export declare const en: {
     readonly "providers.keyOptional": "Optional for a local server";
     readonly "providers.models": "Models";
     readonly "providers.modelsHint": "One model ID per line. Leave empty to fetch them after the connection test passes.";
+    readonly "providers.deploymentsHint": "One deployment name per line. Azure does not list your deployments, so enter them here.";
     readonly "providers.offered": "Available models: {models}";
     readonly "providers.details": "What a model can do";
     readonly "providers.detailsModel": "Model";

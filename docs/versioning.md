@@ -54,6 +54,7 @@ branch for what it does not know:
 | `Part`                              | A kind of message part       |
 | `ErrorCode`, `RunErrorCode`         | An error code                |
 | `ProbeFailure`                      | A reason a connection failed |
+| `ProviderKind`                      | A kind of endpoint           |
 | `HostInfo.capabilities`             | A capability                 |
 | `TraceEvent`                        | A type of trace event        |
 | `Command`, for a custom transport   | A command                    |

@@ -1,6 +1,7 @@
 import type { Approval } from "@pi-web/protocol";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { useText } from "./i18n.js";
+import { Own } from "./own.js";
 import type { ApprovalProps } from "./renderers.js";
 
 export interface ApprovalsProps {
@@ -190,7 +191,9 @@ function Asked({
       data-testid="approval"
       data-tool={approval.tool}
     >
-      <Renderer approval={approval} {...answer} />
+      <Own>
+        <Renderer approval={approval} {...answer} />
+      </Own>
     </div>
   );
 }

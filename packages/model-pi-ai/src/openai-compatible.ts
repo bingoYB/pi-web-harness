@@ -1,5 +1,5 @@
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { type EndpointKind, getJson, modelsFrom } from "./endpoint.js";
+import { type EndpointKind, listOpenAIModels } from "./endpoint.js";
 
 /**
  * Endpoints that speak OpenAI's Chat Completions API: OpenAI, most gateways,
@@ -10,13 +10,5 @@ export const openAICompatible: EndpointKind = {
   kind: "openai-compatible",
   api: "openai-completions",
   streams: openAICompletionsApi(),
-  async listModels(request) {
-    return modelsFrom(
-      await getJson(
-        request,
-        "models",
-        request.apiKey ? { authorization: `Bearer ${request.apiKey}` } : {},
-      ),
-    );
-  },
+  listModels: listOpenAIModels,
 };

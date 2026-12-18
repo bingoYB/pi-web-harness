@@ -7,10 +7,13 @@
 //     pnpm test:live
 //
 //   AI_ENDPOINT  The base URL, the one that ends before `/chat/completions`
-//                (OpenAI-compatible) or before `/v1/messages` (Anthropic-compatible).
-//   AI_MODEL     The model id the endpoint knows.
+//                (OpenAI-compatible), `/responses` (OpenAI Responses) or
+//                `/v1/messages` (Anthropic-compatible). For Azure OpenAI, the
+//                resource's endpoint.
+//   AI_MODEL     The model id the endpoint knows. For Azure, a deployment name.
 //   AI_KEY       The API key. Leave it unset for an endpoint that needs none.
-//   AI_KIND      `openai-compatible` (default) or `anthropic-compatible`.
+//   AI_KIND      `openai-compatible` (default), `anthropic-compatible`,
+//                `openai-responses` or `azure-openai`.
 //   AI_IMAGES    `0` to skip the image checks for a model that reads only text.
 //   AI_REASONING `0` to skip the reasoning checks for a model that does not
 //                reason. Otherwise the model is also added as one that does.
@@ -85,9 +88,15 @@ for (const stream of [process.stdout, process.stderr]) {
     );
 }
 
-if (!["openai-compatible", "anthropic-compatible"].includes(config.kind)) {
+const KINDS = {
+  "openai-compatible": ["openai-compatible", "openAICompatible"],
+  "anthropic-compatible": ["anthropic-compatible", "anthropicCompatible"],
+  "openai-responses": ["openai-responses", "openAIResponses"],
+  "azure-openai": ["azure-openai", "azureOpenAI"],
+};
+if (!Object.hasOwn(KINDS, config.kind)) {
   console.error(
-    `live-model: AI_KIND must be openai-compatible or anthropic-compatible, not "${config.kind}".`,
+    `live-model: AI_KIND must be one of ${Object.keys(KINDS).join(", ")}, not "${config.kind}".`,
   );
   process.exit(1);
 }
@@ -125,12 +134,10 @@ registerHooks({
 await import("fake-indexeddb/auto");
 const { createRuntimeHost, defineTask } = await import("@pi-web/runtime-host");
 const { createProviderRegistry } = await import("@pi-web/model-pi-ai");
-const kindModule =
-  config.kind === "anthropic-compatible"
-    ? await import("@pi-web/model-pi-ai/anthropic-compatible")
-    : await import("@pi-web/model-pi-ai/openai-compatible");
-const endpointKind =
-  kindModule.openAICompatible ?? kindModule.anthropicCompatible;
+const [kindEntry, kindExport] = KINDS[config.kind];
+const endpointKind = (await import(`@pi-web/model-pi-ai/${kindEntry}`))[
+  kindExport
+];
 const { createIndexedDBStore } = await import("@pi-web/persistence");
 const { createClient } = await import("@pi-web/client");
 
@@ -144,8 +151,9 @@ let lastCap;
 /**
  * The reasoning fields of the last model request, by name. These are the
  * names pi-ai 1.8.0 writes for a level: `reasoning_effort` and `reasoning` for
- * OpenAI-compatible endpoints, `thinking` for Anthropic-compatible ones, and
- * the rest for the hosts that pi recognizes by their address.
+ * OpenAI-compatible endpoints, `reasoning` for the Responses API, `thinking`
+ * for Anthropic-compatible ones, and the rest for the hosts that pi
+ * recognizes by their address.
  */
 let lastReasoning = {};
 const REASONING_FIELDS = [
@@ -174,7 +182,9 @@ function usageOf(body) {
     } catch {
       continue;
     }
-    const usage = parsed?.usage ?? parsed?.message?.usage;
+    // Chat Completions and Messages put it at the top or on the message, Responses on the response.
+    const usage =
+      parsed?.usage ?? parsed?.message?.usage ?? parsed?.response?.usage;
     if (!usage) continue;
     found = true;
     // OpenAI reports once, at the end. Anthropic reports input first and output last.
@@ -198,7 +208,8 @@ async function metered(input, init) {
     meter.requests++;
     try {
       const body = JSON.parse(String(init?.body));
-      lastCap = body.max_completion_tokens ?? body.max_tokens;
+      lastCap =
+        body.max_completion_tokens ?? body.max_tokens ?? body.max_output_tokens;
       lastReasoning = Object.fromEntries(
         REASONING_FIELDS.filter((name) => body[name] !== undefined).map(
           (name) => [name, body[name]],
@@ -352,11 +363,24 @@ const extractContactText = defineTask({
   outputMode: "text",
   prepare: contactPrompt,
 });
+/** What is wrong with a reply that should be three tags, or undefined. */
+const wrongTags = (reply) => {
+  const tags = reply
+    .trim()
+    .split(/\s*,\s*/)
+    .filter(Boolean);
+  if (tags.length !== 3) return `Give exactly three tags, not ${tags.length}.`;
+  const bad = tags.find((tag) => !/^#[a-z0-9-]+$/.test(tag));
+  if (bad)
+    return `"${bad}" is not a tag. Each tag starts with # and has only lower-case letters, digits and hyphens, like #web.`;
+  return undefined;
+};
 // The small-model style: one plain-text field per request, a cap on the
-// reply, and the caller checks the reply and asks once more with the reason.
+// reply, and a check of the reply: by the caller, who asks once more with the
+// reason, or by the task, which the host retries.
 const bookmarkField = defineTask({
   name: "bookmark_field",
-  prepare: ({ ask, maxTokens, rejected, model, thinkingLevel }) => ({
+  prepare: ({ ask, maxTokens, rejected, model, thinkingLevel, check }) => ({
     systemPrompt:
       "You fill in one field of a bookmark. Reply with the value only: no quotes, no label, no explanation.",
     prompt: [
@@ -370,6 +394,16 @@ const bookmarkField = defineTask({
     maxTokens,
     ...(model ? { model } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(check
+      ? {
+          retries: 1,
+          parse(reply) {
+            const wrong = wrongTags(reply);
+            if (wrong) throw new Error(wrong);
+            return reply.trim();
+          },
+        }
+      : {}),
   }),
 });
 
@@ -628,10 +662,23 @@ await scenario("streamed chat run", async () => {
       event.messageId === answer.id,
   );
   assert.ok(deltas.length >= 2, `${deltas.length} text deltas`);
+  // The host sends at most one delta per 35 ms and the whole message when it
+  // is complete, so the last few characters may arrive only in that update.
+  // The Responses API ends its stream right after the last text, so there they
+  // usually do.
+  const streamed = deltas.map((event) => event.text).join("");
+  assert.ok(
+    textOf(answer).startsWith(streamed),
+    "the deltas are not the start of the stored text",
+  );
+  const completed = watching.events.findLast(
+    (event) =>
+      event.kind === "message.updated" && event.message.id === answer.id,
+  );
   assert.equal(
-    deltas.map((event) => event.text).join(""),
+    completed && textOf(completed.message),
     textOf(answer),
-    "the deltas do not add up to the stored text",
+    "no update carried the whole answer",
   );
   assert.ok(session.run.usage?.totalTokens > 0, "the run has no usage");
   assert.ok(answer.usage?.totalTokens > 0, "the message has no usage");
@@ -641,7 +688,8 @@ await scenario("streamed chat run", async () => {
   const stored = await reader.client.sessions.get(id);
   await reader.host.dispose();
   assert.equal(textOf(lastAssistant(stored)), textOf(answer));
-  return `${deltas.length} deltas, ${textOf(answer).length} chars, ${session.run.usage.totalTokens} tokens`;
+  const rest = textOf(answer).length - streamed.length;
+  return `${deltas.length} deltas, ${textOf(answer).length} chars${rest ? ` (the last ${rest} with the completed message)` : ""}, ${session.run.usage.totalTokens} tokens`;
 });
 
 await scenario("host tool that asks: deny", async () => {
@@ -800,18 +848,7 @@ await scenario("plain-text task cut at maxTokens is truncated", async () => {
 await scenario("caller-side retry with the validation reason", async () => {
   // The first request does not say what the check wants, so the first reply
   // fails it, the way a small model's reply often does.
-  const valid = (reply) => {
-    const tags = reply
-      .trim()
-      .split(/\s*,\s*/)
-      .filter(Boolean);
-    if (tags.length !== 3)
-      return `Give exactly three tags, not ${tags.length}.`;
-    const bad = tags.find((tag) => !/^#[a-z0-9-]+$/.test(tag));
-    if (bad)
-      return `"${bad}" is not a tag. Each tag starts with # and has only lower-case letters, digits and hyphens, like #web.`;
-    return undefined;
-  };
+  const valid = wrongTags;
   const ask = "Give three tags for this bookmark, separated by commas.";
   const first = await client.tasks.run(bookmarkField, { ask, maxTokens: 40 });
   const reason = valid(String(first.output));
@@ -825,6 +862,21 @@ await scenario("caller-side retry with the validation reason", async () => {
   const again = valid(String(second.output));
   assert.equal(again, undefined, `the retry failed too: ${again}`);
   return `"${short(first.output, 40)}" → "${second.output}"`;
+});
+
+await scenario("retry in the host with the task's own check", async () => {
+  // The same request, with the check in the task: the host tells the model
+  // what was wrong, in the same conversation, and checks the reply again.
+  const result = await client.tasks.run(bookmarkField, {
+    ask: "Give three tags for this bookmark, separated by commas.",
+    maxTokens: 40,
+    check: true,
+  });
+  assert.equal(wrongTags(String(result.output)), undefined);
+  if (result.requests === 1)
+    skip(`the first reply already passed the check: "${result.output}"`);
+  assert.equal(result.requests, 2);
+  return `"${result.output}" after ${result.requests} requests, ${result.usage.totalTokens} tokens`;
 });
 
 await scenario("cancel while the answer streams", async () => {

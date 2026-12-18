@@ -63,16 +63,45 @@ const translate = defineTask<{ text: string; to: string }>({
 const { output } = await client.tasks.run(translate, { text, to: "English" });
 ```
 
-| Definition field             | Purpose                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `name`, `description`        | How clients find the task                                                                                           |
-| `inputSchema`                | JSON Schema checked before `prepare` runs                                                                           |
-| `outputSchema`               | JSON Schema of the result. Without it the result is the reply text.                                                 |
-| `outputMode`                 | `"tool"` (default) or `"text"`, for models that cannot call tools                                                   |
-| `prepare(input, { signal })` | Returns `prompt`, `systemPrompt`, `loop`, `tools`, `maxTurns`, `temperature`, `maxTokens`, `thinkingLevel`, `model` |
+| Definition field             | Purpose                                                                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`, `description`        | How clients find the task                                                                                                                                                                                    |
+| `inputSchema`                | JSON Schema checked before `prepare` runs                                                                                                                                                                    |
+| `outputSchema`               | JSON Schema of the result. Without it the result is the reply text.                                                                                                                                          |
+| `outputMode`                 | `"tool"` (default) or `"text"`, for models that cannot call tools                                                                                                                                            |
+| `prepare(input, { signal })` | Returns `prompt`, `systemPrompt`, `loop`, `tools`, `maxTurns`, `temperature`, `maxTokens`, `thinkingLevel`, `model`, and for this invocation `outputSchema`, `outputMode`, `parse`, `retries`, `retryPrompt` |
 
 `loop: false`, the default, makes exactly one model request. `loop: true` lets
 the model call the task's `tools` until it answers or `maxTurns` is reached.
+
+A refused result fails with `INVALID_TASK_OUTPUT`, unless `prepare` set
+`retries`: then the host asks the model again in the same conversation and
+tells it what was wrong. `parse` reads a reply that is not JSON, and throws to
+refuse it:
+
+```ts
+const tags = defineTask<{ text: string; zh: boolean }, string[]>({
+  name: "tags",
+  prepare: ({ text, zh }) => ({
+    prompt: `Three tags for this page, one per line:\n\n${text}`,
+    maxTokens: 40,
+    retries: 1,
+    parse(reply) {
+      const lines = reply
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length !== 3)
+        throw new Error(`expected 3 tags, got ${lines.length}`);
+      return lines;
+    },
+    retryPrompt: (reason) =>
+      zh
+        ? `上次的回答不能用：${reason}。请重新回答。`
+        : `That reply cannot be used: ${reason}. Answer again.`,
+  }),
+});
+```
 
 ## Reasoning
 

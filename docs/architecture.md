@@ -1054,17 +1054,21 @@ A **provider profile** is non-secret configuration, kept in the store:
 | --------- | ----------------------------------------------------------------------------------------------------- |
 | `id`      | A stable slug, chosen at creation                                                                     |
 | `name`    | What the user calls it                                                                                |
-| `kind`    | `openai-compatible`, `anthropic-compatible` or `builtin`                                              |
+| `kind`    | `openai-compatible`, `anthropic-compatible`, `openai-responses`, `azure-openai` or `builtin`          |
 | `baseUrl` | The endpoint, for the compatible kinds                                                                |
 | `headers` | Extra request headers. Every client can read them, so the registry refuses the ones that carry a key. |
 | `models`  | Models entered by hand, each with optional limits                                                     |
 
 Which kinds a host supports is the application's choice, and a size decision:
 
-- An **endpoint kind** is a module, `@pi-web/model-pi-ai/openai-compatible` or
-  `@pi-web/model-pi-ai/anthropic-compatible`. It brings the pi-ai API
-  implementation for its wire format and knows how to ask an endpoint for its
-  models. Only the kinds passed in `kinds` reach the bundle. That matters most
+- An **endpoint kind** is a module: `openai-compatible` for OpenAI's Chat
+  Completions API, `anthropic-compatible` for Anthropic's Messages API,
+  `openai-responses` for OpenAI's Responses API and `azure-openai` for the
+  Responses API of an Azure OpenAI resource, each under
+  `@pi-web/model-pi-ai/`. It brings the pi-ai API implementation for its wire
+  format and knows how to ask an endpoint for its models. An Azure model id is
+  a deployment name. Azure lists the models a resource could deploy, not its
+  deployments, so the Azure kind's listing only checks the address and the key. Only the kinds passed in `kinds` reach the bundle. That matters most
   in an extension service worker, which cannot load code on demand and so
   carries every API it registers.
 - A **built-in provider** is a pi-ai provider factory passed in `builtins`,
@@ -1212,13 +1216,14 @@ profile says `reasoning: true` otherwise.
 
 What each provider kind receives, with pi-ai 1.8.0:
 
-| Kind                                | What a level becomes                                                                                                                                                                                                                                                                                                                    | `xhigh` and `max`                                          | No level                                                                                   |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| OpenAI-compatible                   | `reasoning_effort: "<level>"` in the Chat Completions body. A few hosts that pi recognizes by their address take their own shape instead: DeepSeek, Z.ai, OpenRouter (`reasoning: { effort }`) and Together. xAI, Moonshot, NVIDIA and Cloudflare's AI Gateway are sent nothing. Reasoning tokens count toward `max_completion_tokens`. | Sent as `high`: a profile has no level map that names them | No reasoning field. The hosts with a shape of their own are told not to reason, as before. |
-| Anthropic-compatible                | `thinking: { type: "enabled", budget_tokens }`, with 1 024 (`minimal`), 2 048 (`low`), 8 192 (`medium`) or 16 384 (`high`) tokens. `max_tokens` grows by the budget up to the model's `maxTokens`, and the budget shrinks so that 1 024 tokens are left for the answer. `temperature` is not sent while thinking is on.                 | The `high` budget                                          | `thinking: { type: "disabled" }` to a model that reasons, as before                        |
-| Built-in pi-ai provider             | What that provider's pi-ai API makes of `reasoning`, with the levels its catalog gives the model                                                                                                                                                                                                                                        | As the catalog says                                        | As before                                                                                  |
-| Fixed binding (`model`, `streamFn`) | `options.reasoning` of the application's stream function                                                                                                                                                                                                                                                                                | Passed as they are                                         | `options.reasoning` is undefined                                                           |
-| Demo model                          | Nothing. It does not reason.                                                                                                                                                                                                                                                                                                            |                                                            |                                                                                            |
+| Kind                                | What a level becomes                                                                                                                                                                                                                                                                                                                    | `xhigh` and `max`                                          | No level                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI-compatible                   | `reasoning_effort: "<level>"` in the Chat Completions body. A few hosts that pi recognizes by their address take their own shape instead: DeepSeek, Z.ai, OpenRouter (`reasoning: { effort }`) and Together. xAI, Moonshot, NVIDIA and Cloudflare's AI Gateway are sent nothing. Reasoning tokens count toward `max_completion_tokens`. | Sent as `high`: a profile has no level map that names them | No reasoning field. The hosts with a shape of their own are told not to reason, as before.                                        |
+| Anthropic-compatible                | `thinking: { type: "enabled", budget_tokens }`, with 1 024 (`minimal`), 2 048 (`low`), 8 192 (`medium`) or 16 384 (`high`) tokens. `max_tokens` grows by the budget up to the model's `maxTokens`, and the budget shrinks so that 1 024 tokens are left for the answer. `temperature` is not sent while thinking is on.                 | The `high` budget                                          | `thinking: { type: "disabled" }` to a model that reasons, as before                                                               |
+| OpenAI Responses, Azure OpenAI      | `reasoning: { effort: "<level>", summary: "auto" }`, with `include: ["reasoning.encrypted_content"]`: the model's reasoning comes back sealed, and the next step of the run sends it back, which Chat Completions cannot. Nothing is stored with the provider (`store: false`). Reasoning tokens count toward `max_output_tokens`.      | Sent as `high`                                             | No reasoning field. pi-ai would send `effort: "none"`, which older models such as o3 refuse, so these kinds map `off` to nothing. |
+| Built-in pi-ai provider             | What that provider's pi-ai API makes of `reasoning`, with the levels its catalog gives the model                                                                                                                                                                                                                                        | As the catalog says                                        | As before                                                                                                                         |
+| Fixed binding (`model`, `streamFn`) | `options.reasoning` of the application's stream function                                                                                                                                                                                                                                                                                | Passed as they are                                         | `options.reasoning` is undefined                                                                                                  |
+| Demo model                          | Nothing. It does not reason.                                                                                                                                                                                                                                                                                                            |                                                            |                                                                                                                                   |
 
 With the default `maxTokens` of 4 096, an Anthropic-compatible model gets a
 budget of at most 3 072 tokens at any level from `medium` up. Its real limit in
@@ -1653,9 +1658,32 @@ With one, `outputMode` decides how the model is asked:
   and checked. A code fence or prose around the JSON is tolerated. Use it for
   models that cannot call tools, and for schemas whose root is not an object.
 
-A task with `loop: false` never makes a second request to repair a result. An
-invalid result fails with `INVALID_TASK_OUTPUT`, the message says what did not
-match, and the caller decides what to do.
+`prepare` may set `outputMode` for one invocation, in place of the
+definition's: a task for a small model can ask in text when the model is small
+and through the tool otherwise.
+
+**Reading the reply.** A task whose model answers in a shape of its own, such
+as one tag per line, gives `parse` in what `prepare` returns. It gets the text
+of the reply and returns the result, or throws with a message that says what is
+wrong. With an `outputSchema` as well, what it returns is checked against the
+schema. A result submitted through the result tool does not pass through it.
+
+**Retries.** By default a refused result fails at once with
+`INVALID_TASK_OUTPUT`, and the message says what did not match. With `retries`
+in what `prepare` returns, the host asks the model again that many times, in
+the same conversation, and tells it what was wrong:
+
+- A submission the result tool refused already answers the model with the
+  reason, so the next request is the retry.
+- A reply that could not be read or did not match is followed by a user
+  message with the reason, written by `retryPrompt(reason)` when the task gives
+  one, for example in the user's language, and by the host in English
+  otherwise.
+
+Each retry may make as many requests as the first attempt, so `maxTurns`
+counts per attempt. A failed request, the turn limit and a cancellation are not
+retried. The result's `requests` and `usage` count every attempt, and its
+`text` is the last reply.
 
 **Limits and cancellation.** A loop that still wants tools after `maxTurns`
 requests fails with `TASK_TURN_LIMIT`, and the next request is not sent.
@@ -1831,9 +1859,9 @@ The design holds to these rules:
   element with `mountChat`. Its content is inside the shadow root, so the page
   styles it through the `part` names it gives its elements.
 - **It loads in pieces.** Reply formatting, code highlighting and the settings
-  are separate chunks, loaded on first use. A script in CI holds the first load
-  of `@pi-web/chat` to a budget, currently 92 kB gzipped, of which about 60 kB
-  is React DOM. A React application that renders `Chat` adds no second React.
+  are separate chunks, loaded on first use. A script in CI reports the first
+  load of `@pi-web/chat`, about 93 kB gzipped, of which about 60 kB is React
+  DOM. A React application that renders `Chat` adds no second React.
 - **It needs no exception from a Content Security Policy.** There is no inline
   script, no `eval`, no inline style and no style element. The chat runs under
   `script-src 'self'; style-src 'self'`. A browser without constructable
@@ -2123,7 +2151,7 @@ page that holds keys.
 | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
 | Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the chat, session search, rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets, and the chat app's own guarantees listed below                                                                             |
-| Built output      | `scripts/check-bundle.mjs`                      | The first load of `@pi-web/chat` against its size budget, the three on-demand chunks, one copy of React in the React example, no A2UI code in a build that did not ask for it, no MCP code on a page that did not ask for it, and a content script that stays small and carries no client for sessions or settings                                                                        |
+| Built output      | `scripts/check-bundle.mjs`                      | The three on-demand chunks of `@pi-web/chat`, one copy of React in the React example, no A2UI code in a build that did not ask for it, no MCP code on a page that did not ask for it, and a content script that stays small and carries no client for sessions or settings                                                                                                                |
 
 Generated interface is tested at three levels. Host tests use a response format
 small enough to read, so that they test the seam and not A2UI. Tests of the
@@ -2231,7 +2259,8 @@ workspace, type-checks every entry point there without skipping the libraries'
 own types, and loads each in Node. `scripts/api-report.mjs` writes the public
 API of every package to [docs/api](./api) and fails in CI when the build and
 those files differ, so a change to the API is a change a reviewer sees. The
-bundle check holds every package to a size budget.
+bundle check reports what each package ships, gzipped, so a change that makes
+one bigger shows it.
 
 What [versioning.md](./versioning.md) promises about a newer host is tested
 where it is decided: the guards accept a message with a part of an unknown

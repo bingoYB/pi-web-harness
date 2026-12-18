@@ -6,11 +6,12 @@ import { tokenDeclarations } from "./tokens.js";
 // label is set as code, and the question before a call has its title inside
 // the card.
 //
-// The stylesheet It is adopted by the shadow root
-// the chat renders into, so no rule here reaches the application and none of
-// the application's rules reach the chat. The design tokens cross that
-// boundary on purpose, as the `--pi-*` custom properties: every colour, size
-// and font below is read from one of them, through its private `--_` name.
+// The stylesheet is adopted by the shadow root the chat renders into, so no
+// rule here reaches the application and none of the application's rules reach
+// the chat. The design tokens cross that boundary on purpose, as the `--pi-*`
+// custom properties: every colour, size and font below is read from one of
+// them, through its private `--_` name. The application's content can have a
+// shadow root of its own inside, `.pi-own`, with the application's sheets.
 
 const dark = `${tokenDeclarations(true)} color-scheme: dark;`;
 
@@ -160,6 +161,7 @@ export const chatStyles = `
 .pi-message:not([data-role="user"]) + .pi-message:not([data-role="user"]) { margin-top: var(--_s1); }
 .pi-message[data-role="note"] { align-self: stretch; padding: 0; background: none; color: var(--_muted); font-size: 0.9em; }
 .pi-after-answer { margin-top: var(--_s2); }
+.pi-own { display: contents; }
 .pi-compaction { padding: var(--_s1) 0; border-block: 1px dashed var(--_border); }
 .pi-compaction > summary, .pi-details > summary, .pi-approval-arguments > summary {
   cursor: pointer; width: fit-content; border-radius: var(--_radius-small);

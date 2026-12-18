@@ -31,6 +31,7 @@ export {
 } from "./i18n.js";
 export { imageSource, safeLink } from "./markdown.js";
 export { default as Markdown } from "./markdown-view.js";
+export type { ChatStyles } from "./own.js";
 export {
   type EndpointKind,
   ProviderSettings,

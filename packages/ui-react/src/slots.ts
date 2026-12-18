@@ -40,7 +40,8 @@ export interface AnswerSlotProps {
  * Places in the chat for the application's own content. Each one is drawn
  * inside the chat's shadow root, so the page's style sheets do not reach it:
  * give its elements a `part` name and style them with `::part()` from the
- * page. Anything left out is drawn the default way, or not at all.
+ * page, or give the chat the application's style sheets in `styles`. Anything
+ * left out is drawn the default way, or not at all.
  */
 export interface ChatSlots {
   /**

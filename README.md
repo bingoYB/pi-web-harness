@@ -605,7 +605,9 @@ await analyze({ url, text }, { signal });
 ```
 
 Without `outputSchema` the output is the reply text. Set `outputMode: "text"`
-for a model that cannot call tools. A failure rejects with a `HarnessError`
+for a model that cannot call tools, on the definition or for one invocation.
+`parse` reads a reply that is not JSON, and `retries` asks the model again,
+telling it what was wrong, when its result is refused. A failure rejects with a `HarnessError`
 whose `code` says what went wrong, such as `INVALID_TASK_OUTPUT` or
 `TASK_CANCELLED`. The details are in the
 [architecture](./docs/architecture.md#11-tasks).
@@ -634,6 +636,11 @@ const { client } = await createWebHarness({
   }),
 });
 ```
+
+There are four kinds: OpenAI's Chat Completions API, which most gateways and
+local servers speak, Anthropic's Messages API, OpenAI's Responses API, and the
+Responses API of an Azure OpenAI resource.
+[`@pi-web/model-pi-ai`](./packages/model-pi-ai) has what each takes.
 
 Everything else is client code, so it works the same from a page and from an
 extension page. The chat app has a settings page for it, and
@@ -816,7 +823,7 @@ The list is in [packages/runtime-host](./packages/runtime-host#tracing).
 packages/    The SDK. One directory per published package.
 examples/    Runnable reference apps: web and extension.
 e2e/         Browser smoke tests that drive the built examples.
-scripts/     Checks on the built output: size budget and a single React.
+scripts/     Checks on the built output: sizes and a single React.
 test/        Fixtures shared by the unit tests.
 docs/        Architecture, roadmap and endpoint compatibility.
 ```

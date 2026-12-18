@@ -75,7 +75,9 @@ const positive = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 const modalities = (v: unknown): v is ("text" | "image")[] =>
   Array.isArray(v) && v.every((m) => m === "text" || m === "image");
-const kinds = ["builtin", "openai-compatible", "anthropic-compatible"];
+/** A provider kind. The list is open: a newer host may report one this build does not know. */
+const providerKind = (v: unknown): v is string =>
+  typeof v === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(v);
 
 // A record, so that a level added to the type has to be added here too.
 const thinkingLevels: Record<ThinkingLevel, true> = {
@@ -116,7 +118,7 @@ export function isProviderProfile(p: unknown): p is ProviderProfile {
     typeof p.id === "string" &&
     /^[a-z0-9][a-z0-9._-]{0,63}$/.test(p.id) &&
     identifier(p.name) &&
-    kinds.includes(p.kind as string) &&
+    providerKind(p.kind) &&
     optional(p.builtin, identifier) &&
     optional(p.baseUrl, identifier) &&
     (p.headers === undefined ||

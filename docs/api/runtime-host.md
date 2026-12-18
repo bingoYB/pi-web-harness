@@ -438,6 +438,30 @@ export interface TaskRequest {
     model?: ModelRef | HostModel;
     /** Replaces the definition's `outputSchema` for this invocation. */
     outputSchema?: object;
+    /** Replaces the definition's `outputMode` for this invocation. */
+    outputMode?: "tool" | "text";
+    /**
+     * Turn the text of the reply into the result, in place of reading JSON from
+     * it: for a task whose model answers in a shape of its own, such as one
+     * line per tag. Throw to refuse the reply, with a message that says what is
+     * wrong. With an `outputSchema`, what it returns is checked against the
+     * schema. A result submitted through the result tool does not pass here.
+     */
+    parse?(text: string): unknown | Promise<unknown>;
+    /**
+     * How many more times the model is asked when its result is refused: it
+     * could not be read, did not match the schema, or the result tool refused
+     * it. The model is told what was wrong, and may make as many requests as
+     * the first time. Default 0. A failed or cancelled request is not retried.
+     */
+    retries?: number;
+    /**
+     * What the model is told when its result is refused and a retry is left,
+     * for example in the user's language. `reason` says what was wrong.
+     * Default: an English sentence with the reason. A submission the result
+     * tool refused is answered by the tool instead.
+     */
+    retryPrompt?(reason: string): string;
 }
 ```
 

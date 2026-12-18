@@ -51,6 +51,7 @@
 | `Part`                         | 一种消息片段       |
 | `ErrorCode`、`RunErrorCode`    | 一个错误码         |
 | `ProbeFailure`                 | 一种连接失败的原因 |
+| `ProviderKind`                 | 一种端点类型       |
 | `HostInfo.capabilities`        | 一项能力           |
 | `TraceEvent`                   | 一种追踪事件       |
 | `Command`，针对自定义传输      | 一条命令           |

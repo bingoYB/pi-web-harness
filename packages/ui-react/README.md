@@ -51,27 +51,28 @@ the chat's own default look.
 
 ## Options
 
-| Prop            | Default    | Meaning                                                                                                                                         |
-| --------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `client`        | required   | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                          |
-| `layout`        | `"inline"` | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                        |
-| `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                            |
-| `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                                                  |
-| `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                           |
-| `tokens`        |            | Design tokens: colours, type, radius, spacing and sizes. See [Making it yours](#making-it-yours).                                               |
-| `features`      | all on     | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level. |
-| `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                       |
-| `slots`         |            | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                      |
-| `suggestions`   |            | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                    |
-| `media`         |            | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                |
-| `a2ui`          | off        | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                            |
-| `defaultOpen`   | `false`    | Floating layout: start with the window open                                                                                                     |
-| `onOpenChange`  |            | Floating layout: called when the window opens or closes                                                                                         |
-| `onStateChange` |            | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question            |
-| `providerKinds` | both       | The endpoint kinds the settings offer. Match what the host registered.                                                                          |
-| `requestAccess` |            | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                       |
-| `className`     |            | A class for the element that holds the chat, to size and place it                                                                               |
-| `nonce`         |            | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                     |
+| Prop            | Default               | Meaning                                                                                                                                                       |
+| --------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client`        | required              | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                                        |
+| `layout`        | `"inline"`            | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                                      |
+| `locale`        | `"auto"`              | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                                          |
+| `messages`      |                       | Replacements for single labels, by key. See `en` for the keys.                                                                                                |
+| `theme`         | `"auto"`              | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                                         |
+| `tokens`        |                       | Design tokens: colours, type, radius, spacing and sizes. See [Making it yours](#making-it-yours).                                                             |
+| `features`      | all on                | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level.               |
+| `renderers`     |                       | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                                     |
+| `slots`         |                       | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                                    |
+| `styles`        |                       | Your own CSS for what `slots` and `renderers` draw, each piece in a shadow root of its own. See [Your own CSS](#making-it-yours).                             |
+| `suggestions`   |                       | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                                  |
+| `media`         |                       | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                              |
+| `a2ui`          | off                   | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                                          |
+| `defaultOpen`   | `false`               | Floating layout: start with the window open                                                                                                                   |
+| `onOpenChange`  |                       | Floating layout: called when the window opens or closes                                                                                                       |
+| `onStateChange` |                       | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question                          |
+| `providerKinds` | both compatible kinds | The endpoint kinds the settings offer, of `openai-compatible`, `anthropic-compatible`, `openai-responses` and `azure-openai`. Match what the host registered. |
+| `requestAccess` |                       | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                                     |
+| `className`     |                       | A class for the element that holds the chat, to size and place it                                                                                             |
+| `nonce`         |                       | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                                   |
 
 A ref gives a handle: `open()`, `close()`, `send(text)`, `newSession()` and
 `select(sessionId)`.
@@ -269,6 +270,43 @@ The slots are inside the chat's shadow root, so your page's style sheets do
 not reach them. Give your elements a `part` name and style them from the page
 with `::part()`, as `#assistant::part(sources)`. The chat's custom properties
 reach them as well.
+
+**Your own CSS.** `::part()` styles one element, not what is inside it. To
+style slots and renderers with your page's CSS, such as Tailwind's, pass it in
+`styles`:
+
+```tsx
+import appCss from "./app.css?inline";
+
+<Chat client={client} slots={slots} styles={[appCss]} />;
+```
+
+Each piece of your content is then drawn in a shadow root of its own that
+holds those sheets and nothing of the chat's. They style your content and not
+the chat, so a reset such as Tailwind's base layer leaves the chat's lists and
+buttons alone, and the chat's rules do not reach your content. What the chat
+passes down by inheritance, such as the font and the text colour, and the
+`--pi-*` custom properties still arrive. Form controls take the browser's
+font unless your CSS says otherwise, as on any page. `::part()` from the page
+no longer reaches into them. A string is CSS text without `@import`; a
+`CSSStyleSheet` has to belong to the chat's document.
+
+**Following your app's theme.** A token's value can name your own custom
+properties, which reach the chat through its shadow root. Set the dark twin as
+well, and pass `theme` when your app switches between light and dark itself:
+
+```tsx
+const tokens = {
+  colorBg: "var(--background)",
+  colorBgDark: "var(--background)",
+  colorText: "var(--foreground)",
+  colorTextDark: "var(--foreground)",
+  colorAccent: "var(--primary)",
+  colorAccentDark: "var(--primary)",
+};
+
+<Chat client={client} tokens={tokens} theme={dark ? "dark" : "light"} />;
+```
 
 **Your own launcher.** `features.launcher: false` leaves out the floating
 layout's corner button. Open the window with the handle, follow

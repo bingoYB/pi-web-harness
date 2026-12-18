@@ -35,6 +35,56 @@ export function adoptChatStyles(root: ShadowRoot, nonce?: string) {
   root.prepend(style);
 }
 
+// The application's sheets, made once per document and CSS text.
+const own = new WeakMap<Document, Map<string, CSSStyleSheet>>();
+
+/**
+ * Give the shadow root of the application's content its style sheets, in
+ * place of the ones it had. A sheet given as an object is used as it is, so
+ * it has to belong to the root's document.
+ */
+export function adoptOwnStyles(
+  root: ShadowRoot,
+  styles: readonly (string | CSSStyleSheet)[],
+  nonce?: string,
+) {
+  const doc = root.ownerDocument;
+  const Sheet = doc.defaultView?.CSSStyleSheet;
+  if (
+    Sheet &&
+    "adoptedStyleSheets" in root &&
+    "replaceSync" in Sheet.prototype
+  ) {
+    const cache = own.get(doc) ?? new Map<string, CSSStyleSheet>();
+    own.set(doc, cache);
+    root.adoptedStyleSheets = styles.map((style) => {
+      if (typeof style !== "string") return style;
+      let sheet = cache.get(style);
+      if (!sheet) {
+        sheet = new Sheet();
+        sheet.replaceSync(style);
+        cache.set(style, sheet);
+      }
+      return sheet;
+    });
+    return;
+  }
+  for (const old of root.querySelectorAll("style[data-pi-web-own]"))
+    old.remove();
+  root.prepend(
+    ...styles.map((style) => {
+      const element = doc.createElement("style");
+      element.setAttribute("data-pi-web-own", "");
+      if (nonce) element.nonce = nonce;
+      element.textContent =
+        typeof style === "string"
+          ? style
+          : [...style.cssRules].map((rule) => rule.cssText).join("\n");
+      return element;
+    }),
+  );
+}
+
 /**
  * The shadow root to render the chat into. It is the element's own when the
  * element can have one, so that `::part()` and custom properties apply to the

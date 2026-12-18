@@ -23,6 +23,7 @@ import {
 } from "react";
 import { en, type Translate, useText } from "./i18n.js";
 import { DownIcon } from "./icons.js";
+import { Own } from "./own.js";
 import type {
   A2uiLabels,
   A2uiRenderer,
@@ -230,7 +231,12 @@ const MessageView = memo(
               </p>
             );
           const Custom = renderers.text;
-          if (Custom) return <Custom key={key} part={part} message={message} />;
+          if (Custom)
+            return (
+              <Own key={key}>
+                <Custom part={part} message={message} />
+              </Own>
+            );
           return (
             <Suspense
               key={key}
@@ -242,7 +248,12 @@ const MessageView = memo(
         }
         case "thinking": {
           const Custom = renderers.thinking;
-          if (Custom) return <Custom key={key} part={part} message={message} />;
+          if (Custom)
+            return (
+              <Own key={key}>
+                <Custom part={part} message={message} />
+              </Own>
+            );
           return (
             <details key={key} className="pi-details" data-part="thinking">
               <summary>{t("part.thinking")}</summary>
@@ -268,12 +279,14 @@ const MessageView = memo(
               data-waiting={asking ? "" : undefined}
             >
               {Custom ? (
-                <Custom
-                  call={part}
-                  result={result}
-                  message={message}
-                  waiting={asking}
-                />
+                <Own>
+                  <Custom
+                    call={part}
+                    result={result}
+                    message={message}
+                    waiting={asking}
+                  />
+                </Own>
               ) : (
                 <ToolCard
                   call={part}
@@ -348,7 +361,9 @@ const MessageView = memo(
         {parts}
         {answer && AfterAnswer && (
           <div className="pi-after-answer" data-slot="after-answer">
-            <AfterAnswer {...answer} send={send} />
+            <Own>
+              <AfterAnswer {...answer} send={send} />
+            </Own>
           </div>
         )}
         {message.usage && (

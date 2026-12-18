@@ -1,5 +1,9 @@
-import type { Api, ProviderStreams } from "@earendil-works/pi-ai";
-import type { ModelProfile } from "@pi-web/protocol";
+import type {
+  Api,
+  ProviderStreams,
+  ThinkingLevelMap,
+} from "@earendil-works/pi-ai";
+import type { ModelProfile, ProviderKind } from "@pi-web/protocol";
 
 export interface ListModelsRequest {
   baseUrl: string;
@@ -16,10 +20,16 @@ export interface ListModelsRequest {
  * service worker, which cannot load an API implementation on demand.
  */
 export interface EndpointKind {
-  kind: "openai-compatible" | "anthropic-compatible";
+  kind: Exclude<ProviderKind, "builtin">;
   /** The pi-ai API that models of this kind speak. */
   api: Api;
   streams: ProviderStreams;
+  /**
+   * How pi-ai sends each thinking level to a model of this kind that reasons.
+   * `off: null` sends no reasoning field without a level, so the model reasons
+   * as it does by default, as with the compatible kinds.
+   */
+  thinkingLevelMap?: ThinkingLevelMap;
   /** Ask the endpoint which models it serves. Rejects when it has no such listing. */
   listModels(request: ListModelsRequest): Promise<ModelProfile[]>;
 }
@@ -67,6 +77,24 @@ export async function getJson(
   } catch {
     throw new Error("The endpoint did not answer with JSON");
   }
+}
+
+/**
+ * For the Responses API. Without a level pi-ai asks a reasoning model for the
+ * effort `none`, which only newer models take: older ones, such as o3, refuse
+ * it. No field leaves the model at its own default, as the compatible kinds do.
+ */
+export const NO_LEVEL: ThinkingLevelMap = { off: null };
+
+/** OpenAI's `GET /models`, with the key as a bearer token. */
+export async function listOpenAIModels(request: ListModelsRequest) {
+  return modelsFrom(
+    await getJson(
+      request,
+      "models",
+      request.apiKey ? { authorization: `Bearer ${request.apiKey}` } : {},
+    ),
+  );
 }
 
 /**

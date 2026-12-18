@@ -4,6 +4,7 @@ import {
   isHarnessEvent,
   isMessage,
   isProbeResult,
+  isProviderInfo,
   isSession,
   isThinkingLevel,
   PROTOCOL_VERSION,
@@ -86,6 +87,21 @@ describe("what a client makes of a newer host", () => {
       false,
     );
     expect(isHarnessEvent(failed({ code: "RUN_FAILED" }))).toBe(false);
+  });
+
+  it("accepts a provider of a kind it does not know", () => {
+    const provider = (kind: unknown) => ({
+      id: "lab",
+      name: "Lab",
+      kind,
+      baseUrl: "https://llm.test/v1",
+      models: [],
+      credential: { configured: false },
+    });
+    for (const kind of ["openai-responses", "azure-openai", "google-genai"])
+      expect(isProviderInfo(provider(kind))).toBe(true);
+    for (const kind of ["", "OpenAI", "kind with spaces", 7])
+      expect(isProviderInfo(provider(kind))).toBe(false);
   });
 
   it("speaks one protocol version", () => {

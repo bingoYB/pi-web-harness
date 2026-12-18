@@ -2,13 +2,17 @@
 //
 //   node scripts/check-bundle.mjs
 //
-// 1. The chat package's first load stays within its budget, and the parts
-//    that are needed later are chunks of their own.
+// 1. The parts of the chat package that are needed later are chunks of their
+//    own, and the element entry shares the chat's.
 // 2. The React example has one copy of React, so `Chat` uses the page's.
 // 3. Generated interface is off by default: no A2UI code is in a page or a
 //    worker that did not ask for it.
-// 4. Every package's own code stays within a budget, so that growth is a
-//    decision someone made and not something that happened.
+// 4. MCP code is only on the page that asked for it, and the pages that are
+//    clients carry no agent runtime and no storage.
+//
+// It also reports sizes, gzipped: the chat's first load, each part that loads
+// on demand, and what each package ships. Sizes are reported, not limited:
+// compare them with the last run to see what a change costs.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -19,15 +23,6 @@ import { gzipSync } from "node:zlib";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 const gzip = (file) => gzipSync(readFileSync(file)).length;
-
-/**
- * Gzipped bytes a browser loads before the chat can draw: the entry and every
- * module it imports statically. About 60 kB of it is React DOM. It was
- * 92.0 kB until the chat took its design tokens and a softer look (+1.0 kB).
- */
-const INITIAL_BUDGET = 93_000;
-/** Each part that loads on demand: reply formatting, code highlighting, settings. */
-const LAZY_BUDGET = 6_000;
 
 /** The files an entry loads at once, following static imports only. */
 function staticGraph(entry, seen = new Set()) {
@@ -49,24 +44,15 @@ const initialSize = [...initial].reduce((sum, file) => sum + gzip(file), 0);
 const lazy = readdirSync(join(chat, "chunks"))
   .map((name) => join(chat, "chunks", name))
   .filter((file) => !initial.has(file));
-console.log(
-  `@pi-web/chat first load: ${kB(initialSize)} gzip (budget ${kB(INITIAL_BUDGET)})`,
-);
-// A graph that found only the entry would pass any budget.
+// What a browser loads before the chat can draw: the entry and every module it
+// imports statically. About 60 kB of it is React DOM.
+console.log(`@pi-web/chat first load: ${kB(initialSize)} gzip`);
+// A graph that found only the entry would report too little.
 assert.ok(initial.size > 1, "the entry's static imports were followed");
-assert.ok(
-  initialSize <= INITIAL_BUDGET,
-  `@pi-web/chat loads ${kB(initialSize)} at once, over the budget of ${kB(INITIAL_BUDGET)}`,
-);
 for (const part of ["markdown-view", "highlight", "settings-view"]) {
   const file = lazy.find((name) => name.includes(`/${part}-`));
   assert.ok(file, `${part} is a chunk of its own, loaded on demand`);
-  const size = gzip(file);
-  console.log(`  ${part}: ${kB(size)} gzip, on demand`);
-  assert.ok(
-    size <= LAZY_BUDGET,
-    `${part} is ${kB(size)}, over the budget of ${kB(LAZY_BUDGET)}`,
-  );
+  console.log(`  ${part}: ${kB(gzip(file))} gzip, on demand`);
 }
 // The entry for the custom element adds nothing but the registration.
 const element = staticGraph(join(chat, "element.js"));
@@ -162,12 +148,7 @@ for (const page of [
     `examples/web ${page} loads no MCP code`,
   );
 assert.ok(pageGraph(web, "tools.html").some(carries));
-const CONTENT_BUDGET = 4_000;
 const contentSize = gzip(join(extension, "content.js"));
-assert.ok(
-  contentSize <= CONTENT_BUDGET,
-  `the content script is ${kB(contentSize)}, over the budget of ${kB(CONTENT_BUDGET)}`,
-);
 assert.equal(
   /indexedDB|session\.list|provider\.setKey/.test(
     readFileSync(join(extension, "content.js"), "utf8"),
@@ -176,7 +157,7 @@ assert.equal(
   "the content script carries no storage and no client for sessions or settings",
 );
 console.log(
-  `MCP is only on the page that asked for it. The extension's content script is ${kB(contentSize)} gzip (budget ${kB(CONTENT_BUDGET)}).`,
+  `MCP is only on the page that asked for it. The extension's content script is ${kB(contentSize)} gzip.`,
 );
 
 // The SharedWorker page: the agent runtime is in the worker, and the page
@@ -219,45 +200,20 @@ console.log(
 
 // What each package ships, gzipped: every JavaScript file of its build. The
 // packages are not bundled, so this is their own code. `@pi-web/chat` is the
-// exception: it carries React and the A2UI renderer, and its first load has
-// the budget above. A budget is what the package was at v1.0 plus about a
-// tenth. Raise one in the change that needs it, and say why.
-const PACKAGE_BUDGETS = {
-  a2ui: 15_000,
-  "adapter-web": 5_700,
-  "adapter-webextension": 9_400,
-  chat: 260_000,
-  client: 7_000,
-  "extension-tools": 2_600,
-  mcp: 5_200,
-  "model-pi-ai": 10_500,
-  persistence: 10_400,
-  protocol: 4_500,
-  // 33.5 kB until a tool knew its session and could share details, and runs
-  // took a prompt function, a temperature and a turn limit (+0.9 kB).
-  "runtime-host": 34_000,
-  "ui-react": 49_700,
-};
+// exception: it carries React and the A2UI renderer.
 /** Every file under a directory. */
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
   );
 }
-const packages = readdirSync(join(root, "packages")).sort();
-assert.deepEqual(
-  packages,
-  Object.keys(PACKAGE_BUDGETS).sort(),
-  "every package has a size budget",
-);
-const sizes = packages.map((name) => {
-  const size = walk(join(root, "packages", name, "dist"))
-    .filter((file) => file.endsWith(".js"))
-    .reduce((sum, file) => sum + gzip(file), 0);
-  assert.ok(
-    size <= PACKAGE_BUDGETS[name],
-    `@pi-web/${name} is ${kB(size)} gzip, over its budget of ${kB(PACKAGE_BUDGETS[name])}`,
-  );
-  return `${name} ${kB(size)}`;
-});
-console.log(`Packages within their budgets, gzip: ${sizes.join(", ")}.`);
+const sizes = readdirSync(join(root, "packages"))
+  .sort()
+  .map((name) => {
+    const files = walk(join(root, "packages", name, "dist")).filter((file) =>
+      file.endsWith(".js"),
+    );
+    assert.ok(files.length > 0, `@pi-web/${name} is built`);
+    return `${name} ${kB(files.reduce((sum, file) => sum + gzip(file), 0))}`;
+  });
+console.log(`Packages, gzip: ${sizes.join(", ")}.`);

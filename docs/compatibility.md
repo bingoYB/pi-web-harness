@@ -62,6 +62,14 @@ gateway also took an image and a reasoning level for a model that only its
 model list described, with nothing marked by hand (see
 [What a model list says](#what-a-model-list-says)).
 
+On 2026-12-18 the same gateway was run as an `openai-responses` endpoint,
+which it also serves. The same scenarios passed and the same three could not
+be checked. A reasoning level went out as
+`reasoning: { effort, summary: "auto" }`, and no reasoning field went out
+without one. The `azure-openai` kind has not been run against an Azure
+resource. Its unit tests check the address it builds, the `api-key` header and
+the deployment it names.
+
 ## Hosted endpoints: CORS preflight only
 
 Checked on 2026-12-10 from one network location, without a key. Each endpoint

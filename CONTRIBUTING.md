@@ -56,14 +56,14 @@ images, reasoning levels, and what the endpoint's model list says the model
 reads and whether it reasons, and prints one PASS, FAIL or SKIP line for each.
 It reads:
 
-| Variable       | What it is                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------ |
-| `AI_ENDPOINT`  | The base URL: up to `/v1` for an OpenAI-compatible endpoint, the host for an Anthropic one |
-| `AI_MODEL`     | The model id the endpoint knows                                                            |
-| `AI_KEY`       | The API key. Leave it unset for an endpoint that needs none                                |
-| `AI_KIND`      | `openai-compatible` (default) or `anthropic-compatible`                                    |
-| `AI_IMAGES`    | `0` skips the image checks, for a model that reads only text                               |
-| `AI_REASONING` | `0` skips the reasoning checks, for a model that does not reason                           |
+| Variable       | What it is                                                                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `AI_ENDPOINT`  | The base URL: up to `/v1` for an OpenAI endpoint of either API, the host for an Anthropic one, the resource's endpoint for Azure |
+| `AI_MODEL`     | The model id the endpoint knows. For Azure, a deployment name.                                                                   |
+| `AI_KEY`       | The API key. Leave it unset for an endpoint that needs none                                                                      |
+| `AI_KIND`      | `openai-compatible` (default), `anthropic-compatible`, `openai-responses` or `azure-openai`                                      |
+| `AI_IMAGES`    | `0` skips the image checks, for a model that reads only text                                                                     |
+| `AI_REASONING` | `0` skips the reasoning checks, for a model that does not reason                                                                 |
 
 Without `AI_ENDPOINT` and `AI_MODEL` it prints that it skipped and exits 0.
 It costs tokens: about 37 short model requests, and it prints how many it made

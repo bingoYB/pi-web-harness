@@ -44,10 +44,16 @@ export interface DemoReply {
  * service worker, which cannot load an API implementation on demand.
  */
 export interface EndpointKind {
-    kind: "openai-compatible" | "anthropic-compatible";
+    kind: Exclude<ProviderKind, "builtin">;
     /** The pi-ai API that models of this kind speak. */
     api: Api;
     streams: ProviderStreams;
+    /**
+     * How pi-ai sends each thinking level to a model of this kind that reasons.
+     * `off: null` sends no reasoning field without a level, so the model reasons
+     * as it does by default, as with the compatible kinds.
+     */
+    thinkingLevelMap?: ThinkingLevelMap;
     /** Ask the endpoint which models it serves. Rejects when it has no such listing. */
     listModels(request: ListModelsRequest): Promise<ModelProfile[]>;
 }
@@ -190,4 +196,38 @@ export declare const openAICompatible: EndpointKind;
  * ends before `/v1/messages`, such as `https://api.anthropic.com`.
  */
 export declare const anthropicCompatible: EndpointKind;
+```
+
+## `@pi-web/model-pi-ai/openai-responses`
+
+### openAIResponses
+
+```ts
+/**
+ * Endpoints that speak OpenAI's Responses API: OpenAI itself, and the few
+ * gateways that offer it. The base URL is the one that ends before
+ * `/responses`, such as `https://api.openai.com/v1`. A reasoning model keeps
+ * its reasoning from one step of a run to the next, which Chat Completions
+ * drops, and some models are offered only here. The conversation is not
+ * stored with the provider: each request carries it, as with the other kinds.
+ */
+export declare const openAIResponses: EndpointKind;
+```
+
+## `@pi-web/model-pi-ai/azure-openai`
+
+### azureOpenAI
+
+```ts
+/**
+ * The Responses API of an Azure OpenAI resource. The base URL is the
+ * resource's endpoint, such as `https://my-resource.openai.azure.com`, which
+ * becomes `…/openai/v1`. Another address, such as a gateway in front of the
+ * resource, is used as it is. The key goes in the `api-key` header.
+ *
+ * A model id is the name of a deployment, which the user enters: Azure lists
+ * the models a resource could deploy, not the deployments it has. So the
+ * listing only checks that the address and the key work, and adds no models.
+ */
+export declare const azureOpenAI: EndpointKind;
 ```

@@ -7,7 +7,7 @@ import type {
   ProviderProfile,
 } from "@pi-web/protocol";
 import { type FormEvent, useEffect, useState } from "react";
-import { useText } from "./i18n.js";
+import { type MessageKey, type Translate, useText } from "./i18n.js";
 import {
   invalidateModels,
   modelKey,
@@ -22,7 +22,15 @@ export type EndpointKind = Exclude<ProviderKind, "builtin">;
 const addressHints: Record<EndpointKind, string> = {
   "openai-compatible": "https://api.openai.com/v1",
   "anthropic-compatible": "https://api.anthropic.com",
+  "openai-responses": "https://api.openai.com/v1",
+  "azure-openai": "https://my-resource.openai.azure.com",
 };
+
+/** A kind's name. A newer host may report a kind this build has no name for. */
+function kindName(t: Translate, kind: string) {
+  const name = t(`providers.kind.${kind}` as MessageKey);
+  return name === `providers.kind.${kind}` ? kind : name;
+}
 
 /** What the form says about one model. A field left unset follows the endpoint's list. */
 interface ModelDraft {
@@ -289,7 +297,7 @@ export function ProviderSettings({
               {provider.name}
             </button>
             <small>
-              {t(`providers.kind.${provider.kind}`)} ·{" "}
+              {kindName(t, provider.kind)} ·{" "}
               {t(
                 provider.credential.configured
                   ? "providers.keySaved"
@@ -328,7 +336,7 @@ export function ProviderSettings({
                 >
                   {kinds.map((kind) => (
                     <option key={kind} value={kind}>
-                      {t(`providers.kind.${kind}`)}
+                      {kindName(t, kind)}
                     </option>
                   ))}
                 </select>
@@ -367,7 +375,11 @@ export function ProviderSettings({
               <textarea
                 data-testid="provider-models"
                 rows={3}
-                placeholder={t("providers.modelsHint")}
+                placeholder={t(
+                  draft.kind === "azure-openai"
+                    ? "providers.deploymentsHint"
+                    : "providers.modelsHint",
+                )}
                 value={draft.models}
                 onChange={(e) => change({ models: e.target.value })}
               />

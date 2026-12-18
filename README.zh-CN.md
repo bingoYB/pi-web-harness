@@ -544,7 +544,9 @@ const analyze = client.tasks.bind(analyzeBookmark);
 await analyze({ url, text }, { signal });
 ```
 
-没有 `outputSchema` 时，输出就是回复文本。模型不支持工具调用时，设置 `outputMode: "text"`。
+没有 `outputSchema` 时，输出就是回复文本。模型不支持工具调用时，设置 `outputMode: "text"`，
+可以写在定义里，也可以只用于某一次调用。`parse` 用来读取不是 JSON 的回复；设置 `retries` 后，
+结果不合格时会告诉模型哪里不对，再问一次。
 失败时以 `HarnessError` 拒绝，它的 `code` 说明出了什么问题，例如 `INVALID_TASK_OUTPUT` 或 `TASK_CANCELLED`。
 细节见[架构文档](./docs/architecture.zh-CN.md#11-任务)。
 
@@ -571,6 +573,10 @@ const { client } = await createWebHarness({
   }),
 });
 ```
+
+一共有四种类型：大多数网关和本地服务使用的 OpenAI Chat Completions API、Anthropic 的 Messages API、
+OpenAI 的 Responses API，以及 Azure OpenAI 资源的 Responses API。各自需要填什么，见
+[`@pi-web/model-pi-ai`](./packages/model-pi-ai)。
 
 其余都是客户端代码，所以在页面中和在扩展页面中写法相同。
 对话应用自带一个设置页，`<ProviderSettings client={client} />` 则是可以单独使用的同一个表单。也可以自己调用客户端：
@@ -736,7 +742,7 @@ createWebHarness({
 packages/    SDK 本体，每个发布包一个目录。
 examples/    可运行的参考应用：网页和扩展。
 e2e/         驱动已构建示例的浏览器冒烟测试。
-scripts/     对构建产物的检查：体积预算和只有一份 React。
+scripts/     对构建产物的检查：体积和只有一份 React。
 test/        单元测试共用的夹具。
 docs/        架构、路线图与端点兼容性。
 ```

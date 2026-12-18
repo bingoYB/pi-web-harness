@@ -10,7 +10,9 @@
     "pi-ai",
     "model",
     "byok",
-    "openai-compatible"
+    "openai-compatible",
+    "openai-responses",
+    "azure-openai"
   ],
   "homepage": "https://github.com/bingoYB/pi-web-harness/tree/main/packages/model-pi-ai#readme",
   "bugs": "https://github.com/bingoYB/pi-web-harness/issues",
@@ -25,7 +27,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./openai-compatible": "./src/openai-compatible.ts",
-    "./anthropic-compatible": "./src/anthropic-compatible.ts"
+    "./anthropic-compatible": "./src/anthropic-compatible.ts",
+    "./openai-responses": "./src/openai-responses.ts",
+    "./azure-openai": "./src/azure-openai.ts"
   },
   "files": [
     "dist"
@@ -51,6 +55,14 @@
       "./anthropic-compatible": {
         "types": "./dist/anthropic-compatible.d.ts",
         "import": "./dist/anthropic-compatible.js"
+      },
+      "./openai-responses": {
+        "types": "./dist/openai-responses.d.ts",
+        "import": "./dist/openai-responses.js"
+      },
+      "./azure-openai": {
+        "types": "./dist/azure-openai.d.ts",
+        "import": "./dist/azure-openai.js"
       }
     }
   }

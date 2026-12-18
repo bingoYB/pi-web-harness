@@ -379,8 +379,16 @@ describe("hosts without a provider registry", () => {
     await invalid({
       v: 2,
       type: "provider.put",
-      provider: { ...profile, kind: "other" },
+      provider: { ...profile, kind: "Other kind" },
     });
+    // A well-formed kind passes the check, and the registry refuses one it does not have.
+    await expect(
+      host.request({
+        v: 2,
+        type: "provider.put",
+        provider: { ...profile, kind: "other" },
+      } as unknown as Command),
+    ).rejects.toMatchObject({ code: "INVALID_PROVIDER" });
     await invalid({
       v: 2,
       type: "provider.put",

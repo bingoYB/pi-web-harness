@@ -30,6 +30,7 @@ import {
   MenuIcon,
   PlusIcon,
 } from "./icons.js";
+import { type ChatStyles, Own, StylesContext } from "./own.js";
 import type { EndpointKind } from "./provider-settings.js";
 import type { A2uiRenderer, PartRenderers } from "./renderers.js";
 import { ResumeRun } from "./resume.js";
@@ -106,6 +107,17 @@ export interface ChatOptions {
    * below each answer, and the header.
    */
   slots?: ChatSlots;
+  /**
+   * Style sheets for what `slots` and `renderers` draw, such as the
+   * application's own CSS. With them, each piece of that content is drawn in
+   * a shadow root of its own that holds these sheets and nothing of the
+   * chat's: they style that content and not the chat, and the chat's styles
+   * do not reach it. Inherited properties, such as the font and the text
+   * colour, and the `--pi-*` custom properties still reach it, and `::part()`
+   * from the page no longer does. A string is CSS text without `@import`. A
+   * `CSSStyleSheet` has to belong to the chat's document.
+   */
+  styles?: ChatStyles;
   /** Buttons in an empty conversation. Each sends its text as the user's message. */
   suggestions?: readonly ChatSuggestion[];
   /**
@@ -167,6 +179,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     features = NO_FEATURES,
     renderers,
     slots,
+    styles,
     suggestions,
     onStateChange,
     media,
@@ -365,7 +378,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     EmptyState || suggestions?.length ? (
       <div className="pi-empty" data-slot="empty-state">
         {EmptyState ? (
-          <EmptyState {...slotProps} />
+          <Own>
+            <EmptyState {...slotProps} />
+          </Own>
         ) : (
           <p className="pi-note">{t("chat.empty")}</p>
         )}
@@ -402,249 +417,253 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   const style = useMemo(() => tokenStyle(tokens), [tokens]);
   return (
     <TextContext.Provider value={t}>
-      <div
-        className="pi-root"
-        data-theme={theme}
-        data-layout={layout}
-        lang={language}
-        // Set through the CSS object model, which a Content Security Policy
-        // without inline styles allows.
-        style={style}
-      >
-        {floating && features.launcher !== false && (
-          <button
-            ref={launcher}
-            type="button"
-            className="pi-launcher"
-            // Parts the page can style: whether a run is going, and whether it waits for the user.
-            part={`launcher${chat.running ? " launcher-busy" : ""}${waiting ? " launcher-waiting" : ""}`}
-            data-testid="chat-launcher"
-            aria-expanded={open}
-            aria-label={t(open ? "chat.close" : "chat.open")}
-            title={t(open ? "chat.close" : "chat.open")}
-            onClick={() => show(!open)}
-          >
-            {open ? <CloseIcon /> : <ChatIcon />}
-          </button>
-        )}
-        {active && (
-          <section
-            ref={frame}
-            className="pi-window"
-            part="window"
-            data-testid="chat-window"
-            role={floating ? "dialog" : undefined}
-            aria-label={t("chat.label")}
-            hidden={!visible}
-            onKeyDown={(event) => {
-              if (event.key !== "Escape" || event.defaultPrevented) return;
-              if (sidebar) setSidebar(false);
-              else if (view === "settings") setView("chat");
-              else if (floating) show(false);
-            }}
-          >
-            <header className="pi-header" part="header">
-              {view === "settings" ? (
-                <button
-                  ref={back}
-                  type="button"
-                  className="pi-icon"
-                  data-testid="settings-back"
-                  aria-label={t("settings.back")}
-                  title={t("settings.back")}
-                  onClick={() => setView("chat")}
-                >
-                  <BackIcon />
-                </button>
-              ) : (
-                features.sessions !== false && (
+      <StylesContext.Provider value={styles}>
+        <div
+          className="pi-root"
+          data-theme={theme}
+          data-layout={layout}
+          lang={language}
+          // Set through the CSS object model, which a Content Security Policy
+          // without inline styles allows.
+          style={style}
+        >
+          {floating && features.launcher !== false && (
+            <button
+              ref={launcher}
+              type="button"
+              className="pi-launcher"
+              // Parts the page can style: whether a run is going, and whether it waits for the user.
+              part={`launcher${chat.running ? " launcher-busy" : ""}${waiting ? " launcher-waiting" : ""}`}
+              data-testid="chat-launcher"
+              aria-expanded={open}
+              aria-label={t(open ? "chat.close" : "chat.open")}
+              title={t(open ? "chat.close" : "chat.open")}
+              onClick={() => show(!open)}
+            >
+              {open ? <CloseIcon /> : <ChatIcon />}
+            </button>
+          )}
+          {active && (
+            <section
+              ref={frame}
+              className="pi-window"
+              part="window"
+              data-testid="chat-window"
+              role={floating ? "dialog" : undefined}
+              aria-label={t("chat.label")}
+              hidden={!visible}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                if (sidebar) setSidebar(false);
+                else if (view === "settings") setView("chat");
+                else if (floating) show(false);
+              }}
+            >
+              <header className="pi-header" part="header">
+                {view === "settings" ? (
                   <button
-                    ref={menu}
+                    ref={back}
                     type="button"
-                    className="pi-icon pi-menu"
-                    data-testid="sessions-toggle"
-                    aria-label={t("sessions.toggle")}
-                    title={t("sessions.toggle")}
-                    aria-expanded={sidebar}
-                    onClick={() => setSidebar(!sidebar)}
+                    className="pi-icon"
+                    data-testid="settings-back"
+                    aria-label={t("settings.back")}
+                    title={t("settings.back")}
+                    onClick={() => setView("chat")}
                   >
-                    <MenuIcon />
+                    <BackIcon />
                   </button>
-                )
-              )}
-              <h2 className="pi-title" data-testid="chat-title">
-                {view === "settings" ? t("settings.open") : title}
-              </h2>
-              {view === "chat" && (
-                <span
-                  className="pi-status"
-                  role="status"
-                  data-testid="run-status"
-                  data-status={chat.status}
-                  data-run={chat.run?.id}
-                >
-                  {t(`status.${chat.status}`)}
-                </span>
-              )}
-              {view === "chat" && HeaderActions && (
-                <div className="pi-header-actions" data-slot="header-actions">
-                  <HeaderActions {...slotProps} />
-                </div>
-              )}
-              {view === "chat" && (
-                <button
-                  type="button"
-                  className="pi-icon"
-                  data-testid="chat-new"
-                  aria-label={t("sessions.new")}
-                  title={t("sessions.new")}
-                  onClick={() => {
-                    select(null);
-                    input.current?.focus();
-                  }}
-                >
-                  <PlusIcon />
-                </button>
-              )}
-              {settings && view === "chat" && (
-                <button
-                  ref={gear}
-                  type="button"
-                  className="pi-icon"
-                  data-testid="settings-open"
-                  aria-label={t("settings.open")}
-                  title={t("settings.open")}
-                  onClick={() => {
-                    setSidebar(false);
-                    setView("settings");
-                  }}
-                >
-                  <GearIcon />
-                </button>
-              )}
-              {floating && (
-                <button
-                  type="button"
-                  className="pi-icon"
-                  data-testid="chat-close"
-                  aria-label={t("chat.close")}
-                  title={t("chat.close")}
-                  onClick={() => show(false)}
-                >
-                  <CloseIcon />
-                </button>
-              )}
-            </header>
-            <div className="pi-body">
-              {features.sessions !== false && view === "chat" && (
-                <>
-                  <nav
-                    ref={drawer}
-                    className="pi-sidebar"
-                    part="sidebar"
-                    data-open={sidebar}
-                    aria-label={t("sessions.title")}
-                  >
-                    <SessionList
-                      client={client}
-                      list={list}
-                      selected={selected}
-                      onSelect={select}
-                      onNew={() => {
-                        select(null);
-                        input.current?.focus();
-                      }}
-                      onDeleted={(id) => {
-                        if (id === selected) select(null);
-                      }}
-                    />
-                  </nav>
-                  {sidebar && (
+                ) : (
+                  features.sessions !== false && (
                     <button
+                      ref={menu}
                       type="button"
-                      className="pi-scrim"
-                      tabIndex={-1}
+                      className="pi-icon pi-menu"
+                      data-testid="sessions-toggle"
                       aria-label={t("sessions.toggle")}
-                      onClick={() => setSidebar(false)}
-                    />
-                  )}
-                </>
-              )}
-              {view === "settings" ? (
-                <Suspense fallback={null}>
-                  <SettingsView
-                    client={client}
-                    kinds={providerKinds}
-                    requestAccess={requestAccess}
-                  />
-                </Suspense>
-              ) : (
-                <div className="pi-main">
-                  <Transcript
-                    session={session}
-                    error={chat.error}
-                    renderers={renderers}
-                    allowedOrigins={media?.allowedOrigins}
-                    a2ui={a2ui}
-                    interactive={chat.canSend}
-                    onAction={act}
-                    attachment={attachment}
-                    empty={empty}
-                    afterAnswer={slots?.afterAnswer}
-                    send={sendText}
-                  />
-                  {can("resume") && (
-                    <ResumeRun
-                      key={chat.run?.id}
-                      run={chat.run}
-                      disabled={chat.pending}
-                      onResume={(decisions) => {
-                        void chat.resume(decisions, undefined, level);
-                      }}
-                    />
-                  )}
-                  <Approvals
-                    approvals={chat.approvals}
-                    onDecide={(approval, decision, remember) =>
-                      chat.decide(approval.id, decision, remember)
-                    }
-                    renderer={renderers?.approval}
-                  />
-                  <Composer
-                    value={draft}
-                    onChange={setDraft}
-                    onSend={() => {
-                      const text = draft;
-                      const attached = attaching ? images : [];
-                      setDraft("");
-                      setImages([]);
-                      void send(text, attached).then((accepted) => {
-                        // What could not be sent goes back into the field.
-                        if (!accepted) {
-                          setDraft((now) => now || text);
-                          setImages((now) => (now.length ? now : attached));
-                        }
-                      });
+                      title={t("sessions.toggle")}
+                      aria-expanded={sidebar}
+                      onClick={() => setSidebar(!sidebar)}
+                    >
+                      <MenuIcon />
+                    </button>
+                  )
+                )}
+                <h2 className="pi-title" data-testid="chat-title">
+                  {view === "settings" ? t("settings.open") : title}
+                </h2>
+                {view === "chat" && (
+                  <span
+                    className="pi-status"
+                    role="status"
+                    data-testid="run-status"
+                    data-status={chat.status}
+                    data-run={chat.run?.id}
+                  >
+                    {t(`status.${chat.status}`)}
+                  </span>
+                )}
+                {view === "chat" && HeaderActions && (
+                  <div className="pi-header-actions" data-slot="header-actions">
+                    <Own>
+                      <HeaderActions {...slotProps} />
+                    </Own>
+                  </div>
+                )}
+                {view === "chat" && (
+                  <button
+                    type="button"
+                    className="pi-icon"
+                    data-testid="chat-new"
+                    aria-label={t("sessions.new")}
+                    title={t("sessions.new")}
+                    onClick={() => {
+                      select(null);
+                      input.current?.focus();
                     }}
-                    images={attaching ? images : undefined}
-                    onImages={attaching ? setImages : undefined}
-                    onCancel={chat.cancel}
-                    disabled={!chat.canSend}
-                    running={running}
-                    models={features.modelPicker === false ? [] : models}
-                    defaultModel={defaultModel}
-                    model={model}
-                    onModel={setChoice}
-                    thinking={thinking}
-                    onThinking={reasoning ? setThinking : undefined}
-                    inputRef={input}
-                  />
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-      </div>
+                  >
+                    <PlusIcon />
+                  </button>
+                )}
+                {settings && view === "chat" && (
+                  <button
+                    ref={gear}
+                    type="button"
+                    className="pi-icon"
+                    data-testid="settings-open"
+                    aria-label={t("settings.open")}
+                    title={t("settings.open")}
+                    onClick={() => {
+                      setSidebar(false);
+                      setView("settings");
+                    }}
+                  >
+                    <GearIcon />
+                  </button>
+                )}
+                {floating && (
+                  <button
+                    type="button"
+                    className="pi-icon"
+                    data-testid="chat-close"
+                    aria-label={t("chat.close")}
+                    title={t("chat.close")}
+                    onClick={() => show(false)}
+                  >
+                    <CloseIcon />
+                  </button>
+                )}
+              </header>
+              <div className="pi-body">
+                {features.sessions !== false && view === "chat" && (
+                  <>
+                    <nav
+                      ref={drawer}
+                      className="pi-sidebar"
+                      part="sidebar"
+                      data-open={sidebar}
+                      aria-label={t("sessions.title")}
+                    >
+                      <SessionList
+                        client={client}
+                        list={list}
+                        selected={selected}
+                        onSelect={select}
+                        onNew={() => {
+                          select(null);
+                          input.current?.focus();
+                        }}
+                        onDeleted={(id) => {
+                          if (id === selected) select(null);
+                        }}
+                      />
+                    </nav>
+                    {sidebar && (
+                      <button
+                        type="button"
+                        className="pi-scrim"
+                        tabIndex={-1}
+                        aria-label={t("sessions.toggle")}
+                        onClick={() => setSidebar(false)}
+                      />
+                    )}
+                  </>
+                )}
+                {view === "settings" ? (
+                  <Suspense fallback={null}>
+                    <SettingsView
+                      client={client}
+                      kinds={providerKinds}
+                      requestAccess={requestAccess}
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="pi-main">
+                    <Transcript
+                      session={session}
+                      error={chat.error}
+                      renderers={renderers}
+                      allowedOrigins={media?.allowedOrigins}
+                      a2ui={a2ui}
+                      interactive={chat.canSend}
+                      onAction={act}
+                      attachment={attachment}
+                      empty={empty}
+                      afterAnswer={slots?.afterAnswer}
+                      send={sendText}
+                    />
+                    {can("resume") && (
+                      <ResumeRun
+                        key={chat.run?.id}
+                        run={chat.run}
+                        disabled={chat.pending}
+                        onResume={(decisions) => {
+                          void chat.resume(decisions, undefined, level);
+                        }}
+                      />
+                    )}
+                    <Approvals
+                      approvals={chat.approvals}
+                      onDecide={(approval, decision, remember) =>
+                        chat.decide(approval.id, decision, remember)
+                      }
+                      renderer={renderers?.approval}
+                    />
+                    <Composer
+                      value={draft}
+                      onChange={setDraft}
+                      onSend={() => {
+                        const text = draft;
+                        const attached = attaching ? images : [];
+                        setDraft("");
+                        setImages([]);
+                        void send(text, attached).then((accepted) => {
+                          // What could not be sent goes back into the field.
+                          if (!accepted) {
+                            setDraft((now) => now || text);
+                            setImages((now) => (now.length ? now : attached));
+                          }
+                        });
+                      }}
+                      images={attaching ? images : undefined}
+                      onImages={attaching ? setImages : undefined}
+                      onCancel={chat.cancel}
+                      disabled={!chat.canSend}
+                      running={running}
+                      models={features.modelPicker === false ? [] : models}
+                      defaultModel={defaultModel}
+                      model={model}
+                      onModel={setChoice}
+                      thinking={thinking}
+                      onThinking={reasoning ? setThinking : undefined}
+                      inputRef={input}
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </StylesContext.Provider>
     </TextContext.Provider>
   );
 });

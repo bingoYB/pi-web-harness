@@ -854,20 +854,22 @@ const harness = await createWebHarness({
 
 **Provider 配置**是不含机密的设置，保存在存储中：
 
-| 字段      | 含义                                                                       |
-| --------- | -------------------------------------------------------------------------- |
-| `id`      | 稳定的标识，创建时确定                                                     |
-| `name`    | 用户给它起的名字                                                           |
-| `kind`    | `openai-compatible`、`anthropic-compatible` 或 `builtin`                   |
-| `baseUrl` | 端点地址，用于兼容类型                                                     |
-| `headers` | 额外的请求头。每个客户端都能读到它们，所以注册表拒绝其中携带密钥的请求头。 |
-| `models`  | 手动填写的模型，各项上限可选                                               |
+| 字段      | 含义                                                                                         |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `id`      | 稳定的标识，创建时确定                                                                       |
+| `name`    | 用户给它起的名字                                                                             |
+| `kind`    | `openai-compatible`、`anthropic-compatible`、`openai-responses`、`azure-openai` 或 `builtin` |
+| `baseUrl` | 端点地址，用于兼容类型                                                                       |
+| `headers` | 额外的请求头。每个客户端都能读到它们，所以注册表拒绝其中携带密钥的请求头。                   |
+| `models`  | 手动填写的模型，各项上限可选                                                                 |
 
 Host 支持哪些类型由应用决定，这同时是一个体积上的决定：
 
-- **端点类型**是一个模块：`@pi-web/model-pi-ai/openai-compatible` 或
-  `@pi-web/model-pi-ai/anthropic-compatible`。它带来对应线上格式的 pi-ai API 实现，
-  并且知道如何向端点查询模型列表。只有传给 `kinds` 的类型会进入打包产物。
+- **端点类型**是一个模块，都在 `@pi-web/model-pi-ai/` 下：`openai-compatible` 对应 OpenAI 的
+  Chat Completions API，`anthropic-compatible` 对应 Anthropic 的 Messages API，`openai-responses`
+  对应 OpenAI 的 Responses API，`azure-openai` 对应 Azure OpenAI 资源的 Responses API。
+  它带来对应线上格式的 pi-ai API 实现，并且知道如何向端点查询模型列表。Azure 的模型 id 是部署名称。
+  Azure 列出的是资源可以部署的模型，不是已有的部署，所以 Azure 类型的模型列表只用来检查地址和 Key。只有传给 `kinds` 的类型会进入打包产物。
   这对扩展的 Service Worker 影响最大，因为它无法按需加载代码，注册的每一种 API 都在它的包里。
 - **内置 Provider** 是通过 `builtins` 传入的 pi-ai provider 工厂函数，例如 `openaiProvider`。
   它的配置使用工厂函数的 id，地址和模型目录由 provider 自带。
@@ -980,13 +982,14 @@ Host 把级别作为 `thinkingLevel` 交给 pi-agent-core 的 `Agent`，Agent �
 
 使用 pi-ai 1.8.0 时，每种 Provider 收到的内容：
 
-| 类型                            | 级别变成什么                                                                                                                                                                                                                                                                     | `xhigh` 和 `max`                               | 没有级别                                                        |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------- |
-| OpenAI 兼容                     | Chat Completions 请求体中的 `reasoning_effort: "<level>"`。pi 按地址识别出的少数服务有自己的形状：DeepSeek、Z.ai、OpenRouter（`reasoning: { effort }`）和 Together。xAI、Moonshot、NVIDIA 和 Cloudflare AI Gateway 什么也收不到。推理用掉的 token 计入 `max_completion_tokens`。 | 按 `high` 发送：配置里没有为它们命名的级别映射 | 没有推理字段。有自己形状的服务会被告知不要推理，与以前相同。    |
-| Anthropic 兼容                  | `thinking: { type: "enabled", budget_tokens }`，预算为 1 024（`minimal`）、2 048（`low`）、8 192（`medium`）或 16 384（`high`）个 token。`max_tokens` 增加这个预算，但不超过模型的 `maxTokens`，预算会缩小到给回答留出 1 024 个 token。思考开启时不发送 `temperature`。          | `high` 的预算                                  | 对能推理的模型发送 `thinking: { type: "disabled" }`，与以前相同 |
-| 内置 pi-ai Provider             | 该 Provider 的 pi-ai API 对 `reasoning` 的处理，级别以其目录为模型给出的为准                                                                                                                                                                                                     | 以目录为准                                     | 与以前相同                                                      |
-| 固定绑定（`model`、`streamFn`） | 应用的流式函数收到的 `options.reasoning`                                                                                                                                                                                                                                         | 原样传入                                       | `options.reasoning` 为 undefined                                |
-| 演示模型                        | 没有影响。它不推理。                                                                                                                                                                                                                                                             |                                                |                                                                 |
+| 类型                            | 级别变成什么                                                                                                                                                                                                                                                                       | `xhigh` 和 `max`                               | 没有级别                                                                                                      |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| OpenAI 兼容                     | Chat Completions 请求体中的 `reasoning_effort: "<level>"`。pi 按地址识别出的少数服务有自己的形状：DeepSeek、Z.ai、OpenRouter（`reasoning: { effort }`）和 Together。xAI、Moonshot、NVIDIA 和 Cloudflare AI Gateway 什么也收不到。推理用掉的 token 计入 `max_completion_tokens`。   | 按 `high` 发送：配置里没有为它们命名的级别映射 | 没有推理字段。有自己形状的服务会被告知不要推理，与以前相同。                                                  |
+| Anthropic 兼容                  | `thinking: { type: "enabled", budget_tokens }`，预算为 1 024（`minimal`）、2 048（`low`）、8 192（`medium`）或 16 384（`high`）个 token。`max_tokens` 增加这个预算，但不超过模型的 `maxTokens`，预算会缩小到给回答留出 1 024 个 token。思考开启时不发送 `temperature`。            | `high` 的预算                                  | 对能推理的模型发送 `thinking: { type: "disabled" }`，与以前相同                                               |
+| OpenAI Responses、Azure OpenAI  | `reasoning: { effort: "<level>", summary: "auto" }`，加上 `include: ["reasoning.encrypted_content"]`：模型的推理内容以加密形式返回，run 的下一步会把它发回去，Chat Completions 做不到这一点。不在服务商那里保存对话（`store: false`）。推理用掉的 token 计入 `max_output_tokens`。 | 按 `high` 发送                                 | 没有推理字段。pi-ai 原本会发送 `effort: "none"`，o3 等较早的模型不接受，所以这两种类型把 `off` 映射为不发送。 |
+| 内置 pi-ai Provider             | 该 Provider 的 pi-ai API 对 `reasoning` 的处理，级别以其目录为模型给出的为准                                                                                                                                                                                                       | 以目录为准                                     | 与以前相同                                                                                                    |
+| 固定绑定（`model`、`streamFn`） | 应用的流式函数收到的 `options.reasoning`                                                                                                                                                                                                                                           | 原样传入                                       | `options.reasoning` 为 undefined                                                                              |
+| 演示模型                        | 没有影响。它不推理。                                                                                                                                                                                                                                                               |                                                |                                                                                                               |
 
 默认 `maxTokens` 为 4 096 时，Anthropic 兼容的模型在 `medium` 及以上任何级别得到的预算最多是 3 072 个 token。
 在配置中写上它的真实上限，它就有更多空间。
@@ -1339,8 +1342,22 @@ const { output } = await client.tasks.run(analyzeBookmark, { url, text });
 - `"text"`。Schema 追加到系统提示词中，回复经解析后校验。JSON 外面包着代码围栏或说明文字都可以接受。
   它用于不支持工具调用的模型，以及根节点不是对象的 Schema。
 
-`loop: false` 的任务绝不会为了修正结果再发第二次请求。结果不合法时以 `INVALID_TASK_OUTPUT` 失败，
-错误信息会说明哪里不匹配，接下来怎么做由调用方决定。
+`prepare` 可以为单次调用设置 `outputMode`，代替定义里的值：同一个任务遇到小模型时用文本方式要结果，
+其他情况用工具方式。
+
+**读取回复。** 模型用自己的格式回答时（比如每行一个标签），任务在 `prepare` 的返回值里给出 `parse`。
+它拿到回复的文本，返回结果；回复不能用时抛出错误，错误信息说明哪里不对。同时设置了 `outputSchema` 时，
+`parse` 返回的值还会按 Schema 校验。通过结果工具提交的结果不经过 `parse`。
+
+**重试。** 默认情况下，结果不合格会立即以 `INVALID_TASK_OUTPUT` 失败，错误信息说明哪里不匹配。
+`prepare` 的返回值里设置了 `retries` 时，Host 会在同一段对话里再问模型这么多次，并告诉它哪里不对：
+
+- 结果工具拒绝了提交时，拒绝信息本身已经把原因告诉了模型，下一次请求就是重试。
+- 回复读不出来或不匹配时，Host 追加一条用户消息说明原因。任务给了 `retryPrompt(reason)` 时用它写这条消息
+  （例如用用户的语言），否则由 Host 用英文写。
+
+每次重试可以发出和第一次一样多的请求，所以 `maxTurns` 按每次尝试计算。请求失败、达到轮数上限和取消都不会重试。
+结果里的 `requests` 和 `usage` 包含所有尝试，`text` 是最后一次回复。
 
 **上限与取消。** 循环在 `maxTurns` 次请求之后仍然想调用工具时，以 `TASK_TURN_LIMIT` 失败，
 下一次请求不会发出。`client.tasks.run` 接受 `AbortSignal`。中止它会发送 `task.cancel`，
@@ -1478,7 +1495,7 @@ chat.unmount();
   和渲染器一样，插槽在 React 中是组件，使用 `mountChat` 时是一个向元素填充内容的函数。
   它的内容在 shadow root 里，所以页面通过它给自己元素起的 `part` 名来设置样式。
 - **它分块加载。** 回复的格式化、代码高亮和设置是独立的代码块，首次使用时才加载。
-  CI 中的一个脚本把 `@pi-web/chat` 的首次加载限制在预算之内，目前是 gzip 后 92 kB，
+  CI 中的一个脚本会报告 `@pi-web/chat` 的首次加载体积，gzip 后约 93 kB，
   其中约 60 kB 是 React DOM。渲染 `Chat` 的 React 应用不会多出第二份 React。
 - **它不需要内容安全策略为它开例外。** 没有内联脚本、没有 `eval`、没有内联样式，也没有 style 元素。
   对话应用可以在 `script-src 'self'; style-src 'self'` 下运行。
@@ -1711,7 +1728,7 @@ Harness 没有任何遥测。[6.11 节](#611-追踪)的追踪钩子调用的是�
 | ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 单元与契约 | Node 中的 Vitest、`fake-indexeddb`        | 准入、跨 Host 去重、取消、恢复、记忆、历史恢复、长回答的写入次数、丢失事件的客户端、会话分页、重命名与删除、任务及其进度、Port 准入、重连、每一步数据迁移、凭证保险库、Provider 注册表、连接测试的每一种原因、没有任何命令返回密钥 |
 | 浏览器冒烟 | `playwright-core` 驱动本机安装的 Chromium | 端到端验证已构建的示例：工具往返、刷新后的持久化、对话应用中的工具调用、结果和用量、会话搜索、重命名与删除、针对 SSE 夹具的 pi-ai 流式解析、带 Service Worker 的 MV3 面板、两种目标上的模型直连，以及下面列出的对话应用自身的保证  |
-| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web/chat` 首次加载的体积是否在预算内、三个按需加载的代码块、React 示例中只有一份 React、没有要求 A2UI 的构建中不含 A2UI 代码、没有要求 MCP 的页面中不含 MCP 代码，以及内容脚本保持小巧且不带会话或设置的客户端                |
+| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web/chat` 的三个按需加载的代码块、React 示例中只有一份 React、没有要求 A2UI 的构建中不含 A2UI 代码、没有要求 MCP 的页面中不含 MCP 代码，以及内容脚本保持小巧且不带会话或设置的客户端                                          |
 
 生成式界面在三个层面上测试。Host 的测试使用一个小到可以一眼读完的响应格式，这样测的是接缝本身，而不是 A2UI。
 A2UI 格式的测试用真实的 SDK 处理在每个位置被切开的文本。
@@ -1781,7 +1798,7 @@ Node 24 运行的是真实实现。CI 工作流被配置为两者都跑。
 发布出去的东西按发布时的样子测试。`scripts/check-packages.mjs` 打包每个包，把压缩包安装到工作区之外的项目里，
 在那里对每个入口做类型检查（不跳过库自身的类型），并在 Node 中加载每个入口。
 `scripts/api-report.mjs` 把每个包的公开 API 写入 [docs/api](./api)，构建产物与这些文件不一致时 CI 会失败，
-所以 API 的变化就是评审者能看到的变化。包体积检查让每个包都受体积预算约束。
+所以 API 的变化就是评审者能看到的变化。包体积检查会报告每个包 gzip 后的体积，哪个改动让包变大，一眼就能看到。
 
 [versioning.zh-CN.md](./versioning.zh-CN.md) 对较新 Host 所做的承诺，在做出判断的地方测试：
 守卫函数接受带有未知类型片段的消息，丢弃未知类型的事件，消息记录绘制它认识的部分。

@@ -333,6 +333,85 @@ export async function checkEmbed(page, url) {
   assert.equal(await sources.count(), 3);
   await summarize.waitFor();
 
+  // The page's own CSS for its content, such as a framework's: each slot and
+  // renderer gets a shadow root of its own that holds it. It styles that
+  // content, a reset in it leaves the chat alone, and what the chat's root
+  // passes down by inheritance still arrives.
+  await page.evaluate(() =>
+    window.chat.update({
+      styles: ["* { margin: 0; color: rgb(1, 2, 3); list-style: none; }"],
+    }),
+  );
+  // A frame has no box of its own (`display: contents`): it is attached, not visible.
+  await page
+    .locator('[data-slot="after-answer"] [data-own]')
+    .first()
+    .waitFor({ state: "attached" });
+  await sources.first().waitFor();
+  const placed = (element) => {
+    const root = element.getRootNode();
+    return {
+      color: getComputedStyle(element).color,
+      own: root.host?.dataset.own === "",
+      sheets: root.adoptedStyleSheets?.length ?? 0,
+      font: getComputedStyle(element).fontFamily,
+    };
+  };
+  const chatFont = await page
+    .locator(".pi-root")
+    .evaluate((element) => getComputedStyle(element).fontFamily);
+  for (const content of [
+    sources.first(),
+    summarize,
+    page.getByTestId("document-card").first(),
+  ]) {
+    const { font, ...rest } = await content.evaluate(placed);
+    assert.deepEqual(rest, { color: "rgb(1, 2, 3)", own: true, sheets: 1 });
+    // A button takes the browser's font unless the page's sheets say otherwise.
+    if (content !== summarize) assert.equal(font, chatFont);
+  }
+  for (const own of [
+    page.locator('[data-role="assistant"] .pi-md').first(),
+    page.getByTestId("prompt"),
+  ])
+    assert.notEqual(
+      await own.evaluate((element) => getComputedStyle(element).color),
+      "rgb(1, 2, 3)",
+      "the page's CSS stays out of the chat",
+    );
+  // Without them, the content is in the chat's root again.
+  await page.evaluate(() => window.chat.update({ styles: [] }));
+  await page.locator("[data-own]").first().waitFor({ state: "detached" });
+  assert.equal(await sources.count(), 3);
+  assert.equal(
+    await sources.first().evaluate((element) => element.getRootNode().host),
+    await page
+      .locator(".pi-root")
+      .evaluate((element) => element.getRootNode().host),
+  );
+
+  // Tokens may name the page's own custom properties, so the chat follows the
+  // page's theme as the page changes it, in either theme of the chat.
+  const background = () =>
+    page
+      .locator(".pi-window")
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--page-bg", "rgb(4, 5, 6)");
+    window.chat.update({
+      theme: "dark",
+      tokens: { colorBg: "var(--page-bg)", colorBgDark: "var(--page-bg)" },
+    });
+  });
+  await page.locator('.pi-root[data-theme="dark"]').waitFor();
+  assert.equal(await background(), "rgb(4, 5, 6)");
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--page-bg", "rgb(7, 8, 9)");
+    window.chat.update({ theme: "light" });
+  });
+  await page.locator('.pi-root[data-theme="light"]').waitFor();
+  assert.equal(await background(), "rgb(7, 8, 9)");
+
   await page.evaluate(() => window.chat.unmount());
   assert.equal(await page.getByTestId("prompt").count(), 0);
 }

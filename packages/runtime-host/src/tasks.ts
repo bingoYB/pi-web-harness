@@ -151,7 +151,15 @@ export function createTaskRunner(
     const loop = request.loop === true;
     const maxTurns = loop ? (request.maxTurns ?? DEFAULT_MAX_TURNS) : 1;
     const schema = request.outputSchema ?? definition.outputSchema;
-    const viaTool = schema && (definition.outputMode ?? "tool") === "tool";
+    const mode = request.outputMode ?? definition.outputMode ?? "tool";
+    if (mode !== "tool" && mode !== "text")
+      throw invalid(`asks for the unknown output mode "${String(mode)}"`);
+    const viaTool = schema && mode === "tool";
+    const retries = request.retries ?? 0;
+    if (!Number.isInteger(retries) || retries < 0)
+      throw invalid("needs `retries` to be a whole number, 0 or more");
+    if (request.parse !== undefined && typeof request.parse !== "function")
+      throw invalid("needs `parse` to be a function");
     const tools = [...(request.tools ?? [])];
     if (!loop && tools.length > 0)
       throw invalid("returns tools without `loop: true`");
@@ -217,6 +225,9 @@ export function createTaskRunner(
     }
 
     let turns = 0;
+    // Model requests this invocation may make. Each retry adds a first attempt's worth.
+    let allowed = maxTurns;
+    let retried = 0;
     let limited = false;
     const calls: ToolCallRecord[] = [];
     const { temperature, maxTokens } = request;
@@ -269,10 +280,19 @@ export function createTaskRunner(
     agent.subscribe((event) => {
       if (event.type === "turn_start") {
         // A turn only starts when the loop wants another model request.
-        if (turns++ >= maxTurns) {
+        if (turns++ >= allowed) {
           limited = true;
           agent.abort();
         }
+      } else if (
+        event.type === "tool_execution_end" &&
+        event.toolName === RESULT_TOOL &&
+        event.isError &&
+        retried < retries
+      ) {
+        // The refusal says what is wrong, and the next request is the retry.
+        retried++;
+        allowed = turns + maxTurns;
       } else if (event.type === "message_start") {
         shown = 0;
       } else if (event.type === "message_update") {
@@ -298,37 +318,19 @@ export function createTaskRunner(
       }
     });
 
-    const abort = () => agent.abort();
-    signal.addEventListener("abort", abort, { once: true });
-    try {
-      await agent.prompt({
-        role: "user",
-        content: request.prompt,
-        timestamp: Date.now(),
-      });
-    } catch (e) {
+    const ask = async (content: TaskRequest["prompt"]) => {
+      const abort = () => agent.abort();
+      signal.addEventListener("abort", abort, { once: true });
+      try {
+        await agent.prompt({ role: "user", content, timestamp: Date.now() });
+      } catch (e) {
+        if (signal.aborted) throw cancelled();
+        throw new HarnessError("TASK_FAILED", reason(e));
+      } finally {
+        signal.removeEventListener("abort", abort);
+      }
       if (signal.aborted) throw cancelled();
-      throw new HarnessError("TASK_FAILED", reason(e));
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-    if (signal.aborted) throw cancelled();
-
-    const messages = agent.state.messages;
-    // Stopping at the turn limit leaves an aborted reply behind. It is not a model request.
-    const replies = messages.filter(
-      (m): m is AssistantMessage =>
-        m.role === "assistant" && m.stopReason !== "aborted",
-    );
-    const last = replies.at(-1);
-    if (!last || last.stopReason === "error")
-      throw new HarnessError(
-        "TASK_FAILED",
-        last?.errorMessage
-          ? await publicError(binding, last.errorMessage)
-          : "The model returned no reply",
-      );
-    const reply = text(last.content);
+    };
     const overLimit = () =>
       new HarnessError(
         "TASK_TURN_LIMIT",
@@ -340,30 +342,91 @@ export function createTaskRunner(
         `Task "${name}" returned an invalid result: ${detail}`,
       );
 
-    let output: unknown = reply;
-    if (!schema) {
-      if (limited) throw overLimit();
-    } else if (submitted) {
-      output = submitted.value;
-    } else {
-      let lastResult: ToolResultMessage | undefined;
-      for (const m of messages) if (m.role === "toolResult") lastResult = m;
+    // Stopping at the turn limit leaves an aborted reply behind. It is not a model request.
+    const replies = () =>
+      agent.state.messages.filter(
+        (m): m is AssistantMessage =>
+          m.role === "assistant" && m.stopReason !== "aborted",
+      );
+    /**
+     * The result of the conversation so far, or what is wrong with it. A
+     * failed request or the turn limit is final.
+     */
+    const settle = async (): Promise<
+      { output: unknown } | { wrong: string; shown: string }
+    > => {
+      const last = replies().at(-1);
+      if (!last || last.stopReason === "error")
+        throw new HarnessError(
+          "TASK_FAILED",
+          last?.errorMessage
+            ? await publicError(binding, last.errorMessage)
+            : "The model returned no reply",
+        );
+      const reply = text(last.content);
+      if (submitted) return { output: submitted.value };
+      const tail = agent.state.messages
+        .filter((m) => !(m.role === "assistant" && m.stopReason === "aborted"))
+        .at(-1) as ToolResultMessage | undefined;
       // A refused submission explains itself better than the turn limit that followed it.
-      if (lastResult?.toolName === RESULT_TOOL && lastResult.isError)
+      if (tail?.role === "toolResult" && tail.toolName === RESULT_TOOL) {
         // The refusal lists the failures first, then repeats the arguments.
-        throw badOutput(preview(text(lastResult.content).split("\n\n")[0]));
-      if (limited) throw overLimit();
-      let parsed: unknown;
-      try {
-        parsed = parseJson(reply);
-      } catch (e) {
-        throw badOutput(`${reason(e)}. Model reply: ${preview(reply)}`);
+        const wrong = preview(text(tail.content).split("\n\n")[0]);
+        return { wrong, shown: wrong };
       }
-      const checked = check(schema, parsed, true);
+      if (limited) throw overLimit();
+      if (!schema && !request.parse) return { output: reply };
+      let value: unknown;
+      try {
+        value = request.parse ? await request.parse(reply) : parseJson(reply);
+      } catch (e) {
+        return {
+          wrong: reason(e),
+          shown: `${reason(e)}. Model reply: ${preview(reply)}`,
+        };
+      }
+      if (!schema) return { output: value };
+      const checked = check(schema, value, true);
       if (checked.errors)
-        throw badOutput(`${checked.errors}. Model reply: ${preview(reply)}`);
-      output = checked.value;
+        return {
+          wrong: checked.errors,
+          shown: `${checked.errors}. Model reply: ${preview(reply)}`,
+        };
+      return { output: checked.value };
+    };
+
+    await ask(request.prompt);
+    let output: unknown;
+    for (;;) {
+      const outcome = await settle();
+      if ("output" in outcome) {
+        output = outcome.output;
+        break;
+      }
+      if (limited || retried >= retries) throw badOutput(outcome.shown);
+      retried++;
+      allowed = turns + maxTurns;
+      let again: string;
+      try {
+        again = request.retryPrompt
+          ? request.retryPrompt(outcome.wrong)
+          : `That reply cannot be used: ${outcome.wrong}. ${
+              viaTool
+                ? `Give the result by calling the \`${RESULT_TOOL}\` tool.`
+                : schema
+                  ? "Reply again with one JSON value and nothing else."
+                  : "Reply again."
+            }`;
+      } catch (e) {
+        throw new HarnessError(
+          "TASK_FAILED",
+          `Task "${name}" could not write its retry prompt: ${reason(e)}`,
+        );
+      }
+      await ask(again);
     }
+    const all = replies();
+    const last = all.at(-1) as AssistantMessage;
 
     const usage = {
       input: 0,
@@ -372,7 +435,7 @@ export function createTaskRunner(
       cacheWrite: 0,
       totalTokens: 0,
     };
-    for (const m of replies) {
+    for (const m of all) {
       usage.input += m.usage.input;
       usage.output += m.usage.output;
       usage.cacheRead += m.usage.cacheRead;
@@ -383,8 +446,8 @@ export function createTaskRunner(
       id,
       name,
       output,
-      text: reply,
-      requests: replies.length,
+      text: text(last.content),
+      requests: all.length,
       truncated: last.stopReason === "length",
       tools: calls,
       usage,

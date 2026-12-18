@@ -50,8 +50,9 @@ Or as an element:
 
 The options are those of `Chat`, described in
 [`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `messages`,
-`theme`, `tokens`, `features`, `media`, `suggestions`, `defaultOpen`,
-`onOpenChange`, `onStateChange`, `providerKinds` and `requestAccess`.
+`theme`, `tokens`, `features`, `media`, `styles`, `suggestions`,
+`defaultOpen`, `onOpenChange`, `onStateChange`, `providerKinds` and
+`requestAccess`.
 `renderers` and `slots` are functions that fill an element, described below.
 The [design tokens](../ui-react#making-it-yours) and parts are the same too.
 
@@ -132,8 +133,10 @@ mountChat(element, {
 ```
 
 The elements are inside the chat's shadow root: style them from the page
-through their `part` names, as `#assistant::part(source)`. Write every text
-that comes from a message with `textContent`.
+through their `part` names, as `#assistant::part(source)`, or pass the page's
+own CSS in `styles`, which puts each piece in a shadow root of its own with
+that CSS ([details](../ui-react#making-it-yours)). Write every text that comes
+from a message with `textContent`.
 
 ## Good to know
 
@@ -144,7 +147,7 @@ that comes from a message with `textContent`.
   `script-src 'self'; style-src 'self'`.
 - **Size.** The first load is about 91 kB gzipped, of which about 60 kB is
   React DOM. Reply formatting, code highlighting and the settings load when
-  they are first needed. A budget in CI keeps it there.
+  they are first needed. CI reports the size of each.
 - **The element it is mounted on decides its size.** Give an inline chat's
   element a height.
 - **Generated interface is an entry of its own.** `createA2uiRenderer` from

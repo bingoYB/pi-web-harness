@@ -501,7 +501,21 @@ export interface ProviderInfo extends ProviderProfile {
 ### ProviderKind
 
 ```ts
-export type ProviderKind = "builtin" | "openai-compatible" | "anthropic-compatible";
+/**
+ * How a host reaches a provider: a built-in pi-ai provider, or an endpoint the
+ * user adds by URL that speaks one API. A host offers the kinds it was built
+ * with. The list grows in minor releases, and a client accepts a kind it does
+ * not know.
+ */
+export type ProviderKind = "builtin"
+/** OpenAI's Chat Completions API, which most gateways and local servers speak. */
+ | "openai-compatible"
+/** Anthropic's Messages API. */
+ | "anthropic-compatible"
+/** OpenAI's Responses API. */
+ | "openai-responses"
+/** The Responses API of an Azure OpenAI resource. Model ids are deployment names. */
+ | "azure-openai";
 ```
 
 ### ProviderProfile

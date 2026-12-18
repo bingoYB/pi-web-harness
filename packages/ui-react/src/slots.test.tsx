@@ -221,6 +221,29 @@ describe("the chat's slots", () => {
     );
   });
 
+  it("each get a frame for the application's style sheets, given some", () => {
+    const slots = {
+      emptyState: () => <p>Welcome</p>,
+      headerActions: () => <button type="button">Delete</button>,
+    };
+    const styled = chat({
+      slots,
+      styles: ["p { color: red }"],
+      suggestions: [{ label: "List features" }],
+    });
+    // The content goes into the frame's shadow root once it is in a document.
+    // The suggestions are the chat's own and stay outside.
+    expect(styled).toContain(
+      '<div class="pi-empty" data-slot="empty-state"><div class="pi-own" data-own=""></div><ul class="pi-suggestions"',
+    );
+    expect(styled).toContain(
+      '<div class="pi-header-actions" data-slot="header-actions"><div class="pi-own" data-own=""></div></div>',
+    );
+    // No sheets, no frame.
+    for (const styles of [undefined, []])
+      expect(chat({ slots, styles })).not.toContain("pi-own");
+  });
+
   it("offer suggestions as buttons, after the note or the application's content", () => {
     const out = chat({
       suggestions: [

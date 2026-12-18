@@ -32,15 +32,31 @@ path, so no method returns one.
 | `passphrase`     | Derives the vault's key from a passphrase instead of storing one             |
 | `probeTimeoutMs` | How long a connection test may take. Default 20 seconds.                     |
 
-| Entry point                                | Brings                                             |
-| ------------------------------------------ | -------------------------------------------------- |
-| `@pi-web/model-pi-ai`                      | The registry, `createPiModel`, `createDemoModel`   |
-| `@pi-web/model-pi-ai/openai-compatible`    | Endpoints that speak OpenAI's Chat Completions API |
-| `@pi-web/model-pi-ai/anthropic-compatible` | Endpoints that speak Anthropic's Messages API      |
+| Entry point                                | Brings                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------- |
+| `@pi-web/model-pi-ai`                      | The registry, `createPiModel`, `createDemoModel`                       |
+| `@pi-web/model-pi-ai/openai-compatible`    | `openAICompatible`: endpoints that speak OpenAI's Chat Completions API |
+| `@pi-web/model-pi-ai/anthropic-compatible` | `anthropicCompatible`: endpoints that speak Anthropic's Messages API   |
+| `@pi-web/model-pi-ai/openai-responses`     | `openAIResponses`: endpoints that speak OpenAI's Responses API         |
+| `@pi-web/model-pi-ai/azure-openai`         | `azureOpenAI`: the Responses API of an Azure OpenAI resource           |
 
 A kind is imported only where it is used, so a bundle carries the API
 implementations of the kinds it lists and no others. In a page each one loads on
 first use. An extension service worker cannot do that and includes them.
+
+**OpenAI's Responses API** takes the same base URL as Chat Completions, such as
+`https://api.openai.com/v1`. A reasoning model's reasoning comes back sealed
+and goes with the next step of a run, which Chat Completions drops, and some
+models are offered only there. Nothing is stored with the provider: each
+request carries the conversation, as with the other kinds.
+
+**Azure OpenAI** takes the resource's endpoint, such as
+`https://my-resource.openai.azure.com`, which becomes `…/openai/v1`. Another
+address, such as a gateway in front of the resource, is used as it is. The key
+goes in the `api-key` header. A model id is a deployment name, which the user
+enters: Azure lists the models a resource could deploy, not the deployments it
+has, so a connection test without a model checks the address and the key and
+adds no models.
 
 What an endpoint's model list says about a model is kept with the list: its
 context window, its output limit, whether it reads images and whether it

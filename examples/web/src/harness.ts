@@ -1,7 +1,9 @@
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
+import { azureOpenAI } from "@pi-web/model-pi-ai/azure-openai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { openAIResponses } from "@pi-web/model-pi-ai/openai-responses";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import type {
   HostTool,
@@ -90,7 +92,13 @@ export async function startHarness({
           // Direct mode: the user adds providers in the chat's settings, and requests go straight to them.
           models: createProviderRegistry({
             store,
-            kinds: [openAICompatible, anthropicCompatible],
+            // Each kind's API loads on first use, so the ones nobody picks cost nothing.
+            kinds: [
+              openAICompatible,
+              anthropicCompatible,
+              openAIResponses,
+              azureOpenAI,
+            ],
             // Runs until the user picks a model, so the example works offline.
             fallback:
               demoModel ??

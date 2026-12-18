@@ -33,7 +33,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      # Size budgets, one copy of React in the React example, and no code that was not asked for.
+      # Sizes, one copy of React in the React example, and no code that was not asked for.
       - run: pnpm check:bundle
       # The API reference in docs/api is what the build exports. A change to
       # the public API has to show up there, where a reviewer sees it.

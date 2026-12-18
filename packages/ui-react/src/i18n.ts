@@ -135,6 +135,8 @@ export const en = {
   "providers.kind": "API type",
   "providers.kind.openai-compatible": "OpenAI compatible",
   "providers.kind.anthropic-compatible": "Anthropic compatible",
+  "providers.kind.openai-responses": "OpenAI Responses",
+  "providers.kind.azure-openai": "Azure OpenAI",
   "providers.kind.builtin": "Built in",
   "providers.url": "Base URL",
   "providers.key": "API key",
@@ -145,6 +147,8 @@ export const en = {
   "providers.models": "Models",
   "providers.modelsHint":
     "One model ID per line. Leave empty to fetch them after the connection test passes.",
+  "providers.deploymentsHint":
+    "One deployment name per line. Azure does not list your deployments, so enter them here.",
   "providers.offered": "Available models: {models}",
   "providers.details": "What a model can do",
   "providers.detailsModel": "Model",
@@ -308,6 +312,8 @@ export const zhCN: Messages = {
   "providers.kind": "接口类型",
   "providers.kind.openai-compatible": "OpenAI 兼容",
   "providers.kind.anthropic-compatible": "Anthropic 兼容",
+  "providers.kind.openai-responses": "OpenAI Responses",
+  "providers.kind.azure-openai": "Azure OpenAI",
   "providers.kind.builtin": "内置",
   "providers.url": "接口地址",
   "providers.key": "API Key",
@@ -317,6 +323,8 @@ export const zhCN: Messages = {
   "providers.keyOptional": "本地服务可留空",
   "providers.models": "模型",
   "providers.modelsHint": "每行一个模型 ID。可留空，连接测试通过后会自动获取。",
+  "providers.deploymentsHint":
+    "每行一个部署名称。Azure 不会列出你的部署，需要在这里填写。",
   "providers.offered": "可用模型：{models}",
   "providers.details": "模型能力",
   "providers.detailsModel": "模型",

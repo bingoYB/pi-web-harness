@@ -55,6 +55,13 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- The bundle check no longer has size budgets. It reports the chat's first
+  load, each part that loads on demand, the content script and each package,
+  gzipped, and still fails on code where nobody asked for it, such as A2UI,
+  MCP or the agent runtime, and on a second React.
+- `ProviderKind` is an open union, as `docs/versioning.md` now lists: a client
+  accepts a provider of a kind it does not know, and the settings show such a
+  kind by its id. A host still refuses a kind it was not given.
 - The chat has a plainer, softer look, like most chat apps: neutral greys and
   a blue accent; the user's messages in accent bubbles on the right and the
   assistant's in grey bubbles on the left, with the steps of one answer kept
@@ -67,7 +74,7 @@ then, anything may change between minor versions.
   the new `--pi-color-on-user`: a page that set `--pi-color-user` to a light
   colour sets `--pi-color-on-user` as well. The standalone
   `provider-settings.css` reads the same tokens, and the web example uses the
-  same palette. The chat's first load is 92.8 kB gzip, and its budget 93.0 kB.
+  same palette. The chat's first load is 92.8 kB gzip.
 - `HostTool` is a pi `AgentTool` whose `execute` takes an optional fifth
   argument. Every `AgentTool` is still a `HostTool`, and a `HostTool` is still
   an `AgentTool`.
@@ -189,6 +196,40 @@ then, anything may change between minor versions.
 
 ### Added
 
+- A task can be retried. With `retries` in what `prepare` returns, a result
+  that is refused is not the end: the host asks the model again, in the same
+  conversation, and tells it what was wrong. A submission the result tool
+  refused tells the model itself. Otherwise a user message does, written by
+  `retryPrompt(reason)` when the task gives one, for example in the user's
+  language. Each retry may make as many requests as the first attempt. The
+  result's `requests` and `usage` count every attempt.
+- `parse` in what `prepare` returns reads a reply that is not JSON, such as
+  one tag per line, and throws to refuse it. With an `outputSchema` as well,
+  what it returns is checked against the schema.
+- `outputMode` in what `prepare` returns, for one invocation in place of the
+  definition's.
+- `styles` on `Chat`, `ChatView`, `mountChat` and the `pi-web-chat` element:
+  the application's own CSS, such as Tailwind's, for what `slots` and
+  `renderers` draw. Each piece of that content is drawn in a shadow root of
+  its own that holds these sheets, so they style it and not the chat, and the
+  chat's rules do not reach it. `::part()` from the page no longer reaches
+  into it. Without `styles` nothing changes.
+- `@pi-web/chat` exports the `ChatStyles` and `ChatTokens` types.
+- The live test retries a task in the host with the task's own check.
+- Two more endpoint kinds. `openAIResponses`, from
+  `@pi-web/model-pi-ai/openai-responses`, speaks OpenAI's Responses API: a
+  reasoning model's reasoning comes back sealed and goes with the next step of
+  a run, which Chat Completions drops, and models offered only there can be
+  used. `azureOpenAI`, from `@pi-web/model-pi-ai/azure-openai`, speaks the
+  Responses API of an Azure OpenAI resource: the base URL is the resource's
+  endpoint, the key goes in the `api-key` header, and a model id is a
+  deployment name, which the user enters because Azure does not list
+  deployments. Neither stores the conversation with the provider. Without a
+  thinking level neither sends a reasoning field, as with the compatible kinds.
+  The settings name both kinds, and say for Azure that the models are
+  deployments. A host offers them by passing them in `kinds`, and the chat by
+  `providerKinds`. The web example offers all four kinds. `pnpm test:live`
+  takes them as `AI_KIND`.
 - Design tokens for the chat. The `tokens` option of `Chat`, `ChatView` and
   `mountChat`, typed as `ChatTokens`, sets colours, type, radius, spacing and
   sizes from code, and `tokenStyle` turns tokens into custom properties for an

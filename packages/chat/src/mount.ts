@@ -61,7 +61,8 @@ export interface DomRenderers {
 /**
  * Places in the chat for the page's own content, as functions that fill an
  * element. The element is in the chat's shadow root: style what you put there
- * with a `part` name and `::part()` from the page.
+ * with a `part` name and `::part()` from the page, or give the chat the page's
+ * own CSS in `styles`.
  */
 export interface DomSlots {
   /** An empty conversation, in place of the note that invites a first message. */
