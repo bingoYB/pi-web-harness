@@ -1,11 +1,6 @@
 import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import {
-  type Command,
-  HarnessError,
-  isCommand,
-  PROTOCOL_VERSION,
-} from "@pi-web/protocol";
+import type { Command } from "@pi-web/protocol";
 import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import { LOCK_PREFIX, type PortLike, record } from "./worker-wire.js";
 
@@ -46,12 +41,12 @@ export function startSharedWorkerHost(
     ...hostOptions,
     store: options.store ?? createIndexedDBStore(databaseName),
   });
-  const ports = new Set<PortLike>();
-  /** Which page provides the tools of a provider. An invocation goes to that one only. */
-  const owners = new Map<string, PortLike>();
+  /** Every page's port, and how to let it go. */
+  const ports = new Map<PortLike, () => void>();
 
   function attach(port: PortLike) {
-    ports.add(port);
+    // The host's rules for one client: which events reach it, which tools it owns.
+    const connection = host.connect();
     const post = (message: unknown) => {
       if (!ports.has(port)) return;
       try {
@@ -60,41 +55,14 @@ export function startSharedWorkerHost(
         detach();
       }
     };
-    // Task invocations this page is still waiting for.
-    const tasks = new Set<string>();
-    const unsubscribe = host.subscribe((event) => {
-      if ("providerId" in event) {
-        if (owners.get(event.providerId) === port)
-          post({ type: "event", event });
-        return;
-      }
-      // A task's progress goes to the page that started it.
-      if ("taskId" in event && !tasks.has(event.taskId)) return;
-      post({ type: "event", event });
-    });
+    ports.set(port, detach);
+    connection.subscribe((event) => post({ type: "event", event }));
 
     function detach() {
       if (!ports.delete(port)) return;
-      unsubscribe();
       port.onmessage = null;
       // What the page provided, and what it was waiting for, goes with it. Its runs do not.
-      for (const [providerId, owner] of [...owners])
-        if (owner === port) {
-          owners.delete(providerId);
-          void host
-            .request({
-              v: PROTOCOL_VERSION,
-              type: "tools.provide",
-              providerId,
-              tools: [],
-            })
-            .catch(() => undefined);
-        }
-      for (const id of tasks)
-        void host
-          .request({ v: PROTOCOL_VERSION, type: "task.cancel", id })
-          .catch(() => undefined);
-      tasks.clear();
+      connection.close();
       try {
         port.close();
       } catch {
@@ -103,24 +71,9 @@ export function startSharedWorkerHost(
     }
 
     async function serve(id: string, command: Command) {
-      const known = isCommand(command) ? command : undefined;
-      const task = known?.type === "task.run" ? known.id : undefined;
-      const provides = known?.type === "tools.provide" ? known : undefined;
-      if (task) tasks.add(task);
       try {
-        const owner = provides && owners.get(provides.providerId);
-        if (owner && owner !== port)
-          throw new HarnessError(
-            "FORBIDDEN",
-            "Another page provides these tools",
-          );
         // The host checks the command, and tells a page from another release so.
-        const value = await host.request(command);
-        if (provides && ports.has(port)) {
-          if (provides.tools.length) owners.set(provides.providerId, port);
-          else owners.delete(provides.providerId);
-        }
-        post({ type: "result", id, value });
+        post({ type: "result", id, value: await connection.request(command) });
       } catch (error) {
         post({
           type: "failure",
@@ -132,8 +85,6 @@ export function startSharedWorkerHost(
           message:
             error instanceof Error ? error.message : "Host request failed",
         });
-      } finally {
-        if (task) tasks.delete(task);
       }
     }
 
@@ -162,12 +113,7 @@ export function startSharedWorkerHost(
     client: createClient(host),
     async dispose() {
       scope.onconnect = null;
-      for (const port of [...ports]) {
-        ports.delete(port);
-        port.onmessage = null;
-        port.close();
-      }
-      owners.clear();
+      for (const detach of [...ports.values()]) detach();
       await host.dispose();
     },
   };
