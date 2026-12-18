@@ -167,7 +167,7 @@ Each example has its own notes: [examples/web](./examples/web) and
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   ...createDemoModel(), // Swap for a real model, see "Connecting a model".
   tools: [readDocument],
   databaseName: "my-app-agent",
@@ -257,7 +257,7 @@ Make it yours without forking it:
   // Hide what your users must not change.
   features={{ sessions: true, settings: false, modelPicker: false }}
   // Any label, by key. Pass all of them to add a language.
-  messages={{ "composer.placeholder": "Ask about this document" }}
+  labels={{ "composer.placeholder": "Ask about this document" }}
   // Your own card for one of your tools.
   renderers={{ tools: { read_document: DocumentCard } }}
   // Images in replies load from these origins only.
@@ -291,7 +291,7 @@ of its code is in your bundle.
 // Where the host is created.
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const { client } = await createWebHarness({
+const { client } = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -495,7 +495,7 @@ client:
 // agent-worker.ts
 import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
 
-startSharedWorkerHost({ store, models });
+startSharedWorkerHost({ databaseName: "my-app-agent", models });
 ```
 
 ```ts
@@ -584,7 +584,7 @@ export const analyzeBookmark = defineTask<
 Register it where the host is created, then call it through the client:
 
 ```ts
-const harness = await createWebHarness({ ...model, tasks: [analyzeBookmark] });
+const harness = createWebHarness({ ...model, tasks: [analyzeBookmark] });
 // In an extension: startExtensionHost({ ...model, tasks: [analyzeBookmark] });
 
 const { output, usage } = await client.tasks.run(analyzeBookmark, {
@@ -624,18 +624,20 @@ import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-app-agent");
-const { client } = await createWebHarness({
-  store,
+const { client } = createWebHarness({
+  databaseName: "my-app-agent",
   models: createProviderRegistry({
-    store,
     // The kinds of endpoint a user may add. Only these reach your bundle.
     kinds: [openAICompatible, anthropicCompatible],
   }),
 });
 ```
+
+The registry keeps its profiles, the sealed keys and the default model in the
+host's database, next to the sessions, unless you give it a `store` of its
+own. Without one, it rejects every call with `INVALID_OPTIONS` until it is
+given to a host.
 
 There are four kinds: OpenAI's Chat Completions API, which most gateways and
 local servers speak, Anthropic's Messages API, OpenAI's Responses API, and the
@@ -643,7 +645,8 @@ Responses API of an Azure OpenAI resource.
 [`@pi-web/model-pi-ai`](./packages/model-pi-ai) has what each takes.
 
 Everything else is client code, so it works the same from a page and from an
-extension page. The chat app has a settings page for it, and
+extension page. The chat app has a settings page for it, which offers the kinds
+the registry was given (`providerKinds` offers fewer), and
 `<ProviderSettings client={client} />` is the same form on its own. Or call the
 client yourself:
 
@@ -732,20 +735,16 @@ import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
 
 ```ts
 // background.ts
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 
 startExtensionHost({
-  store,
-  models: createProviderRegistry({
-    store,
-    kinds: [openAICompatible],
-    canReach: hasEndpointPermission,
-  }),
+  databaseName: "my-extension-agent",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+The host reads the extension's permissions itself, so a connection test says
+when one is missing.
 
 **With one fixed model.** Pass `model` and `streamFn` instead of `models`.
 `createPiModel` produces both from a [pi-ai](https://github.com/earendil-works/pi)
