@@ -34,6 +34,10 @@ export interface HarnessClient {
      * Every event the host sends, as it arrives: changes to any session,
      * progress of tasks, and notices such as `providers.changed`. To follow
      * one session, `sessions.subscribe` is easier: it keeps the state for you.
+     *
+     * After the transport reconnects, the listener also gets one `snapshot`
+     * event for each session this client follows with `sessions.subscribe`,
+     * since events sent meanwhile were missed.
      */
     subscribe(listener: (event: HarnessEvent) => void): () => void;
     /** The protocol versions and optional features of the host. */

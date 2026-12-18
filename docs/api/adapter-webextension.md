@@ -122,8 +122,9 @@ export type ExtensionHostOptions = RuntimeOptions & {
 
 ```ts
 /**
- * Whether the extension may call an endpoint. `startExtensionHost` hands it
- * to its provider registry as `canReach`, so that a failed connection test
+ * Whether the extension may call an endpoint. `startExtensionHost` gives it
+ * to the host as `canReach` unless the application passed its own, and the
+ * host hands it to its provider registry, so that a failed connection test
  * can name a missing permission.
  */
 export declare function hasEndpointPermission(url: string): Promise<boolean>;
