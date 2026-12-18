@@ -103,6 +103,9 @@ protocol version, which is `2` in the 1.x releases.
 - **Another protocol version is refused**, with `UNSUPPORTED_VERSION` and a
   message that says to reload. This happens when an extension is updated while
   one of its pages is open, or when a tab is left on an old build.
+- **The wire is part of the protocol.** `WireMessage`, what `serveWire` and
+  `connectWire` exchange over a port or a channel of your own, keeps its shapes
+  for as long as the protocol version does.
 
 In a web application, client and host are in one bundle and always match. The
 cases above are an extension page that outlived an update, tabs on different
