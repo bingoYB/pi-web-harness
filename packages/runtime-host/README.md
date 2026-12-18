@@ -23,7 +23,13 @@ const host = createRuntimeHost({
 ```
 
 A host implements `ClientTransport`, so `createClient(host)` works in-process.
-Most applications use an adapter, which builds the host and its transport.
+Most applications use an adapter, which builds the host and its transport. For
+a client behind a channel of your own, `host.connect()` returns a
+`HostConnection`: it gets the events meant for that client, owns the tools that
+client provides, and `close()` withdraws them and cancels the tasks it waits
+for. Serve it with `serveWire` from `@pi-web/protocol`, as the
+[architecture](../../docs/architecture.md#44-a-host-behind-a-channel-of-your-own)
+shows over a WebSocket.
 
 | Option              | Purpose                                                                                              |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |

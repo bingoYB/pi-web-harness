@@ -73,14 +73,16 @@ client.disconnect(); // runs go on in the worker
 
 The client is the same SDK as everywhere else. The page creates the worker
 itself, so that the bundler sees the worker's script, and the page's bundle
-carries no agent runtime.
+carries no agent runtime. Each page's port has a connection of its own to the
+host (`host.connect()`), over the protocol's wire.
 
 - **Tools.** A worker has no page. A tool that needs one is provided by a page,
   with `client.tools.provide`. Every tab can provide a tool of the same name: a
   run uses the tool of the tab that started it.
 - **A closed tab.** A port does not say when its page is gone, so each page
   holds a Web Lock that the worker waits for. When the lock is released the
-  worker withdraws that page's tools and cancels its tasks. Its runs go on.
+  worker closes that page's connection, which withdraws its tools and cancels
+  its tasks. Its runs go on.
   Without Web Locks a vanished page's tools stay until a call to one times out.
 - **What only a page can do.** `client.storage.persist()` asks the browser from
   the page, because a worker cannot.

@@ -183,11 +183,14 @@ Behaviour worth knowing:
 
 - The host accepts connections only from the extension's own pages. Content
   scripts are refused, unless `contentTools` or `contentClients` is on.
-- The client reconnects with backoff when the background restarts, then reloads
-  the sessions it is subscribed to.
+- The client reconnects with backoff when the background restarts. It then
+  loads the sessions it follows again and announces its tools again by itself,
+  through its transport's `onReconnect`.
 - A request in flight when the port drops fails with `DISCONNECTED` and is not
   resent. Retry `runs.start` with the same `requestId` to stay idempotent.
-- When a page closes, the host cancels the tasks that page was waiting for.
+- Each port has a connection of its own (`host.connect()`). When a page
+  closes, its connection withdraws the tools it provided and cancels the tasks
+  it was waiting for. Its runs go on.
 
 ## Firefox
 

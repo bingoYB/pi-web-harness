@@ -97,8 +97,9 @@ together with the event that caused the change.
   `tool-result`. A tool call's `args` are model output. Show them as text.
 - Messages that did not change are the same objects from one call to the next,
   so a list keyed by `message.id` re-renders only what changed.
-- When an event is missed, the client loads the session again and carries on.
-  The session it reports is always a state the host had.
+- When an event is missed, the client loads the session again and carries on,
+  and reports it with a `snapshot` event. The session it reports is always a
+  state the host had. A host never sends a `snapshot`: the client makes it.
 - `event.kind === "session.deleted"` says that the session is gone.
 
 `applyEvent(session, event)` is the reducer behind it, for code that keeps its
@@ -128,6 +129,14 @@ first.
 You rarely call `createClient` yourself. `@pi-web/adapter-web` and
 `@pi-web/adapter-webextension` return a ready client. Its type is
 `HarnessClient`, for code of your own that takes a client.
+
+A transport that can lose its host and reach it again, such as the extension's,
+says so through `onReconnect`. The client then restores itself: it loads each
+session it follows again and reports it as a `snapshot` event, to that
+session's listeners and to those of `client.subscribe`, and announces the tools
+it provides again. It sends no other command again, so a request in flight at
+the loss rejects with `DISCONNECTED`. `connectWire` from `@pi-web/protocol` is
+such a transport for a channel of your own.
 
 Tasks are single-purpose model calls that the host defines. Call one by name,
 or pass its definition to get typed input and output:
@@ -186,7 +195,8 @@ On a host that runs one fixed model, `models.list()` is empty and the
 `runs.start` accepts a `requestId`. Reuse it when you retry a call whose outcome
 you do not know, and the host returns the run that the first attempt created.
 
-`client.hello()` returns the protocol versions and capabilities of the host.
+`client.hello()` returns the protocol versions and capabilities of the host,
+and on a host with a provider registry the kinds of provider a user may add.
 `client.storage.usage()` reports what the browser says about the origin's
 storage, and `client.storage.persist()` asks the browser to keep the data. Call
 the second from a user action: some browsers show a prompt.
