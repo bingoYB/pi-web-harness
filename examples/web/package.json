@@ -17,7 +17,6 @@
     "@pi-web/chat": "workspace:*",
     "@pi-web/mcp": "workspace:*",
     "@pi-web/model-pi-ai": "workspace:*",
-    "@pi-web/persistence": "workspace:*",
     "@pi-web/runtime-host": "workspace:*",
     "@pi-web/ui-react": "workspace:*",
     "react": "catalog:",
