@@ -14,16 +14,25 @@ const hostRequest = vi.hoisted(() =>
 const hostListeners = vi.hoisted(
   () => new Set<(event: HarnessEvent) => void>(),
 );
-vi.mock("@pi-web/runtime-host", () => ({
-  createRuntimeHost: () => ({
-    subscribe: (listener: (event: HarnessEvent) => void) => {
-      hostListeners.add(listener);
-      return () => hostListeners.delete(listener);
+// A host that records the commands it gets, with the connection rules of the real one.
+vi.mock("@pi-web/runtime-host", async () => {
+  const { createConnections } = await import(
+    "../../runtime-host/src/connection.js"
+  );
+  return {
+    createRuntimeHost: () => {
+      const host = {
+        subscribe: (listener: (event: HarnessEvent) => void) => {
+          hostListeners.add(listener);
+          return () => hostListeners.delete(listener);
+        },
+        dispose: async () => {},
+        request: hostRequest,
+      };
+      return { ...host, connect: createConnections(host) };
     },
-    dispose: async () => {},
-    request: hostRequest,
-  }),
-}));
+  };
+});
 
 class Signal<A extends unknown[]> {
   listeners = new Set<(...args: A) => unknown>();

@@ -619,4 +619,13 @@ export type Command = {
 export interface ClientTransport {
   request(command: Command): Promise<unknown>;
   subscribe(listener: (event: HarnessEvent) => void): () => void;
+  /**
+   * Calls `listener` each time the transport reached its host again after
+   * losing it, which may be a host that started anew and missed events.
+   * The client then loads the sessions it follows and announces its tools
+   * again. It never sends another command again: a request in flight at the
+   * loss rejects with `DISCONNECTED`. A transport that never reconnects
+   * leaves this out.
+   */
+  onReconnect?(listener: () => void): () => void;
 }

@@ -397,8 +397,11 @@ export function createClient(transport: ClientTransport): HarnessClient {
             snapshot,
           });
         }
-        /** Ask for a snapshot, now or after `delay`, but never twice at once. */
-        function load(delay = 0) {
+        /**
+         * Ask for a snapshot, now or after `delay`, but never twice at once.
+         * `quiet` keeps a failure from `onError`, for a load the next one replaces.
+         */
+        function load(delay = 0, quiet = false) {
           if (!active || loading || retry !== undefined) return;
           if (delay) {
             retry = setTimeout(() => {
@@ -420,7 +423,7 @@ export function createClient(transport: ClientTransport): HarnessClient {
             })
             .catch((error) => {
               loading = false;
-              if (active) onError?.(error);
+              if (active && !quiet) onError?.(error);
             });
         }
         const off = transport.subscribe((event) => {
@@ -430,7 +433,7 @@ export function createClient(transport: ClientTransport): HarnessClient {
             event.sessionId !== sessionId
           )
             return;
-          // A transport sends a snapshot itself after it reconnects.
+          // A snapshot replaces the state, when it is newer.
           if (event.kind === "snapshot") adopt(event.snapshot);
           else {
             pending.push(event);
@@ -438,11 +441,16 @@ export function createClient(transport: ClientTransport): HarnessClient {
           }
           if (drain()) load();
         });
+        // A host reached again may have started anew, and events were missed
+        // meanwhile. Reading is safe to repeat; an older snapshot is ignored.
+        // If the connection drops again first, the next reconnect loads again.
+        const offReconnect = transport.onReconnect?.(() => load(0, true));
         load();
         return () => {
           active = false;
           clearTimeout(retry);
           off();
+          offReconnect?.();
         };
       },
     },

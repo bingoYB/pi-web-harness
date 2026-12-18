@@ -314,6 +314,32 @@ describe("provider registry", () => {
         .model.maxTokens,
     ).toBe(64);
   });
+
+  it("lists the kinds a user may add, in the order it was given them", () => {
+    expect(createProviderRegistry().providerKinds).toEqual([]);
+    expect(
+      createProviderRegistry({ kinds: [anthropicCompatible, openAICompatible] })
+        .providerKinds,
+    ).toEqual(["anthropic-compatible", "openai-compatible"]);
+    const faux = createFauxCore({ api: "builtin-test", provider: "acme" });
+    const acme = () =>
+      createProvider({
+        id: "acme",
+        name: "Acme",
+        models: [faux.getModel()],
+        api: { stream: faux.stream, streamSimple: faux.streamSimple },
+        auth: {
+          apiKey: { name: "Acme API key", resolve: async () => undefined },
+        },
+      });
+    expect(
+      createProviderRegistry({ kinds: [openAICompatible], builtins: [acme] })
+        .providerKinds,
+    ).toEqual(["openai-compatible", "builtin"]);
+    expect(createProviderRegistry({ builtins: [acme] }).providerKinds).toEqual([
+      "builtin",
+    ]);
+  });
 });
 
 describe("the store of the host", () => {

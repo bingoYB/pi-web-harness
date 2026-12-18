@@ -8,6 +8,7 @@ import {
   PROTOCOL_VERSION,
   type StorageUsage,
 } from "@pi-web/protocol";
+import { createConnections } from "./connection.js";
 import { modelResolver, providerRegistry } from "./models.js";
 import { createRuns } from "./runs.js";
 import { createTaskRunner } from "./tasks.js";
@@ -107,7 +108,9 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     (format) => format.id === "a2ui",
   )?.info;
   if (a2ui) info.a2ui = a2ui;
-  return {
+  if (registry?.providerKinds) info.providerKinds = [...registry.providerKinds];
+  const host: RuntimeHost = {
+    connect: () => connect(),
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -230,6 +233,8 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
       listeners.clear();
     },
   };
+  const connect = createConnections(host);
+  return host;
 }
 
 /** What the browser says about the origin's storage. A context without the API reports nothing. */

@@ -1,10 +1,11 @@
 import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import {
+  type ClientTransport,
   type Command,
   HarnessError,
   isCommand,
-  PROTOCOL_VERSION,
+  serveWire,
 } from "@pi-web/protocol";
 import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import {
@@ -150,7 +151,8 @@ export function startExtensionHost(
         );
     },
   });
-  const ports = new Set<chrome.runtime.Port>();
+  /** Every open port, and how to let it go. */
+  const ports = new Map<chrome.runtime.Port, () => void>();
   /** Sessions with a run in progress, as the host reports them. */
   const running = new Set<string>();
   const unwatch = host.subscribe((event) => {
@@ -160,8 +162,6 @@ export function startExtensionHost(
   });
   const api = extensionApi();
   const extensionRoot = api.runtime.getURL("");
-  /** Which connection provides the tools of a provider. An invocation goes to that one only. */
-  const owners = new Map<string, chrome.runtime.Port>();
   /** Content-script connections, with the tab each is in and how to close it. */
   const content = new Map<
     chrome.runtime.Port,
@@ -227,85 +227,18 @@ export function startExtensionHost(
       return;
     }
 
-    ports.add(port);
-    const post = (message: unknown) => {
-      if (!ports.has(port)) return;
-      try {
-        port.postMessage(message);
-      } catch {
-        // A panel may close between a persisted write and its notification.
-        detach();
-      }
-    };
-    // Task invocations this page is still waiting for.
-    const tasks = new Set<string>();
-    const unsubscribe = host.subscribe((event) => {
-      // A tool invocation goes to the connection that provides the tool.
-      if ("providerId" in event) {
-        if (owners.get(event.providerId) === port)
-          post({ type: "event", event });
-        return;
-      }
-      // A content script learns nothing about sessions or settings.
-      if (restricted) return;
-      // A task's progress goes to the page that started it.
-      if ("taskId" in event && !tasks.has(event.taskId)) return;
-      post({ type: "event", event });
-    });
-    if (restricted)
-      content.set(port, { tabId: sender?.tab?.id, close: detach });
-
-    function detach() {
-      if (!ports.delete(port)) return;
-      content.delete(port);
-      // What this connection provided is gone with it.
-      for (const [providerId, owner] of [...owners])
-        if (owner === port) {
-          owners.delete(providerId);
-          void host
-            .request({
-              v: PROTOCOL_VERSION,
-              type: "tools.provide",
-              providerId,
-              tools: [],
-            })
-            .catch(() => undefined);
-        }
-      unsubscribe();
-      port.onMessage.removeListener(onMessage);
-      port.onDisconnect.removeListener(detach);
-      // A task result has nowhere to go once its page is gone, so stop paying for it.
-      for (const id of tasks)
-        void host
-          .request({ v: PROTOCOL_VERSION, type: "task.cancel", id })
-          .catch(() => undefined);
-      tasks.clear();
-    }
-
-    async function onMessage(message: unknown) {
-      if (
-        !record(message) ||
-        message.type !== "request" ||
-        typeof message.id !== "string"
-      )
-        return;
-      const { id } = message;
-      // The host checks the command, and tells a page from another release so.
-      const command = message.command as Command;
-      const task =
-        isCommand(command) && command.type === "task.run"
-          ? command.id
-          : undefined;
-      if (task) tasks.add(task);
-      try {
-        const provides =
-          isCommand(command) && command.type === "tools.provide"
-            ? command
-            : undefined;
+    // The host's rules for one client: which events reach it, which tools it owns.
+    const connection = host.connect();
+    /** The connection as this port may use it: the extension's rules first, then the host's. */
+    const transport: ClientTransport = {
+      async request(command) {
         if (
           restricted &&
-          !provides &&
-          !(isCommand(command) && command.type === "tools.result")
+          !(
+            isCommand(command) &&
+            (command.type === "tools.provide" ||
+              command.type === "tools.result")
+          )
         )
           throw new HarnessError(
             "FORBIDDEN",
@@ -316,14 +249,6 @@ export function startExtensionHost(
             "FORBIDDEN",
             `This extension does not let a content script send ${String(command.type)}`,
           );
-        if (provides) {
-          const owner = owners.get(provides.providerId);
-          if (owner && owner !== port)
-            throw new HarnessError(
-              "FORBIDDEN",
-              "Another connection provides these tools",
-            );
-        }
         // The page in front may have tools to offer for a run that begins.
         // Input for a session that is running joins that run, which keeps
         // the tools it started with: inviting now would withdraw them and
@@ -335,27 +260,42 @@ export function startExtensionHost(
           !running.has(command.sessionId)
         )
           await invite();
-        const value = await host.request(command);
-        if (provides && ports.has(port)) {
-          if (provides.tools.length) owners.set(provides.providerId, port);
-          else owners.delete(provides.providerId);
-        }
-        post({ type: "result", id, value });
-      } catch (error) {
-        post({
-          type: "failure",
-          id,
-          code:
-            record(error) && typeof error.code === "string"
-              ? error.code
-              : "HOST_ERROR",
-          message:
-            error instanceof Error ? error.message : "Host request failed",
+        // The host checks the command, and tells a page from another release so.
+        return connection.request(command);
+      },
+      subscribe(listener) {
+        return connection.subscribe((event) => {
+          // A content script learns nothing about sessions or settings.
+          if (restricted && !("providerId" in event)) return;
+          listener(event);
         });
-      } finally {
-        if (task) tasks.delete(task);
+      },
+    };
+
+    const wire = serveWire(transport, (message) => {
+      try {
+        port.postMessage(message);
+      } catch {
+        // A panel may close between a persisted write and its notification.
+        detach();
       }
+    });
+    ports.set(port, detach);
+    if (restricted)
+      content.set(port, { tabId: sender?.tab?.id, close: detach });
+
+    function detach() {
+      if (!ports.delete(port)) return;
+      content.delete(port);
+      port.onMessage.removeListener(onMessage);
+      port.onDisconnect.removeListener(detach);
+      wire.close();
+      // What this connection provided is gone with it, and a task result has
+      // nowhere to go once its page is gone, so the host stops paying for it.
+      connection.close();
     }
+
+    const onMessage = (message: unknown) => wire.receive(message);
     port.onMessage.addListener(onMessage);
     port.onDisconnect.addListener(detach);
   }
@@ -367,10 +307,10 @@ export function startExtensionHost(
       api.runtime.onConnect.removeListener(attach);
       unwatch();
       clearInterval(awake);
-      for (const port of ports) port.disconnect();
-      ports.clear();
-      owners.clear();
-      content.clear();
+      for (const [port, detach] of [...ports]) {
+        detach();
+        port.disconnect();
+      }
       await host.dispose();
     },
   };

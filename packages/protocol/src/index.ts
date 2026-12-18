@@ -67,3 +67,10 @@ export {
   type ToolStatus,
   type Usage,
 } from "./types.js";
+export {
+  connectWire,
+  serveWire,
+  type WireMessage,
+  type WireServer,
+  type WireTransport,
+} from "./wire.js";

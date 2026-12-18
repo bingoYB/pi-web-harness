@@ -203,6 +203,26 @@ describe("providers through the protocol", () => {
     expect(new TextDecoder().decode(sealed.data)).not.toContain(key);
   });
 
+  it("reports the kinds of provider its registry lets a user add", async () => {
+    const { client } = setup();
+    expect(await client.hello()).toMatchObject({
+      capabilities: expect.arrayContaining(["providers"]),
+      providerKinds: ["openai-compatible"],
+    });
+    const hello = { v: 2, type: "hello" } as const;
+    // A fixed model, and a resolver that is no registry, offer nothing to add.
+    const fixed = createRuntimeHost(createDemoModel());
+    expect(await fixed.request(hello)).not.toHaveProperty("providerKinds");
+    const resolver = createRuntimeHost({
+      models: { resolve: async () => createDemoModel() },
+    });
+    expect(await resolver.request(hello)).not.toHaveProperty("providerKinds");
+    // A registry that does not list its kinds leaves the client to its default.
+    const { providerKinds: _, ...silent } = createProviderRegistry();
+    const quiet = createRuntimeHost({ models: silent });
+    expect(await quiet.request(hello)).not.toHaveProperty("providerKinds");
+  });
+
   it("refuses a registry that another host with another store already has", () => {
     const models = createProviderRegistry({ kinds: [openAICompatible] });
     const store = createMemoryStore();

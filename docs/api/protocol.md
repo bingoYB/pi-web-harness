@@ -69,6 +69,15 @@ export interface Attachment {
 export interface ClientTransport {
     request(command: Command): Promise<unknown>;
     subscribe(listener: (event: HarnessEvent) => void): () => void;
+    /**
+     * Calls `listener` each time the transport reached its host again after
+     * losing it, which may be a host that started anew and missed events.
+     * The client then loads the sessions it follows and announces its tools
+     * again. It never sends another command again: a request in flight at the
+     * loss rejects with `DISCONNECTED`. A transport that never reconnects
+     * leaves this out.
+     */
+    onReconnect?(listener: () => void): () => void;
 }
 ```
 
@@ -845,6 +854,97 @@ export interface Usage {
 }
 ```
 
+### WireMessage
+
+```ts
+/**
+ * What a client and a host behind a channel send each other: a port, a
+ * `postMessage` target, a WebSocket. Every message can be cloned and turned
+ * into JSON. The shapes are part of protocol version 2, so builds of
+ * different releases can talk.
+ */
+export type WireMessage =
+/** Client to host: run a command, and answer with its `id`. */
+{
+    type: "request";
+    id: string;
+    command: Command;
+}
+/** Host to client: the command succeeded. */
+ | {
+    type: "result";
+    id: string;
+    value: unknown;
+}
+/** Host to client: the command failed. `code` is a `HarnessError` code, or `HOST_ERROR`. */
+ | {
+    type: "failure";
+    id: string;
+    code: string;
+    message: string;
+}
+/** Host to client: something happened. */
+ | {
+    type: "event";
+    event: HarnessEvent;
+};
+```
+
+### WireServer
+
+```ts
+/** The host's end of a wire. */
+export interface WireServer {
+    /**
+     * Hand it what arrived from the client. A request is answered through
+     * `post`; anything else is ignored, so a channel can carry messages of
+     * its own as well.
+     */
+    receive(message: unknown): void;
+    /** The client is gone: answers still on their way and later events are dropped. A second call does nothing. */
+    close(): void;
+}
+```
+
+### WireTransport
+
+```ts
+/** The client's end of a wire: a transport to pass to `createClient`. */
+export interface WireTransport extends ClientTransport {
+    /** Hand it what arrived from the host. Anything that is not an answer to a request of this wire, or a valid event, is ignored. */
+    receive(message: unknown): void;
+    /**
+     * The channel was lost: every request still waiting for its answer
+     * rejects with `DISCONNECTED` and `reason`. Requests made afterwards are
+     * posted as usual, for a channel that was opened again.
+     */
+    disconnected(reason?: string): void;
+    /** The channel was opened again: tells the client, through `onReconnect`, to restore what it follows and provides. */
+    reconnected(): void;
+    onReconnect(listener: () => void): () => void;
+}
+```
+
+### connectWire
+
+```ts
+/**
+ * A transport over anything that carries messages to a host that serves it
+ * with `serveWire`. `post` sends a message to the host; hand what comes back
+ * to `receive`, call `disconnected` when the channel is lost, and
+ * `reconnected` when it is open again.
+ *
+ * ```ts
+ * const wire = connectWire((message) => socket.send(JSON.stringify(message)));
+ * socket.onmessage = (event) => wire.receive(JSON.parse(event.data));
+ * socket.onclose = () => wire.disconnected();
+ * // For a socket that opens again: socket.onopen = () => wire.reconnected();
+ * const client = createClient(wire);
+ * ```
+ */
+export declare function connectWire(post: (message: WireMessage) => void): WireTransport;
+```
+
 ### isAttachment
 
 ```ts
@@ -976,4 +1076,18 @@ export declare function isToolSpec(t: unknown): t is ToolSpec;
 
 ```ts
 export declare function isUsage(u: unknown): u is Usage;
+```
+
+### serveWire
+
+```ts
+/**
+ * Serve a transport, usually a `HostConnection` from `host.connect()`, to
+ * one client behind a channel. It forwards every event the transport gives
+ * and answers every request handed to `receive`.
+ *
+ * `post` sends a message to the client. If the channel can fail, catch the
+ * failure there and close the server and the connection.
+ */
+export declare function serveWire(transport: ClientTransport, post: (message: WireMessage) => void): WireServer;
 ```

@@ -4,12 +4,7 @@ import {
   provideTools,
   type StopProviding,
 } from "@pi-web/client";
-import {
-  type ClientTransport,
-  HarnessError,
-  type HarnessEvent,
-  isHarnessEvent,
-} from "@pi-web/protocol";
+import { connectWire, HarnessError } from "@pi-web/protocol";
 import { connect } from "./connection.js";
 import {
   CONTENT_PORT,
@@ -59,76 +54,35 @@ export function connectContentClient(): HarnessClient & {
  * the user before it runs one.
  */
 export function provideContentTools(tools: ClientTool[]) {
-  const listeners = new Set<(event: HarnessEvent) => void>();
-  const pending = new Map<
-    string,
-    { resolve(value: unknown): void; reject(error: Error): void }
-  >();
   let port: chrome.runtime.Port | undefined;
   let provision: StopProviding | undefined;
+  const wire = connectWire((message) => {
+    // Never connect to answer: only an invitation opens the port.
+    if (!port)
+      throw new HarnessError("DISCONNECTED", "The extension is asleep");
+    port.postMessage(message);
+  });
 
   function drop() {
     port = undefined;
     // The background forgets the tools with the connection. Stop quietly.
     provision?.();
     provision = undefined;
-    const error = new HarnessError("DISCONNECTED", "The extension is asleep");
-    for (const call of pending.values()) call.reject(error);
-    pending.clear();
+    wire.disconnected("The extension is asleep");
   }
-
-  const transport: ClientTransport = {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    request(command) {
-      return new Promise((resolve, reject) => {
-        // Never connect to answer: only an invitation opens the port.
-        if (!port)
-          return reject(
-            new HarnessError("DISCONNECTED", "The extension is asleep"),
-          );
-        const id = crypto.randomUUID();
-        pending.set(id, { resolve, reject });
-        try {
-          port.postMessage({ type: "request", id, command });
-        } catch (error) {
-          pending.delete(id);
-          reject(error);
-        }
-      });
-    },
-  };
 
   function offer() {
     if (port && provision) return provision.ready;
     const next = extensionApi().runtime.connect({ name: TOOLS_PORT });
     port = next;
     next.onMessage.addListener((message: unknown) => {
-      if (port !== next || !record(message)) return;
-      if (message.type === "event") {
-        if (isHarnessEvent(message.event))
-          for (const listener of listeners) listener(message.event);
-        return;
-      }
-      const call =
-        typeof message.id === "string" ? pending.get(message.id) : undefined;
-      if (!call || typeof message.id !== "string") return;
-      pending.delete(message.id);
-      if (message.type === "result") call.resolve(message.value);
-      else
-        call.reject(
-          new HarnessError(String(message.code), String(message.message)),
-        );
+      if (port === next) wire.receive(message);
     });
     next.onDisconnect.addListener(() => {
       void extensionApi().runtime.lastError;
       if (port === next) drop();
     });
-    provision = provideTools(transport, tools);
+    provision = provideTools(wire, tools);
     return provision.ready;
   }
 

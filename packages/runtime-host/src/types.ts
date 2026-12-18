@@ -12,6 +12,7 @@ import type {
   Part,
   ProbeResult,
   ProviderInfo,
+  ProviderKind,
   ProviderProfile,
   StructuredInput,
   TaskRef,
@@ -212,6 +213,11 @@ export interface ModelResolver {
  * returns a stored key.
  */
 export interface ProviderRegistry extends ModelResolver {
+  /**
+   * The kinds of provider a user may add, in the order a form offers them.
+   * `hello` reports them, and a client's settings default to them.
+   */
+  readonly providerKinds?: readonly ProviderKind[];
   listProviders(): Promise<ProviderInfo[]>;
   putProvider(profile: ProviderProfile): Promise<ProviderInfo>;
   /** Also removes the provider's credential. */
@@ -482,4 +488,33 @@ export interface RuntimeOptions {
   canReach?: (url: string) => boolean | Promise<boolean>;
 }
 
-export type RuntimeHost = ClientTransport & { dispose(): Promise<void> };
+/**
+ * The host as one client behind a channel sees it: a page's port, an
+ * extension page, a WebSocket. `serveWire` from `@pi-web/protocol` serves
+ * it over anything that carries messages.
+ *
+ * It gets the events meant for it: a tool invocation only when it provides
+ * the tool, a task's progress only while it waits for that task, and every
+ * other event. A provider whose tools another connection provides is refused
+ * to it with `FORBIDDEN`.
+ */
+export interface HostConnection extends ClientTransport {
+  /**
+   * The client is gone: the tools it provides are withdrawn, the tasks it
+   * waits for are cancelled, and its events stop. Its runs go on. A second
+   * call does nothing.
+   */
+  close(): void;
+}
+
+/**
+ * A runtime host. Its own `request` and `subscribe` serve a client in the
+ * same context, which sees every event; `connect` serves one client behind
+ * a channel.
+ */
+export interface RuntimeHost extends ClientTransport {
+  /** A transport for one more client, with the rules of {@link HostConnection}. */
+  connect(): HostConnection;
+  /** Stop every run and task, and refuse every later command. */
+  dispose(): Promise<void>;
+}
