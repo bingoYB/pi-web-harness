@@ -97,7 +97,179 @@ function runId(result: unknown) {
 /** How many providers a command may name. The host's check allows as many. */
 const MAX_PROVIDERS = 16;
 
-export function createClient(transport: ClientTransport) {
+/**
+ * An application's side of a harness: the commands it sends to the host, and
+ * the events it hears back. `createClient` makes one over a transport, and
+ * every adapter hands one out.
+ */
+export interface HarnessClient {
+  /**
+   * Every event the host sends, as it arrives: changes to any session,
+   * progress of tasks, and notices such as `providers.changed`. To follow
+   * one session, `sessions.subscribe` is easier: it keeps the state for you.
+   */
+  subscribe(listener: (event: HarnessEvent) => void): () => void;
+  /** The protocol versions and optional features of the host. */
+  hello(): Promise<HostInfo>;
+  sessions: {
+    create(): Promise<Session>;
+    get(sessionId: string): Promise<Session>;
+    /** Sessions without their messages, newest first, a page at a time. */
+    list(options?: { limit?: number; cursor?: string }): Promise<SessionPage>;
+    rename(sessionId: string, title: string): Promise<void>;
+    /** Removes the session and its history. Rejects with `SESSION_BUSY` while it has an active run. */
+    delete(sessionId: string): Promise<void>;
+    /**
+     * Follow one session. The listener gets the session after every change,
+     * starting with a snapshot. Events arrive as small changes. When one is
+     * missed, the client loads a snapshot and carries on from there, so the
+     * session it reports is always a state the host had. Returns the function
+     * that stops following.
+     */
+    subscribe(
+      sessionId: string,
+      listener: (update: SessionUpdate) => void,
+      onError?: (error: unknown) => void,
+    ): () => void;
+  };
+  approvals: {
+    /**
+     * Answer a tool call that waits for the user. It is in `run.approvals`
+     * of the session. `remember: "session"` allows the tool for the rest of
+     * the session.
+     */
+    resolve(
+      approvalId: string,
+      decision: "allow" | "deny",
+      options?: { remember?: "session" },
+    ): Promise<void>;
+  };
+  tools: {
+    /**
+     * Offer tools that run in this client, for as long as it is connected.
+     * Returns the function that stops it. Await its `ready` to learn whether
+     * the host accepted them.
+     */
+    provide(tools: ClientTool[]): StopProviding;
+  };
+  runs: {
+    /** Start a run in a session, or give input to the one that is going. Resolves to the run's id. */
+    start(input: {
+      sessionId: string;
+      /** Text, or a structured input such as an action on generated interface. */
+      input: RunInput;
+      requestId?: string;
+      /** One of the user's models. Omit to run on the host's default model. */
+      model?: ModelRef;
+      /** What this client can draw of A2UI. Omit, and the answer is text. */
+      a2ui?: A2uiCapabilities;
+      /** Images that go with the input, for a model that reads images. */
+      images?: ImageInput[];
+      /** Whose tools the run uses when several clients provide one of the same name. Default: this client's. */
+      toolProviders?: string[];
+      /**
+       * When the session is running: `"steer"` (default) hands the input to
+       * that run, `"follow-up"` hands it over once the run would end, and
+       * `"reject"` fails with `SESSION_BUSY`. The id returned is then the id
+       * of the run that took the input.
+       */
+      whenBusy?: "steer" | "follow-up" | "reject";
+      /**
+       * How much the model reasons before it answers. Omit for the host's
+       * default. A model that does not reason is asked for none. Input a
+       * running run takes keeps that run's level.
+       */
+      thinkingLevel?: ThinkingLevel;
+    }): Promise<{ id: string }>;
+    /**
+     * Go on after an interrupted run, in a new run. `decisions` says, for
+     * each tool call of that run whose status is `"unknown"`, whether the
+     * model is asked to run it again (`"retry"`) or to treat it as failed
+     * (`"fail"`). The harness never repeats such a call by itself.
+     */
+    resume(input: {
+      sessionId: string;
+      decisions?: Record<string, "retry" | "fail">;
+      requestId?: string;
+      model?: ModelRef;
+      a2ui?: A2uiCapabilities;
+      toolProviders?: string[];
+      /** Omit for the host's default. The level of the interrupted run is not kept. */
+      thinkingLevel?: ThinkingLevel;
+    }): Promise<{ id: string }>;
+    cancel(runId: string): Promise<void>;
+  };
+  attachments: {
+    /** The content of an image that a message names, in base64. */
+    get(sessionId: string, attachmentId: string): Promise<Attachment>;
+  };
+  tasks: {
+    list(): Promise<TaskInfo[]>;
+    /**
+     * Run a task registered at the host. Pass its name, or its definition to
+     * get typed input and output. Only the name is sent.
+     */
+    run<TInput = unknown, TOutput = unknown>(
+      task: string | TaskRef<TInput, TOutput>,
+      ...args: TaskArgs<TInput>
+    ): Promise<TaskResult<TOutput>>;
+    /** A function that runs one task: `const translate = client.tasks.bind(translateTask)`. */
+    bind<TInput = unknown, TOutput = unknown>(
+      task: string | TaskRef<TInput, TOutput>,
+    ): (...args: TaskArgs<TInput>) => Promise<TaskResult<TOutput>>;
+  };
+  /**
+   * The model providers the user configured. A host needs a provider registry
+   * for these. Without one they reject with `PROVIDERS_UNAVAILABLE`.
+   */
+  providers: {
+    list(): Promise<ProviderInfo[]>;
+    /** Create a provider, or replace the one with the same id. Its key is kept. */
+    put(provider: ProviderProfile): Promise<ProviderInfo>;
+    /** Also removes the provider's key. */
+    delete(providerId: string): Promise<void>;
+    /** Store the provider's API key. It can be replaced or cleared, never read back. */
+    setCredential(providerId: string, apiKey: string): Promise<void>;
+    clearCredential(providerId: string): Promise<void>;
+    /**
+     * Check that the provider can be used from the host. With `modelId` the
+     * test is a real completion of a few tokens. Without it the endpoint
+     * lists its models. A failed test resolves with the reason.
+     */
+    test(providerId: string, modelId?: string): Promise<ProbeResult>;
+  };
+  models: {
+    /** The models a run can name. Empty on a host that runs one fixed model. */
+    list(options?: {
+      providerId?: string;
+      refresh?: boolean;
+    }): Promise<ModelInfo[]>;
+    /** The model that runs and tasks use when they name none. */
+    getDefault(): Promise<ModelRef | null>;
+    setDefault(model: ModelRef | null): Promise<void>;
+  };
+  memory: {
+    put(entry: MemoryEntry): Promise<void>;
+    delete(scope: string, id: string): Promise<void>;
+    search(
+      scope: string,
+      query?: string,
+      tags?: string[],
+    ): Promise<MemoryEntry[]>;
+  };
+  storage: {
+    /** How much of the origin's storage is in use, as far as the browser says. */
+    usage(): Promise<StorageUsage>;
+    /**
+     * Ask the browser not to evict the stored data under storage pressure.
+     * Some browsers ask the user. Resolves to whether it was granted.
+     */
+    persist(): Promise<boolean>;
+  };
+}
+
+/** A client that sends its commands over `transport`. */
+export function createClient(transport: ClientTransport): HarnessClient {
   const send = (command: Unversioned) =>
     transport.request({ v: PROTOCOL_VERSION, ...command } as Command);
   const get = async (sessionId: string) =>
@@ -117,10 +289,6 @@ export function createClient(transport: ClientTransport) {
         }
       : {};
   };
-  /**
-   * Run a task registered at the host. Pass its name, or its definition to get
-   * typed input and output. Only the name is sent.
-   */
   async function runTask<TInput = unknown, TOutput = unknown>(
     task: string | TaskRef<TInput, TOutput>,
     ...[input, options]: TaskArgs<TInput>
@@ -163,16 +331,10 @@ export function createClient(transport: ClientTransport) {
     }
   }
   return {
-    /**
-     * Every event the host sends, as it arrives: changes to any session,
-     * progress of tasks, and notices such as `providers.changed`. To follow
-     * one session, `sessions.subscribe` is easier: it keeps the state for you.
-     */
-    subscribe(listener: (event: HarnessEvent) => void) {
+    subscribe(listener) {
       return transport.subscribe(listener);
     },
-    /** The protocol versions and optional features of the host. */
-    async hello(): Promise<HostInfo> {
+    async hello() {
       const info = await send({ type: "hello" });
       if (!isHostInfo(info))
         throw new HarnessError("BAD_RESPONSE", "Invalid host description");
@@ -181,33 +343,19 @@ export function createClient(transport: ClientTransport) {
     sessions: {
       create: async () => session(await send({ type: "session.create" })),
       get,
-      /** Sessions without their messages, newest first, a page at a time. */
-      async list(
-        options: { limit?: number; cursor?: string } = {},
-      ): Promise<SessionPage> {
+      async list(options = {}) {
         const page = await send({ type: "session.list", ...options });
         if (!isSessionPage(page))
           throw new HarnessError("BAD_RESPONSE", "Invalid session list");
         return page;
       },
-      async rename(sessionId: string, title: string) {
+      async rename(sessionId, title) {
         await send({ type: "session.rename", sessionId, title });
       },
-      /** Removes the session and its history. Rejects with `SESSION_BUSY` while it has an active run. */
-      async delete(sessionId: string) {
+      async delete(sessionId) {
         await send({ type: "session.delete", sessionId });
       },
-      /**
-       * Follow one session. The listener gets the session after every change,
-       * starting with a snapshot. Events arrive as small changes. When one is
-       * missed, the client loads a snapshot and carries on from there, so the
-       * session it reports is always a state the host had.
-       */
-      subscribe(
-        sessionId: string,
-        listener: (update: SessionUpdate) => void,
-        onError?: (error: unknown) => void,
-      ) {
+      subscribe(sessionId, listener, onError) {
         let state: Session | undefined;
         let active = true;
         let loading = false;
@@ -299,16 +447,7 @@ export function createClient(transport: ClientTransport) {
       },
     },
     approvals: {
-      /**
-       * Answer a tool call that waits for the user. It is in `run.approvals`
-       * of the session. `remember: "session"` allows the tool for the rest of
-       * the session.
-       */
-      async resolve(
-        approvalId: string,
-        decision: "allow" | "deny",
-        options: { remember?: "session" } = {},
-      ) {
+      async resolve(approvalId, decision, options = {}) {
         await send({
           type: "approval.resolve",
           approvalId,
@@ -318,45 +457,14 @@ export function createClient(transport: ClientTransport) {
       },
     },
     tools: {
-      /**
-       * Offer tools that run in this client, for as long as it is connected.
-       * Returns the function that stops it. Await its `ready` to learn whether
-       * the host accepted them.
-       */
-      provide(tools: ClientTool[]) {
+      provide(tools) {
         const provision = provideTools(transport, tools);
         provisions.add(provision);
         return provision;
       },
     },
     runs: {
-      async start(input: {
-        sessionId: string;
-        /** Text, or a structured input such as an action on generated interface. */
-        input: RunInput;
-        requestId?: string;
-        /** One of the user's models. Omit to run on the host's default model. */
-        model?: ModelRef;
-        /** What this client can draw of A2UI. Omit, and the answer is text. */
-        a2ui?: A2uiCapabilities;
-        /** Images that go with the input, for a model that reads images. */
-        images?: ImageInput[];
-        /** Whose tools the run uses when several clients provide one of the same name. Default: this client's. */
-        toolProviders?: string[];
-        /**
-         * When the session is running: `"steer"` (default) hands the input to
-         * that run, `"follow-up"` hands it over once the run would end, and
-         * `"reject"` fails with `SESSION_BUSY`. The id returned is then the id
-         * of the run that took the input.
-         */
-        whenBusy?: "steer" | "follow-up" | "reject";
-        /**
-         * How much the model reasons before it answers. Omit for the host's
-         * default. A model that does not reason is asked for none. Input a
-         * running run takes keeps that run's level.
-         */
-        thinkingLevel?: ThinkingLevel;
-      }) {
+      async start(input) {
         return runId(
           await send({
             type: "run.start",
@@ -366,22 +474,7 @@ export function createClient(transport: ClientTransport) {
           }),
         );
       },
-      /**
-       * Go on after an interrupted run, in a new run. `decisions` says, for
-       * each tool call of that run whose status is `"unknown"`, whether the
-       * model is asked to run it again (`"retry"`) or to treat it as failed
-       * (`"fail"`). The harness never repeats such a call by itself.
-       */
-      async resume(input: {
-        sessionId: string;
-        decisions?: Record<string, "retry" | "fail">;
-        requestId?: string;
-        model?: ModelRef;
-        a2ui?: A2uiCapabilities;
-        toolProviders?: string[];
-        /** Omit for the host's default. The level of the interrupted run is not kept. */
-        thinkingLevel?: ThinkingLevel;
-      }) {
+      async resume(input) {
         return runId(
           await send({
             type: "run.resume",
@@ -391,13 +484,12 @@ export function createClient(transport: ClientTransport) {
           }),
         );
       },
-      async cancel(runId: string) {
+      async cancel(runId) {
         await send({ type: "run.cancel", runId });
       },
     },
     attachments: {
-      /** The content of an image that a message names, in base64. */
-      async get(sessionId: string, attachmentId: string): Promise<Attachment> {
+      async get(sessionId, attachmentId) {
         const file = await send({
           type: "attachment.get",
           sessionId,
@@ -409,55 +501,43 @@ export function createClient(transport: ClientTransport) {
       },
     },
     tasks: {
-      async list(): Promise<TaskInfo[]> {
+      async list() {
         const list = await send({ type: "task.list" });
         if (!Array.isArray(list) || !list.every(isTaskInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid task list");
         return list;
       },
       run: runTask,
-      /** A function that runs one task: `const translate = client.tasks.bind(translateTask)`. */
       bind<TInput = unknown, TOutput = unknown>(
         task: string | TaskRef<TInput, TOutput>,
       ) {
-        return (...args: TaskArgs<TInput>) => runTask(task, ...args);
+        return (...args: TaskArgs<TInput>) =>
+          runTask<TInput, TOutput>(task, ...args);
       },
     },
-    /**
-     * The model providers the user configured. A host needs a provider registry
-     * for these. Without one they reject with `PROVIDERS_UNAVAILABLE`.
-     */
     providers: {
-      async list(): Promise<ProviderInfo[]> {
+      async list() {
         const list = await send({ type: "provider.list" });
         if (!Array.isArray(list) || !list.every(isProviderInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid provider list");
         return list;
       },
-      /** Create a provider, or replace the one with the same id. Its key is kept. */
-      async put(provider: ProviderProfile): Promise<ProviderInfo> {
+      async put(provider) {
         const saved = await send({ type: "provider.put", provider });
         if (!isProviderInfo(saved))
           throw new HarnessError("BAD_RESPONSE", "Invalid provider");
         return saved;
       },
-      /** Also removes the provider's key. */
-      async delete(providerId: string) {
+      async delete(providerId) {
         await send({ type: "provider.delete", providerId });
       },
-      /** Store the provider's API key. It can be replaced or cleared, never read back. */
-      async setCredential(providerId: string, apiKey: string) {
+      async setCredential(providerId, apiKey) {
         await send({ type: "credential.set", providerId, apiKey });
       },
-      async clearCredential(providerId: string) {
+      async clearCredential(providerId) {
         await send({ type: "credential.clear", providerId });
       },
-      /**
-       * Check that the provider can be used from the host. With `modelId` the
-       * test is a real completion of a few tokens. Without it the endpoint
-       * lists its models. A failed test resolves with the reason.
-       */
-      async test(providerId: string, modelId?: string): Promise<ProbeResult> {
+      async test(providerId, modelId) {
         const result = await send({
           type: "provider.test",
           providerId,
@@ -469,34 +549,30 @@ export function createClient(transport: ClientTransport) {
       },
     },
     models: {
-      /** The models a run can name. Empty on a host that runs one fixed model. */
-      async list(
-        options: { providerId?: string; refresh?: boolean } = {},
-      ): Promise<ModelInfo[]> {
+      async list(options = {}) {
         const list = await send({ type: "model.list", ...options });
         if (!Array.isArray(list) || !list.every(isModelInfo))
           throw new HarnessError("BAD_RESPONSE", "Invalid model list");
         return list;
       },
-      /** The model that runs and tasks use when they name none. */
-      async getDefault(): Promise<ModelRef | null> {
+      async getDefault() {
         const model = await send({ type: "model.default" });
         if (model !== null && !isModelRef(model))
           throw new HarnessError("BAD_RESPONSE", "Invalid default model");
         return model;
       },
-      async setDefault(model: ModelRef | null) {
+      async setDefault(model) {
         await send({ type: "model.setDefault", model });
       },
     },
     memory: {
-      async put(entry: MemoryEntry) {
+      async put(entry) {
         await send({ type: "memory.put", entry });
       },
-      async delete(scope: string, id: string) {
+      async delete(scope, id) {
         await send({ type: "memory.delete", scope, id });
       },
-      async search(scope: string, query = "", tags: string[] = []) {
+      async search(scope, query = "", tags = []) {
         const entries = await send({
           type: "memory.search",
           scope,
@@ -509,21 +585,15 @@ export function createClient(transport: ClientTransport) {
       },
     },
     storage: {
-      /** How much of the origin's storage is in use, as far as the browser says. */
-      async usage(): Promise<StorageUsage> {
+      async usage() {
         const usage = await send({ type: "storage.usage" });
         if (!isStorageUsage(usage))
           throw new HarnessError("BAD_RESPONSE", "Invalid storage usage");
         return usage;
       },
-      /**
-       * Ask the browser not to evict the stored data under storage pressure.
-       * Some browsers ask the user. Resolves to whether it was granted.
-       */
-      async persist(): Promise<boolean> {
+      async persist() {
         return (await send({ type: "storage.persist" })) === true;
       },
     },
   };
 }
-export type HarnessClient = ReturnType<typeof createClient>;
