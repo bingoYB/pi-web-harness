@@ -490,7 +490,8 @@ export interface RuntimeOptions {
 
 /**
  * The host as one client behind a channel sees it: a page's port, an
- * extension page, a WebSocket.
+ * extension page, a WebSocket. `serveWire` from `@pi-web/protocol` serves
+ * it over anything that carries messages.
  *
  * It gets the events meant for it: a tool invocation only when it provides
  * the tool, a task's progress only while it waits for that task, and every

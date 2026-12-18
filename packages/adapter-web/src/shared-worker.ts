@@ -1,6 +1,6 @@
 import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
-import type { Command } from "@pi-web/protocol";
+import { serveWire } from "@pi-web/protocol";
 import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import { LOCK_PREFIX, type PortLike, record } from "./worker-wire.js";
 
@@ -47,44 +47,25 @@ export function startSharedWorkerHost(
   function attach(port: PortLike) {
     // The host's rules for one client: which events reach it, which tools it owns.
     const connection = host.connect();
-    const post = (message: unknown) => {
-      if (!ports.has(port)) return;
+    const wire = serveWire(connection, (message) => {
       try {
         port.postMessage(message);
       } catch {
         detach();
       }
-    };
+    });
     ports.set(port, detach);
-    connection.subscribe((event) => post({ type: "event", event }));
 
     function detach() {
       if (!ports.delete(port)) return;
       port.onmessage = null;
+      wire.close();
       // What the page provided, and what it was waiting for, goes with it. Its runs do not.
       connection.close();
       try {
         port.close();
       } catch {
         // Already closed.
-      }
-    }
-
-    async function serve(id: string, command: Command) {
-      try {
-        // The host checks the command, and tells a page from another release so.
-        post({ type: "result", id, value: await connection.request(command) });
-      } catch (error) {
-        post({
-          type: "failure",
-          id,
-          code:
-            record(error) && typeof error.code === "string"
-              ? error.code
-              : "HOST_ERROR",
-          message:
-            error instanceof Error ? error.message : "Host request failed",
-        });
       }
     }
 
@@ -100,8 +81,7 @@ export function startSharedWorkerHost(
             .catch(() => undefined);
         return;
       }
-      if (data.type === "request" && typeof data.id === "string")
-        void serve(data.id, data.command as Command);
+      wire.receive(data);
     };
     port.start?.();
   }

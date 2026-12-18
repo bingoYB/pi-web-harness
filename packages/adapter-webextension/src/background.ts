@@ -5,6 +5,7 @@ import {
   type Command,
   HarnessError,
   isCommand,
+  serveWire,
 } from "@pi-web/protocol";
 import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import {
@@ -271,17 +272,15 @@ export function startExtensionHost(
       },
     };
 
-    const post = (message: unknown) => {
-      if (!ports.has(port)) return;
+    const wire = serveWire(transport, (message) => {
       try {
         port.postMessage(message);
       } catch {
         // A panel may close between a persisted write and its notification.
         detach();
       }
-    };
+    });
     ports.set(port, detach);
-    transport.subscribe((event) => post({ type: "event", event }));
     if (restricted)
       content.set(port, { tabId: sender?.tab?.id, close: detach });
 
@@ -290,35 +289,13 @@ export function startExtensionHost(
       content.delete(port);
       port.onMessage.removeListener(onMessage);
       port.onDisconnect.removeListener(detach);
+      wire.close();
       // What this connection provided is gone with it, and a task result has
       // nowhere to go once its page is gone, so the host stops paying for it.
       connection.close();
     }
 
-    async function onMessage(message: unknown) {
-      if (
-        !record(message) ||
-        message.type !== "request" ||
-        typeof message.id !== "string"
-      )
-        return;
-      const { id } = message;
-      try {
-        const value = await transport.request(message.command as Command);
-        post({ type: "result", id, value });
-      } catch (error) {
-        post({
-          type: "failure",
-          id,
-          code:
-            record(error) && typeof error.code === "string"
-              ? error.code
-              : "HOST_ERROR",
-          message:
-            error instanceof Error ? error.message : "Host request failed",
-        });
-      }
-    }
+    const onMessage = (message: unknown) => wire.receive(message);
     port.onMessage.addListener(onMessage);
     port.onDisconnect.addListener(detach);
   }

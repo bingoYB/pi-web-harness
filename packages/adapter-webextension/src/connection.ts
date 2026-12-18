@@ -1,18 +1,6 @@
 import { createClient, type StopProviding } from "@pi-web/client";
-import {
-  type ClientTransport,
-  type Command,
-  HarnessError,
-  type HarnessEvent,
-  isHarnessEvent,
-  PROTOCOL_VERSION,
-} from "@pi-web/protocol";
+import { connectWire, HarnessError, PROTOCOL_VERSION } from "@pi-web/protocol";
 import { extensionApi, record } from "./wire.js";
-
-type Pending = {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
-};
 
 export interface ConnectOptions {
   /**
@@ -31,8 +19,8 @@ export interface ConnectOptions {
  * extension page and the client of a content script.
  */
 export function connect(name: string, options: ConnectOptions = {}) {
-  const pending = new Map<string, Pending>();
-  const listeners = new Set<(event: HarnessEvent) => void>();
+  // A request opens the port if it is not open. A port that cannot be opened rejects the request.
+  const wire = connectWire((message) => open().postMessage(message));
   const sessions = new Map<string, number>();
   /** Tools this page provides. A worker that started anew has forgotten them. */
   const provisions = new Set<StopProviding>();
@@ -42,10 +30,6 @@ export function connect(name: string, options: ConnectOptions = {}) {
   let closed = false;
   let connectedBefore = false;
   let waitingForVisible = false;
-
-  function emit(event: HarnessEvent) {
-    for (const listener of listeners) listener(event);
-  }
 
   const hidden = () =>
     Boolean(options.content) &&
@@ -92,7 +76,7 @@ export function connect(name: string, options: ConnectOptions = {}) {
   function orphaned() {
     closed = true;
     clearTimeout(reconnectTimer);
-    rejectPending("The extension was updated or removed. Reload the page.");
+    wire.disconnected("The extension was updated or removed. Reload the page.");
     return new HarnessError(
       "DISCONNECTED",
       "The extension was updated or removed. Reload the page.",
@@ -108,22 +92,7 @@ export function connect(name: string, options: ConnectOptions = {}) {
     next.onMessage.addListener((message: unknown) => {
       if (port !== next || !record(message)) return;
       backoff = 100;
-      if (message.type === "event" && isHarnessEvent(message.event)) {
-        emit(message.event);
-        return;
-      }
-      if (typeof message.id !== "string") return;
-      const call = pending.get(message.id);
-      if (!call) return;
-      if (message.type === "result") {
-        pending.delete(message.id);
-        call.resolve(message.value);
-      } else if (message.type === "failure") {
-        pending.delete(message.id);
-        call.reject(
-          new HarnessError(String(message.code), String(message.message)),
-        );
-      }
+      wire.receive(message);
     });
     next.onDisconnect.addListener(() => {
       // Chrome reports why in `lastError`, Firefox on the port.
@@ -132,7 +101,7 @@ export function connect(name: string, options: ConnectOptions = {}) {
         (next as { error?: { message?: string } }).error?.message;
       if (port !== next) return;
       port = undefined;
-      rejectPending(message ?? "Extension host disconnected");
+      wire.disconnected(message ?? "Extension host disconnected");
       if (options.content && !extensionApi()?.runtime?.id) orphaned();
       else scheduleReconnect();
     });
@@ -141,7 +110,8 @@ export function connect(name: string, options: ConnectOptions = {}) {
         void provision.announce().catch(() => undefined);
       // Requests in flight may have committed before disconnect. Never replay a command.
       for (const sessionId of sessions.keys()) {
-        void request({ v: PROTOCOL_VERSION, type: "session.get", sessionId })
+        void wire
+          .request({ v: PROTOCOL_VERSION, type: "session.get", sessionId })
           .then((snapshot) => {
             if (port !== next || !record(snapshot)) return;
             const event = {
@@ -150,7 +120,8 @@ export function connect(name: string, options: ConnectOptions = {}) {
               sequence: snapshot.sequence,
               snapshot,
             };
-            if (isHarnessEvent(event)) emit(event);
+            // Delivered like an event from the host, and checked like one.
+            wire.receive({ type: "event", event });
           })
           .catch(() => {
             /* A session can be absent or the worker can restart again. */
@@ -161,36 +132,7 @@ export function connect(name: string, options: ConnectOptions = {}) {
     return next;
   }
 
-  function rejectPending(message: string) {
-    const error = new HarnessError("DISCONNECTED", message);
-    for (const call of pending.values()) call.reject(error);
-    pending.clear();
-  }
-
-  function request(command: Command): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      const current = open();
-      const id = crypto.randomUUID();
-      pending.set(id, { resolve, reject });
-      try {
-        current.postMessage({ type: "request", id, command });
-      } catch (error) {
-        pending.delete(id);
-        reject(error);
-      }
-    });
-  }
-
-  const transport: ClientTransport = {
-    request,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-  const client = createClient(transport);
+  const client = createClient(wire);
   const subscribe = client.sessions.subscribe;
   client.sessions.subscribe = (sessionId, listener, onError) => {
     sessions.set(sessionId, (sessions.get(sessionId) ?? 0) + 1);
@@ -234,13 +176,12 @@ export function connect(name: string, options: ConnectOptions = {}) {
       if (waitingForVisible)
         document.removeEventListener("visibilitychange", onVisible);
       waitingForVisible = false;
-      rejectPending("Extension client was disconnected");
+      wire.disconnected("Extension client was disconnected");
       const current = port;
       port = undefined;
       current?.disconnect();
       sessions.clear();
       provisions.clear();
-      listeners.clear();
     },
   });
 }
