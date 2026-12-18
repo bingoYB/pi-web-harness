@@ -50,10 +50,10 @@ Or as an element:
 
 The options are those of `Chat`, described in
 [`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `messages`,
-`theme`, `features`, `media`, `suggestions`, `defaultOpen`, `onOpenChange`,
-`onStateChange`, `providerKinds` and `requestAccess`. `renderers` and `slots`
-are functions that fill an element, described below. The custom properties and
-parts for theming are the same too.
+`theme`, `tokens`, `features`, `media`, `suggestions`, `defaultOpen`,
+`onOpenChange`, `onStateChange`, `providerKinds` and `requestAccess`.
+`renderers` and `slots` are functions that fill an element, described below.
+The [design tokens](../ui-react#making-it-yours) and parts are the same too.
 
 ## Your own tool cards, without React
 

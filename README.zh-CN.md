@@ -105,13 +105,13 @@ pnpm dev:web
 
 ![助手在替换 JSON 输入之前先询问：标题为“允许‘替换输入’吗？”的确认框写明是哪个工具的哪个输入框、多少个字符换成多少个字符、新内容的开头，并提供“允许”和“不允许”。](./docs/images/toolbox-approval.zh-CN.webp)
 
-Provider 是对话应用里的一个页面。连接测试会列出端点的模型，密钥保存后不再显示：
+Provider 是对话应用里的一个页面。连接测试会列出端点的模型，用户可以写明每个模型能做什么，密钥保存后不再显示：
 
-<img src="./docs/images/toolbox-settings.zh-CN.webp" width="420" alt="对话应用的设置页：名为“示例服务”的 Provider，地址 https://api.example.com/v1，OpenAI 兼容，密钥已保存，连接测试通过并找到两个模型。">
+<img src="./docs/images/toolbox-settings.zh-CN.webp" width="420" alt="对话应用的设置页：名为“示例服务”的 Provider，地址 https://api.example.com/v1，OpenAI 兼容，密钥已保存，连接测试找到两个模型，下方是第一个模型的能力：能否读图片、能否先思考再回答，以及单次回复上限。">
 
 工具站和对话应用跟随系统主题，也可以手动选择：
 
-![深色主题下的工具站：颜色转换工具显示一种绿色的深浅变化，助手用 Markdown 回答它的对比度。](./docs/images/toolbox-dark.zh-CN.webp)
+![深色主题下的工具站：颜色转换工具显示一种蓝色的深浅变化，助手用 Markdown 回答它的对比度。](./docs/images/toolbox-dark.zh-CN.webp)
 
 这些截图由 `pnpm screenshots` 生成：它用离线演示模型驱动构建好的示例。示例服务的应答由脚本自己给出，不会访问网络。
 
@@ -236,15 +236,15 @@ chat.send("总结这个页面");
 ```
 
 ```css
-/* 颜色、字体和圆角通过自定义属性穿过 shadow 边界。 */
+/* 设计 token 以自定义属性的形式穿过 shadow 边界。`tokens` 选项可以在代码里设置同样的值。 */
 .assistant {
-  --pi-color-accent: #7a3fb1;
-  --pi-radius: 14px;
+  --pi-color-accent: #7048e8;
+  --pi-radius: 12px;
 }
 ```
 
 也可以基于 Hook 自行实现 UI：`useSessions`、`useChat`、`useSession`、`useProviders` 和 `useModels`。
-完整的选项、自定义属性和部件列表见 [packages/ui-react](./packages/ui-react)。
+完整的选项、设计 token 和部件列表见 [packages/ui-react](./packages/ui-react)。
 
 ### 生成式界面
 

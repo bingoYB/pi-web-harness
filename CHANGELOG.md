@@ -15,6 +15,9 @@ then, anything may change between minor versions.
 
 ### Fixed
 
+- The transcript stays at its end while it follows the conversation and
+  something grows after it was drawn, such as Markdown that loads on demand or
+  an image. It stopped a few lines short before.
 - A tool call that waited for the user's answer said "Running" in the chat,
   because the host marks a call as started before it asks. While the approval
   prompt asks about it, the call says "Waiting for your answer" (message
@@ -52,6 +55,19 @@ then, anything may change between minor versions.
 
 ### Changed
 
+- The chat has a plainer, softer look, like most chat apps: neutral greys and
+  a blue accent; the user's messages in accent bubbles on the right and the
+  assistant's in grey bubbles on the left, with the steps of one answer kept
+  together; a tool call as one quiet line that opens; the composer in one
+  rounded box with round send and stop buttons; an empty conversation's note
+  and suggestions in the middle; and the question before a tool call as a
+  card with its title inside, pale red when the call is destructive. Every
+  colour default changed, and the radius is 8px (it was 10px).
+  `--pi-color-user` is now the fill of the user's messages, and their text is
+  the new `--pi-color-on-user`: a page that set `--pi-color-user` to a light
+  colour sets `--pi-color-on-user` as well. The standalone
+  `provider-settings.css` reads the same tokens, and the web example uses the
+  same palette. The chat's first load is 92.8 kB gzip, and its budget 93.0 kB.
 - `HostTool` is a pi `AgentTool` whose `execute` takes an optional fifth
   argument. Every `AgentTool` is still a `HostTool`, and a `HostTool` is still
   an `AgentTool`.
@@ -173,6 +189,17 @@ then, anything may change between minor versions.
 
 ### Added
 
+- Design tokens for the chat. The `tokens` option of `Chat`, `ChatView` and
+  `mountChat`, typed as `ChatTokens`, sets colours, type, radius, spacing and
+  sizes from code, and `tokenStyle` turns tokens into custom properties for an
+  element of the application's own. Each token is also a `--pi-*` custom
+  property, as before. New ones: `colorHover`, `colorAccentSoft`,
+  `colorOnUser`, `colorAssistant` (`transparent` draws the assistant's
+  messages without a bubble), `colorDangerSoft`, `lineHeight`, `radiusSmall`,
+  `radiusLarge`, `space` (the unit of every gap and padding), `shadow`,
+  `sidebarWidth`, `windowWidth` and `windowHeight`. Colours that are mixed
+  from others follow them, so one accent recolours the user's messages, the
+  selected session and the focus glow.
 - A host tool knows which session and run called it: its `execute` gets a
   fifth argument, `{ sessionId, runId, data }`. `data` holds the application's
   own JSON values for the session under keys it chooses, such as the filters
@@ -248,6 +275,9 @@ then, anything may change between minor versions.
 - Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
   and `pnpm screenshots`, which retakes them from the built web example with
   the offline demo model, at a fixed size, clock and time zone, as WebP.
+  `@pi-web/ui-react`'s README shows the chat on its own: an empty
+  conversation, an answer, the question before a tool, the dark theme, the
+  chat restyled with custom properties, and the settings.
 - Browser checks of the example tool site: the tools the page provides, the
   question before each change, a no that changes nothing, the undo, a reload,
   the settings, theme and language, the keyboard, axe on the whole page in

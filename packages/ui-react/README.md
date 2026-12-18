@@ -19,6 +19,36 @@ do not change it and its styles do not change your page. It uses your
 application's React. For an application without React, see
 [`@pi-web/chat`](../chat).
 
+## What it looks like
+
+These are the chat in Pi Toolbox, the [web example](../../examples/web). The
+site sets the note, suggestions and placeholder of an empty conversation, and
+adds a "Tools used" line and a close button through `slots`. Everything else is
+the chat's own default look.
+
+<table>
+  <tr valign="top">
+    <td width="33%"><img src="../../docs/images/chat-empty.en.webp" width="260" alt="An empty conversation: a header with a menu button, the title Assistant, the status Ready, and buttons to close, start a new chat and open the settings; in the middle, the site's note on what the assistant can do and two rounded suggestion buttons; at the bottom, the composer in a rounded box with an image button and a round send button."></td>
+    <td width="33%"><img src="../../docs/images/chat-conversation.en.webp" width="260" alt="A conversation: the user's question in a blue bubble on the right; on the left, grey bubbles for a read_tool call marked Done and for an answer in Markdown with a heading, a list, inline code and a code block with a Copy button; then the token counts of the run."></td>
+    <td width="33%"><img src="../../docs/images/chat-approval.en.webp" width="260" alt="A tool call waiting for the user: the set_input call is marked Waiting for your answer, and a question titled Allow “Replace the input”? names the tool, the target and the consequence, keeps the arguments behind a disclosure, and offers Allow, filled red as a destructive action, and Don't allow, on a pale red card. The composer offers a round stop button while the run goes on."></td>
+  </tr>
+  <tr valign="top">
+    <td>An empty conversation, with suggestions</td>
+    <td>A tool call, and an answer in Markdown</td>
+    <td>The question before a tool changes the page</td>
+  </tr>
+  <tr valign="top">
+    <td><img src="../../docs/images/chat-dark.en.webp" width="260" alt="The same kind of conversation in the dark theme: a question about a colour's contrast in a blue bubble, a read_tool call and an answer in dark grey bubbles, with a list and a code block of colour values."></td>
+    <td><img src="../../docs/images/chat-restyled.en.webp" width="260" alt="The conversation of the second picture with a purple accent, which the user's bubble, links and send button take, a violet tint on the assistant's bubbles and smaller corners."></td>
+    <td><img src="../../docs/images/toolbox-settings.en.webp" width="260" alt="The settings: a provider named Example at https://api.example.com/v1, OpenAI compatible, key saved, two models found by the connection test, and what the first of them can do."></td>
+  </tr>
+  <tr valign="top">
+    <td>The dark theme</td>
+    <td>The tokens of the example under <a href="#making-it-yours">Making it yours</a></td>
+    <td>The settings, where the user adds a provider</td>
+  </tr>
+</table>
+
 ## Options
 
 | Prop            | Default    | Meaning                                                                                                                                         |
@@ -28,6 +58,7 @@ application's React. For an application without React, see
 | `locale`        | `"auto"`   | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                            |
 | `messages`      |            | Replacements for single labels, by key. See `en` for the keys.                                                                                  |
 | `theme`         | `"auto"`   | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                           |
+| `tokens`        |            | Design tokens: colours, type, radius, spacing and sizes. See [Making it yours](#making-it-yours).                                               |
 | `features`      | all on     | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level. |
 | `renderers`     |            | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                       |
 | `slots`         |            | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                      |
@@ -54,36 +85,72 @@ const chat = useRef<ChatHandle>(null);
 
 ## Making it yours
 
-**Colours, type and shape** are CSS custom properties. Set them on the chat's
-element or on any ancestor.
+**Design tokens** set every colour, size and font of the chat. Pass them with
+the `tokens` option, typed as `ChatTokens`, or set them as CSS custom
+properties on the chat's element or any ancestor. The token `colorAccent` is
+the custom property `--pi-color-accent`, `radiusLarge` is `--pi-radius-large`,
+and so on. Where both are set, the option wins.
+
+```tsx
+<Chat
+  client={client}
+  tokens={{
+    colorAccent: "#7048e8",
+    colorAccentDark: "#b197fc",
+    colorAssistant: "#f3f0ff",
+    radius: "12px",
+  }}
+/>;
+```
 
 ```css
 .assistant {
   height: 36rem;
-  --pi-color-accent: #7a3fb1;
-  --pi-color-accent-dark: #c9a3f0;
-  --pi-radius: 14px;
+  --pi-color-accent: #7048e8;
+  --pi-color-accent-dark: #b197fc;
+  --pi-color-assistant: #f3f0ff;
+  --pi-radius: 12px;
   --pi-font: "Inter", system-ui, sans-serif;
 }
 ```
 
-| Custom property                                                                  | Sets                                                         |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `--pi-color-bg`, `--pi-color-surface`                                            | The window, and its header and sidebar                       |
-| `--pi-color-text`, `--pi-color-muted`, `--pi-color-border`                       | Text, secondary text and lines                               |
-| `--pi-color-accent`, `--pi-color-on-accent`                                      | Buttons, links and focus rings, and the text on the accent   |
-| `--pi-color-danger`                                                              | Errors and destructive actions                               |
-| `--pi-color-user`, `--pi-color-code`                                             | The user's messages, and code blocks                         |
-| `--pi-color-token-string`, `--pi-color-token-number`, `--pi-color-token-keyword` | Code highlighting                                            |
-| `--pi-font`, `--pi-font-mono`, `--pi-font-size`, `--pi-radius`                   | Type and corner radius                                       |
-| `--pi-z-index`                                                                   | The stacking order of the floating window                    |
-| `--pi-max-height`                                                                | How tall an inline chat grows in an element without a height |
+A token whose default differs in the dark theme has a twin for it, with `Dark`
+at the end of its name, or `-dark` at the end of its custom property. The
+colours that are mixed from others follow them: change the accent, and the
+user's messages, the selected session and the focus glow change with it.
 
-Every colour has a twin for the dark theme, with `-dark` at the end of its
-name. For anything the properties do not cover, `::part()` reaches `launcher`,
-`window`, `header`, `sidebar`, `transcript` and `composer`. While a run is
-going the launcher is also `launcher-busy`, and while a tool's question waits
-for the user it is also `launcher-waiting`.
+| Token                                                       | Default, light / dark                                               | Sets                                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `colorBg`                                                   | `#ffffff` / `#1a1b1e`                                               | The window, the header and the composer                              |
+| `colorSurface`                                              | `#f8f9fa` / `#212226`                                               | The sidebar, code headers and the question before a tool call        |
+| `colorHover`                                                | `#f1f3f5` / `#2c2e33`                                               | Buttons and rows under the pointer                                   |
+| `colorText`, `colorMuted`                                   | `#212529` / `#e9ecef`, `#666d75` / `#a1a5ab`                        | Text, and secondary text and icons                                   |
+| `colorBorder`                                               | `#dee2e6` / `#373a40`                                               | Lines and the borders of fields                                      |
+| `colorAccent`, `colorOnAccent`                              | `#1971c2` / `#4dabf7`, `#ffffff` / `#0b1f33`                        | Buttons, links and focus rings, and the text on them                 |
+| `colorAccentSoft`                                           | The accent, 10% / 16% into the background                           | The selected session and provider, and the glow of a focused field   |
+| `colorUser`, `colorOnUser`                                  | The accent and its text. The dark theme keeps the light accent.     | The user's messages                                                  |
+| `colorAssistant`                                            | `#f1f3f5` / `#25262b`                                               | The assistant's messages. `transparent` draws them without a bubble. |
+| `colorCode`                                                 | `#ffffff` / `#141517`                                               | Code blocks and a tool call's arguments and result                   |
+| `colorDanger`, `colorDangerSoft`                            | `#c92a2a` / `#ff8787`, and that 8% / 12% into the background        | Errors and destructive actions, and what is behind them              |
+| `colorTokenString`, `colorTokenNumber`, `colorTokenKeyword` | `#2b7a3b` / `#8ce99a`, `#c2410c` / `#ffc078`, `#7048e8` / `#b197fc` | Code highlighting                                                    |
+| `font`, `fontMono`                                          | The system's fonts                                                  | Text and code                                                        |
+| `fontSize`, `lineHeight`                                    | `14px`, `1.6`                                                       | The size of text, and the height of its lines                        |
+| `radius`                                                    | `8px`                                                               | Buttons, fields and code blocks                                      |
+| `radiusSmall`, `radiusLarge`                                | ¾ of `radius`, twice `radius`                                       | Inline code, and messages, cards, the composer and the window        |
+| `space`                                                     | `4px`                                                               | The unit of every gap and padding: smaller is denser                 |
+| `shadow`                                                    | A soft shadow, darker in the dark theme                             | The floating window, the launcher and the open session list          |
+| `sidebarWidth`                                              | `260px`                                                             | The session list                                                     |
+| `windowWidth`, `windowHeight`                               | `400px`, `640px`                                                    | The floating window, at most                                         |
+| `zIndex`                                                    | `2147483000`                                                        | The stacking order of the floating window                            |
+| `maxHeight`                                                 | `100vh`                                                             | How tall an inline chat grows in an element without a height         |
+
+`tokenStyle(tokens)` gives the same custom properties as a style object, for
+an element of your own, such as one around a `ProviderSettings`.
+
+For anything the tokens do not cover, `::part()` reaches `launcher`, `window`,
+`header`, `sidebar`, `transcript` and `composer`. While a run is going the
+launcher is also `launcher-busy`, and while a tool's question waits for the
+user it is also `launcher-waiting`.
 
 **Labels** come from a catalog in English and Simplified Chinese. Replace any
 of them by key, or pass all of them to add a language.

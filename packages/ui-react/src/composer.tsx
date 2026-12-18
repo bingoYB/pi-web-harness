@@ -121,166 +121,170 @@ export function Composer({
   }
   return (
     <form className="pi-composer" part="composer" onSubmit={submit}>
-      {images.length > 0 && (
-        <ul className="pi-attachments" aria-label={t("composer.attached")}>
-          {images.map((image, at) => {
-            const name = image.name ?? t("image.alt");
-            return (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: images have no identity but their place
-                key={at}
-                data-testid="attached"
-              >
-                <img src={image.url} alt={name} />
-                <button
-                  type="button"
-                  className="pi-icon"
-                  aria-label={t("composer.removeImage", { name })}
-                  title={t("composer.removeImage", { name })}
-                  onClick={() =>
-                    onImages?.(images.filter((one) => one !== image))
-                  }
+      <div className="pi-composer-box">
+        {images.length > 0 && (
+          <ul className="pi-attachments" aria-label={t("composer.attached")}>
+            {images.map((image, at) => {
+              const name = image.name ?? t("image.alt");
+              return (
+                <li
+                  // biome-ignore lint/suspicious/noArrayIndexKey: images have no identity but their place
+                  key={at}
+                  data-testid="attached"
                 >
-                  <CloseIcon />
-                </button>
-              </li>
+                  <img src={image.url} alt={name} />
+                  <button
+                    type="button"
+                    className="pi-icon"
+                    aria-label={t("composer.removeImage", { name })}
+                    title={t("composer.removeImage", { name })}
+                    onClick={() =>
+                      onImages?.(images.filter((one) => one !== image))
+                    }
+                  >
+                    <CloseIcon />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <textarea
+          ref={inputRef}
+          data-testid="prompt"
+          aria-label={t("composer.label")}
+          placeholder={t(
+            running && !disabled
+              ? "composer.placeholderRunning"
+              : "composer.placeholder",
+          )}
+          rows={1}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onPaste={(event) => {
+            const pasted = [...event.clipboardData.files].filter((one) =>
+              IMAGE_TYPES.includes(one.type),
             );
-          })}
-        </ul>
-      )}
-      <textarea
-        ref={inputRef}
-        data-testid="prompt"
-        aria-label={t("composer.label")}
-        placeholder={t(
-          running && !disabled
-            ? "composer.placeholderRunning"
-            : "composer.placeholder",
-        )}
-        rows={1}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onPaste={(event) => {
-          const pasted = [...event.clipboardData.files].filter((one) =>
-            IMAGE_TYPES.includes(one.type),
-          );
-          if (!onImages || !pasted.length) return;
-          event.preventDefault();
-          void attach(pasted);
-        }}
-        onKeyDown={(event) => {
-          // Enter sends. Shift+Enter, and Enter that confirms an input method's choice, do not.
-          if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          )
-            submit(event);
-        }}
-      />
-      <div className="pi-composer-row">
-        {models.length > 0 ? (
-          <label>
-            <span className="pi-sr">{t("composer.model")}</span>
-            <select
-              data-testid="model"
-              disabled={running}
-              value={model}
-              onChange={(event) => onModel(event.target.value)}
-            >
-              <option value="">
-                {defaultModel
-                  ? t("composer.defaultModelNamed", {
-                      model: `${defaultModel.providerId} / ${defaultModel.modelId}`,
-                    })
-                  : t("composer.defaultModel")}
-              </option>
-              {models.map((item) => {
-                const key = modelKey({
-                  providerId: item.providerId,
-                  modelId: item.id,
-                });
-                return (
-                  <option key={key} value={key}>
-                    {item.providerId} / {item.name}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-        ) : (
-          <span className="pi-spacer" />
-        )}
-        {onThinking && (
-          <label data-control="thinking">
-            <span className="pi-sr">{t("composer.thinking")}</span>
-            <select
-              data-testid="thinking"
-              disabled={running}
-              value={thinking}
-              onChange={(event) =>
-                onThinking(event.target.value as ThinkingChoice)
-              }
-            >
-              {THINKING_CHOICES.map((level) => (
-                <option key={level} value={level}>
-                  {t(`thinking.${level || "default"}`)}
+            if (!onImages || !pasted.length) return;
+            event.preventDefault();
+            void attach(pasted);
+          }}
+          onKeyDown={(event) => {
+            // Enter sends. Shift+Enter, and Enter that confirms an input method's choice, do not.
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            )
+              submit(event);
+          }}
+        />
+        <div className="pi-composer-row">
+          {models.length > 0 ? (
+            <label>
+              <span className="pi-sr">{t("composer.model")}</span>
+              <select
+                data-testid="model"
+                disabled={running}
+                value={model}
+                onChange={(event) => onModel(event.target.value)}
+              >
+                <option value="">
+                  {defaultModel
+                    ? t("composer.defaultModelNamed", {
+                        model: `${defaultModel.providerId} / ${defaultModel.modelId}`,
+                      })
+                    : t("composer.defaultModel")}
                 </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {onImages && (
-          <>
-            <input
-              ref={file}
-              type="file"
-              accept={IMAGE_TYPES.join(",")}
-              multiple
-              hidden
-              data-testid="attach-input"
-              onChange={(event) => {
-                const chosen = [...(event.target.files ?? [])];
-                // The same file can be chosen again after it was removed.
-                event.target.value = "";
-                void attach(chosen);
-              }}
-            />
+                {models.map((item) => {
+                  const key = modelKey({
+                    providerId: item.providerId,
+                    modelId: item.id,
+                  });
+                  return (
+                    <option key={key} value={key}>
+                      {item.providerId} / {item.name}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          ) : (
+            <span className="pi-spacer" />
+          )}
+          {onThinking && (
+            <label data-control="thinking">
+              <span className="pi-sr">{t("composer.thinking")}</span>
+              <select
+                data-testid="thinking"
+                disabled={running}
+                value={thinking}
+                onChange={(event) =>
+                  onThinking(event.target.value as ThinkingChoice)
+                }
+              >
+                {THINKING_CHOICES.map((level) => (
+                  <option key={level} value={level}>
+                    {t(`thinking.${level || "default"}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {onImages && (
+            <>
+              <input
+                ref={file}
+                type="file"
+                accept={IMAGE_TYPES.join(",")}
+                multiple
+                hidden
+                data-testid="attach-input"
+                onChange={(event) => {
+                  const chosen = [...(event.target.files ?? [])];
+                  // The same file can be chosen again after it was removed.
+                  event.target.value = "";
+                  void attach(chosen);
+                }}
+              />
+              <button
+                type="button"
+                className="pi-icon"
+                data-testid="attach"
+                aria-label={t("composer.attach")}
+                title={t("composer.attach")}
+                onClick={() => file.current?.click()}
+              >
+                <ImageIcon />
+              </button>
+            </>
+          )}
+          {running && (
             <button
               type="button"
-              className="pi-icon"
-              data-testid="attach"
-              aria-label={t("composer.attach")}
-              title={t("composer.attach")}
-              onClick={() => file.current?.click()}
+              className="pi-button pi-send"
+              data-quiet=""
+              data-testid="cancel"
+              title={t("composer.stop")}
+              onClick={onCancel}
             >
-              <ImageIcon />
+              <StopIcon />
+              <span className="pi-sr">{t("composer.stop")}</span>
             </button>
-          </>
-        )}
-        {running && (
-          <button
-            type="button"
-            className="pi-button"
-            data-quiet=""
-            data-testid="cancel"
-            onClick={onCancel}
-          >
-            <StopIcon />
-            {t("composer.stop")}
-          </button>
-        )}
-        {(!running || !disabled) && (
-          <button
-            type="submit"
-            className="pi-button"
-            data-testid="send"
-            disabled={blocked}
-          >
-            <SendIcon />
-            {t("composer.send")}
-          </button>
-        )}
+          )}
+          {(!running || !disabled) && (
+            <button
+              type="submit"
+              className="pi-button pi-send"
+              data-testid="send"
+              title={t("composer.send")}
+              disabled={blocked}
+            >
+              <SendIcon />
+              <span className="pi-sr">{t("composer.send")}</span>
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

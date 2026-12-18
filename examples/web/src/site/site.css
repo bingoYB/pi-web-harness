@@ -2,21 +2,21 @@
    matches the page without overriding anything. No remote fonts: the system's. */
 
 :root {
-  --bg: #f5f7f4;
+  --bg: #f8f9fa;
   --surface: #ffffff;
-  --surface-2: #eef2ef;
-  --text: #1c2420;
-  --muted: #55615b;
-  --border: #c9d2cd;
-  --accent: #13654b;
+  --surface-2: #f1f3f5;
+  --text: #212529;
+  --muted: #666d75;
+  --border: #dee2e6;
+  --accent: #1971c2;
   --on-accent: #ffffff;
-  --accent-soft: #e2eee8;
-  --danger: #a12a18;
-  --danger-soft: #fbe6e1;
+  --accent-soft: #e8f1f9;
+  --danger: #c92a2a;
+  --danger-soft: #fcebeb;
   --mark: #fde68a;
-  --added: #dcf1e5;
-  --removed: #fbe3df;
-  --shadow: 0 10px 30px rgb(15 30 24 / 0.14);
+  --added: #d9f5e1;
+  --removed: #fde5e5;
+  --shadow: 0 8px 30px rgb(0 0 0 / 0.1);
   --header: 56px;
   --nav: 236px;
   --panel: 420px;
@@ -32,40 +32,40 @@
   background: var(--bg);
 }
 :root[data-theme="dark"] {
-  --bg: #111513;
-  --surface: #171b19;
-  --surface-2: #1d2220;
-  --text: #e8ece9;
-  --muted: #a9b4ae;
-  --border: #3a4440;
-  --accent: #58c79c;
-  --on-accent: #0b1a14;
-  --accent-soft: #25332d;
-  --danger: #ff9a85;
-  --danger-soft: #3f231e;
+  --bg: #141517;
+  --surface: #1a1b1e;
+  --surface-2: #25262b;
+  --text: #e9ecef;
+  --muted: #a1a5ab;
+  --border: #373a40;
+  --accent: #4dabf7;
+  --on-accent: #0b1f33;
+  --accent-soft: #22313f;
+  --danger: #ff8787;
+  --danger-soft: #3b2526;
   --mark: #6b5b14;
-  --added: #1d3a2d;
-  --removed: #45231d;
-  --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  --added: #1e3a2a;
+  --removed: #4a2627;
+  --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-theme="auto"] {
-    --bg: #111513;
-    --surface: #171b19;
-    --surface-2: #1d2220;
-    --text: #e8ece9;
-    --muted: #a9b4ae;
-    --border: #3a4440;
-    --accent: #58c79c;
-    --on-accent: #0b1a14;
-    --accent-soft: #25332d;
-    --danger: #ff9a85;
-    --danger-soft: #3f231e;
+    --bg: #141517;
+    --surface: #1a1b1e;
+    --surface-2: #25262b;
+    --text: #e9ecef;
+    --muted: #a1a5ab;
+    --border: #373a40;
+    --accent: #4dabf7;
+    --on-accent: #0b1f33;
+    --accent-soft: #22313f;
+    --danger: #ff8787;
+    --danger-soft: #3b2526;
     --mark: #6b5b14;
-    --added: #1d3a2d;
-    --removed: #45231d;
-    --shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+    --added: #1e3a2a;
+    --removed: #4a2627;
+    --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
     color-scheme: dark;
   }
 }

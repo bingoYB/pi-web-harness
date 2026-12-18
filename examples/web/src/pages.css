@@ -2,13 +2,13 @@
    site's colours, light or dark as the system is. */
 
 :root {
-  --bg: #f5f7f4;
+  --bg: #f8f9fa;
   --surface: #ffffff;
-  --text: #1c2926;
-  --muted: #45564f;
-  --border: #c6d3cc;
-  --field: #87988e;
-  --accent: #13654b;
+  --text: #212529;
+  --muted: #5c636a;
+  --border: #dee2e6;
+  --field: #868e96;
+  --accent: #1971c2;
   color-scheme: light;
   font-family:
     system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC",
@@ -19,13 +19,13 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111513;
-    --surface: #171b19;
-    --text: #e8ece9;
-    --muted: #a9b4ae;
-    --border: #3a4440;
-    --field: #6d7a73;
-    --accent: #58c79c;
+    --bg: #141517;
+    --surface: #1a1b1e;
+    --text: #e9ecef;
+    --muted: #a1a5ab;
+    --border: #373a40;
+    --field: #5c636a;
+    --accent: #4dabf7;
     color-scheme: dark;
   }
 }

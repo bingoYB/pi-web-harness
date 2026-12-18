@@ -22,9 +22,10 @@ const gzip = (file) => gzipSync(readFileSync(file)).length;
 
 /**
  * Gzipped bytes a browser loads before the chat can draw: the entry and every
- * module it imports statically. About 60 kB of it is React DOM.
+ * module it imports statically. About 60 kB of it is React DOM. It was
+ * 92.0 kB until the chat took its design tokens and a softer look (+1.0 kB).
  */
-const INITIAL_BUDGET = 92_000;
+const INITIAL_BUDGET = 93_000;
 /** Each part that loads on demand: reply formatting, code highlighting, settings. */
 const LAZY_BUDGET = 6_000;
 
@@ -235,9 +236,7 @@ const PACKAGE_BUDGETS = {
   // 33.5 kB until a tool knew its session and could share details, and runs
   // took a prompt function, a temperature and a turn limit (+0.9 kB).
   "runtime-host": 34_000,
-  // 49.7 kB until tool cards showed labels and details, settings showed what a
-  // model can do, and the chat took slots, suggestions and a state callback.
-  "ui-react": 50_500,
+  "ui-react": 49_700,
 };
 /** Every file under a directory. */
 function walk(dir) {

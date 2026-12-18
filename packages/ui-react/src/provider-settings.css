@@ -1,13 +1,15 @@
-/* Styles for a `ProviderSettings` that is used outside a `Chat`. The chat brings its own. */
+/* Styles for a `ProviderSettings` that is used outside a `Chat`. The chat brings
+   its own. Colours and radius are the chat's design tokens, with their light
+   defaults. */
 .pi-settings,
 .pi-settings * {
   box-sizing: border-box;
 }
 .pi-settings {
   padding: 1rem;
-  border: 1px solid #c6d3cc;
-  border-radius: 0.8rem;
-  background: white;
+  border: 1px solid var(--pi-color-border, #dee2e6);
+  border-radius: calc(var(--pi-radius, 8px) * 2);
+  background: var(--pi-color-bg, #ffffff);
 }
 .pi-settings label {
   display: grid;
@@ -33,9 +35,9 @@
 .pi-settings select,
 .pi-settings textarea {
   padding: 0.65rem;
-  border: 1px solid #87988e;
-  border-radius: 0.4rem;
-  background: white;
+  border: 1px solid var(--pi-color-border, #dee2e6);
+  border-radius: var(--pi-radius, 8px);
+  background: var(--pi-color-bg, #ffffff);
   color: inherit;
   font: inherit;
   font-weight: normal;
@@ -55,11 +57,11 @@
 .pi-toolbar button {
   cursor: pointer;
   padding: 0.55rem 1.1rem;
-  color: white;
+  color: var(--pi-color-on-accent, #ffffff);
   border: 0;
-  border-radius: 0.45rem;
+  border-radius: var(--pi-radius, 8px);
   font: inherit;
-  background: #13654b;
+  background: var(--pi-color-accent, #1971c2);
 }
 .pi-actions button:disabled {
   cursor: default;
@@ -70,7 +72,7 @@
 }
 .pi-actions button.pi-quiet {
   margin-right: auto;
-  color: #972c1a;
+  color: var(--pi-color-danger, #c92a2a);
   border: 1px solid currentColor;
   background: none;
 }
@@ -94,30 +96,30 @@
 .pi-provider {
   cursor: pointer;
   padding: 0.35rem 0.8rem;
-  border: 1px solid #87988e;
-  border-radius: 0.4rem;
-  background: white;
+  border: 1px solid var(--pi-color-border, #dee2e6);
+  border-radius: var(--pi-radius, 8px);
+  background: var(--pi-color-bg, #ffffff);
   color: inherit;
   font: inherit;
 }
 .pi-provider[aria-pressed="true"] {
-  border-color: #13654b;
-  background: #e3f0ea;
+  border-color: var(--pi-color-accent, #1971c2);
+  background: var(--pi-color-accent-soft, #e8f1f9);
   font-weight: 600;
 }
 .pi-provider-form {
   display: grid;
   gap: 0.7rem;
   padding-top: 0.8rem;
-  border-top: 1px solid #c6d3cc;
+  border-top: 1px solid var(--pi-color-border, #dee2e6);
 }
 .pi-settings fieldset {
   display: grid;
   gap: 0.7rem;
   margin: 0;
   padding: 0.5rem 0.8rem 0.8rem;
-  border: 1px solid #c6d3cc;
-  border-radius: 0.4rem;
+  border: 1px solid var(--pi-color-border, #dee2e6);
+  border-radius: var(--pi-radius, 8px);
 }
 .pi-settings legend {
   padding: 0 0.3rem;
@@ -139,23 +141,23 @@
 }
 .pi-settings small {
   display: block;
-  color: #45564f;
+  color: var(--pi-color-muted, #666d75);
   font-weight: normal;
 }
 .pi-settings [data-testid="probe-result"] {
   padding: 0.6rem 0.75rem;
-  border-radius: 0.4rem;
-  background: #f6f1e8;
+  border-radius: var(--pi-radius, 8px);
+  background: var(--pi-color-surface, #f8f9fa);
 }
 .pi-settings [data-testid="probe-result"][data-ok="true"] {
-  background: #e3f0ea;
+  background: var(--pi-color-accent-soft, #e8f1f9);
 }
 .pi-default-model {
   margin-top: 0.9rem;
   padding-top: 0.8rem;
-  border-top: 1px solid #c6d3cc;
+  border-top: 1px solid var(--pi-color-border, #dee2e6);
 }
 .pi-settings [role="alert"] {
-  color: #972c1a;
+  color: var(--pi-color-danger, #c92a2a);
   overflow-wrap: anywhere;
 }

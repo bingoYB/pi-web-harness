@@ -35,7 +35,16 @@ export function useStickToBottom(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `content` is the trigger, not an input
   useEffect(() => {
     const element = ref.current;
-    if (element && following.current) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    if (following.current) element.scrollTop = element.scrollHeight;
+    // Content also grows after it was drawn: Markdown that loads on demand,
+    // an image, an answer's slot. While following, the end stays in view.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) element.scrollTop = element.scrollHeight;
+    });
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
   }, [ref, content]);
   const resume = useCallback(() => {
     const element = ref.current;

@@ -694,13 +694,13 @@ const color: Tool = {
       label: { "zh-CN": "颜色", en: "Color" },
       kind: "line",
       placeholder: {
-        "zh-CN": "例如 #13654b 或 rgb(19 101 75)",
-        en: "For example #13654b or rgb(19 101 75)",
+        "zh-CN": "例如 #1971c2 或 rgb(25 113 194)",
+        en: "For example #1971c2 or rgb(25 113 194)",
       },
     },
   ],
   options: [],
-  initial: { color: "#13654b" },
+  initial: { color: "#1971c2" },
   sample: { color: "hsl(268 48% 47%)" },
   prompts: [
     { "zh-CN": "这个颜色的对比度够吗？", en: "Is the contrast good enough?" },

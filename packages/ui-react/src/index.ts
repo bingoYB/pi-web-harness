@@ -59,6 +59,7 @@ export type {
   ChatSuggestion,
   SlotProps,
 } from "./slots.js";
+export { type ChatTokens, tokenStyle } from "./tokens.js";
 export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
 export { useChat, useHostInfo } from "./use-chat.js";
 export {

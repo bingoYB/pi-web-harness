@@ -41,6 +41,7 @@ import type {
   ChatSuggestion,
   SlotProps,
 } from "./slots.js";
+import { type ChatTokens, tokenStyle } from "./tokens.js";
 import { Transcript } from "./transcript.js";
 import { useChat, useHostInfo } from "./use-chat.js";
 import { modelKey, parseModelKey, useModels } from "./use-models.js";
@@ -91,6 +92,12 @@ export interface ChatOptions {
   messages?: Partial<Messages>;
   /** `"auto"` follows the system setting. Default `"auto"`. */
   theme?: "light" | "dark" | "auto";
+  /**
+   * Design tokens: colours, type, radius, spacing and sizes. Each sets the
+   * `--pi-*` custom property of the same name, and wins over what the page's
+   * CSS set.
+   */
+  tokens?: ChatTokens;
   features?: ChatFeatures;
   /** Your own drawing of a kind of part, of one tool's calls, or of the question before a call. */
   renderers?: PartRenderers;
@@ -156,6 +163,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     locale = "auto",
     messages,
     theme = "auto",
+    tokens,
     features = NO_FEATURES,
     renderers,
     slots,
@@ -391,6 +399,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     features.settings !== false &&
     (info?.capabilities.includes("providers") ?? false);
   const title = session?.title || t("chat.title");
+  const style = useMemo(() => tokenStyle(tokens), [tokens]);
   return (
     <TextContext.Provider value={t}>
       <div
@@ -398,6 +407,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
         data-theme={theme}
         data-layout={layout}
         lang={language}
+        // Set through the CSS object model, which a Content Security Policy
+        // without inline styles allows.
+        style={style}
       >
         {floating && features.launcher !== false && (
           <button
@@ -651,9 +663,10 @@ export interface ChatProps extends ChatOptions {
 /**
  * A complete chat: sessions, transcript, composer and settings. It renders
  * into a shadow root, so the page's styles do not change it and its styles do
- * not change the page. Colours, type and corner radius are set through the
- * `--pi-*` custom properties, and `::part()` reaches the window, header,
- * sidebar, transcript, composer and launcher.
+ * not change the page. Colours, type, radius and spacing are design tokens,
+ * set with the `tokens` option or the `--pi-*` custom properties, and
+ * `::part()` reaches the window, header, sidebar, transcript, composer and
+ * launcher.
  */
 export const Chat = forwardRef<ChatHandle, ChatProps>(function Chat(
   { className, nonce, ...options },

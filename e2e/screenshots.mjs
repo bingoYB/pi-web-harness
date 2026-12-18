@@ -38,6 +38,18 @@ const BROKEN = `{
   "offline": true
 }`;
 
+/**
+ * The tokens of the example under "Making it yours" in
+ * packages/ui-react/README.md, but its font, set on the chat for the picture
+ * of a restyled chat. Keep the two the same.
+ */
+const RESTYLED = `.assistant-chat {
+  --pi-color-accent: #7048e8;
+  --pi-color-accent-dark: #b197fc;
+  --pi-color-assistant: #f3f0ff;
+  --pi-radius: 12px;
+}`;
+
 const TEXT = {
   en: {
     locale: "en-US",
@@ -207,19 +219,41 @@ async function freshContext(
 
 async function siteShots(browser, encoder, base, lang) {
   const text = TEXT[lang];
+  // The chat on its own, for the ui-react README, which is in English.
+  const chatShots = lang === "en";
   const { context, page } = await freshContext(browser, base, lang);
+  const chat = page.locator(".assistant-chat");
   try {
-    // A conversation about the tool on screen: a read, and an answer in Markdown.
     await page.goto(`${base}/#/json`);
     await page.getByTestId("prompt").waitFor();
+    if (chatShots) {
+      // An empty conversation, with the site's note and suggestions. The
+      // suggestions are enabled once the chat can send.
+      const suggestion = page.getByTestId("suggestion").first();
+      await suggestion.waitFor();
+      await page.waitForFunction(
+        (element) => !element.disabled,
+        await suggestion.elementHandle(),
+      );
+      await shot(encoder, page, "chat-empty.en", chat);
+    }
+
+    // A conversation about the tool on screen: a read, and an answer in Markdown.
     await page.getByTestId("field-input").fill(BROKEN);
     await ask(page, text.whatsWrong);
     await page.locator('[data-role="assistant"] pre').last().waitFor();
     await shot(encoder, page, `toolbox-assistant.${lang}`);
+    if (chatShots) {
+      await shot(encoder, page, "chat-conversation.en", chat);
+      const style = await page.addStyleTag({ content: RESTYLED });
+      await shot(encoder, page, "chat-restyled.en", chat);
+      await style.evaluate((element) => element.remove());
+    }
 
     // A change waits for a yes, with a question in the site's words.
     await ask(page, text.sample, { until: "approval" });
     await shot(encoder, page, `toolbox-approval.${lang}`);
+    if (chatShots) await shot(encoder, page, "chat-approval.en", chat);
   } finally {
     await context.close();
   }
@@ -258,6 +292,13 @@ async function siteShots(browser, encoder, base, lang) {
     await ask(dark.page, text.contrast);
     await dark.page.locator('[data-role="assistant"] strong').last().waitFor();
     await shot(encoder, dark.page, `toolbox-dark.${lang}`);
+    if (lang === "en")
+      await shot(
+        encoder,
+        dark.page,
+        "chat-dark.en",
+        dark.page.locator(".assistant-chat"),
+      );
   } finally {
     await dark.context.close();
   }

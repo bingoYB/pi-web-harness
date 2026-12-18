@@ -122,13 +122,14 @@ replacement of text you typed is marked, and is asked about every time:
 ![The assistant asks before it replaces the JSON input: a question titled Allow “Replace the input”? names the tool and the input, says how many characters are replaced by how many and how the new text starts, and offers Allow and Don't allow.](./docs/images/toolbox-approval.en.webp)
 
 Providers are a page of the chat. The connection test lists the endpoint's
-models, and the key is never shown again:
+models, the user can say what each model can do, and the key is never shown
+again:
 
-<img src="./docs/images/toolbox-settings.en.webp" width="420" alt="The chat's settings with a provider named Example at https://api.example.com/v1: OpenAI compatible, key saved, two models found by a passing connection test.">
+<img src="./docs/images/toolbox-settings.en.webp" width="420" alt="The chat's settings with a provider named Example at https://api.example.com/v1: OpenAI compatible, key saved, two models found by the connection test, and what the first of them can do: read images, think before answering, and the longest reply.">
 
 The site and the chat follow the system's theme, or the one you pick:
 
-![The site in the dark theme: the color converter with the shades of a green, and the assistant's answer about its contrast in Markdown.](./docs/images/toolbox-dark.en.webp)
+![The site in the dark theme: the color converter with the shades of a blue, and the assistant's answer about its contrast in Markdown.](./docs/images/toolbox-dark.en.webp)
 
 These pictures come from `pnpm screenshots`, which drives the built example
 with the offline demo model. The script answers for the example provider
@@ -265,15 +266,16 @@ Make it yours without forking it:
 ```
 
 ```css
-/* Colour, type and radius cross the shadow boundary through custom properties. */
+/* Design tokens cross the shadow boundary as custom properties. The `tokens`
+   option sets the same ones from code. */
 .assistant {
-  --pi-color-accent: #7a3fb1;
-  --pi-radius: 14px;
+  --pi-color-accent: #7048e8;
+  --pi-radius: 12px;
 }
 ```
 
 Or build your own UI on the hooks: `useSessions`, `useChat`, `useSession`,
-`useProviders` and `useModels`. The full list of options, custom properties and
+`useProviders` and `useModels`. The full list of options, design tokens and
 parts is in [packages/ui-react](./packages/ui-react).
 
 ### Generated interface
