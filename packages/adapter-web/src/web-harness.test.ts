@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto";
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 import type { Session } from "@pi-web/protocol";
 import { defineTask } from "@pi-web/runtime-host";
 import { afterEach, expect, it, vi } from "vitest";
@@ -149,18 +148,16 @@ it("runs a task registered through the harness options", async () => {
 
 it("tells the other tabs when providers change", async () => {
   if (!navigator.locks) vi.stubGlobal("navigator", { locks: {} });
-  const name = crypto.randomUUID();
-  const harness = () => {
-    const store = createIndexedDBStore(name);
-    return createWebHarness({
-      store,
+  const databaseName = crypto.randomUUID();
+  // Each registry keeps its providers in the database of its harness, which both tabs open.
+  const harness = () =>
+    createWebHarness({
+      databaseName,
       models: createProviderRegistry({
-        store,
         kinds: [openAICompatible],
         fallback: createDemoModel(),
       }),
     });
-  };
   const first = await harness();
   const second = await harness();
   const seen: string[] = [];

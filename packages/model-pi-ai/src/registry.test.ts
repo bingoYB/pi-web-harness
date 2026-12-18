@@ -12,7 +12,11 @@ import {
 } from "../../../test/fixtures/model-listings.js";
 import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
 import { anthropicCompatible } from "./anthropic-compatible.js";
-import { createDemoModel, createProviderRegistry } from "./index.js";
+import {
+  createDemoModel,
+  createProviderRegistry,
+  type ProviderRegistryOptions,
+} from "./index.js";
 import { openAICompatible } from "./openai-compatible.js";
 
 const key = "sk-fixture-9c41f0aa27d3";
@@ -309,6 +313,134 @@ describe("provider registry", () => {
       (await registry.resolve({ providerId: "lab", modelId: "small" }, signal))
         .model.maxTokens,
     ).toBe(64);
+  });
+});
+
+describe("the store of the host", () => {
+  const endpoint = () =>
+    createOpenAIEndpoint({ key, models: [{ id: "small" }] });
+  const hostless = (options: Partial<ProviderRegistryOptions> = {}) =>
+    createProviderRegistry({
+      kinds: [openAICompatible],
+      fetch: endpoint().fetch,
+      ...options,
+    });
+
+  it("keeps profiles and the sealed key in the store of the host it is given to", async () => {
+    const registry = hostless();
+    const store = createMemoryStore();
+    registry.attach({ store });
+    await registry.putProvider(profile);
+    await registry.setCredential("lab", key);
+    await registry.setDefaultModel({ providerId: "lab", modelId: "small" });
+    expect(await store.providers.get("lab")).toMatchObject({ id: "lab" });
+    expect(await store.settings.get("model.default")).toEqual({
+      providerId: "lab",
+      modelId: "small",
+    });
+    const sealed = (await store.credentials.get("lab")) as {
+      type: string;
+      data: ArrayBuffer;
+    };
+    expect(sealed.type).toBe("api_key");
+    expect(new TextDecoder().decode(sealed.data)).not.toContain(key);
+    // What the registry answers carries no key, whichever store holds it.
+    expect(JSON.stringify(await registry.listProviders())).not.toContain(key);
+    expect((await registry.resolve(undefined, signal)).ref?.providerId).toBe(
+      "lab",
+    );
+  });
+
+  it("refuses every method until it has a store", async () => {
+    const registry = hostless({ fallback: createDemoModel() });
+    const missing = {
+      code: "INVALID_OPTIONS",
+      message: expect.stringMatching(/`store`.*host/),
+    };
+    await expect(registry.listProviders()).rejects.toMatchObject(missing);
+    await expect(registry.putProvider(profile)).rejects.toMatchObject(missing);
+    await expect(registry.setCredential("lab", key)).rejects.toMatchObject(
+      missing,
+    );
+    await expect(registry.clearCredential("lab")).rejects.toMatchObject(
+      missing,
+    );
+    await expect(registry.deleteProvider("lab")).rejects.toMatchObject(missing);
+    await expect(
+      registry.testProvider("lab", undefined, signal),
+    ).rejects.toMatchObject(missing);
+    await expect(
+      registry.listModels(undefined, false, signal),
+    ).rejects.toMatchObject(missing);
+    await expect(registry.getDefaultModel()).rejects.toMatchObject(missing);
+    await expect(registry.setDefaultModel(null)).rejects.toMatchObject(missing);
+    // Not even the fallback: the default model the user chose is in the store.
+    await expect(registry.resolve(undefined, signal)).rejects.toMatchObject(
+      missing,
+    );
+    // Once a host gives it one, the same registry works.
+    registry.attach({ store: createMemoryStore() });
+    expect(await registry.listProviders()).toEqual([]);
+  });
+
+  it("refuses a second host with another store, which would split its data", async () => {
+    const registry = hostless();
+    const store = createMemoryStore();
+    registry.attach({ store });
+    // The same store again is the same data.
+    registry.attach({ store });
+    expect(() => registry.attach({ store: createMemoryStore() })).toThrow(
+      expect.objectContaining({
+        code: "INVALID_OPTIONS",
+        message: expect.stringContaining("another store"),
+      }),
+    );
+    await registry.putProvider(profile);
+    expect(await store.providers.get("lab")).toBeDefined();
+  });
+
+  it("keeps a store of its own, whatever store its hosts have", async () => {
+    const own = createMemoryStore();
+    const registry = hostless({ store: own });
+    const first = createMemoryStore();
+    registry.attach({ store: first });
+    registry.attach({ store: createMemoryStore() });
+    await registry.putProvider(profile);
+    await registry.setCredential("lab", key);
+    expect(await own.providers.get("lab")).toBeDefined();
+    expect(await own.credentials.get("lab")).toBeDefined();
+    expect(await first.providers.entries()).toEqual([]);
+    expect(await first.credentials.entries()).toEqual([]);
+  });
+
+  it("asks the host whether an endpoint is reachable, unless it was told itself", async () => {
+    const offline = createOpenAIEndpoint({ key });
+    offline.mode = "offline";
+    const hosted: string[] = [];
+    const environment = {
+      store: createMemoryStore(),
+      canReach: (url: string) => {
+        hosted.push(url);
+        return false;
+      },
+    };
+    const registry = hostless({ fetch: offline.fetch });
+    registry.attach(environment);
+    await registry.putProvider(profile);
+    expect(await registry.testProvider("lab", undefined, signal)).toMatchObject(
+      { ok: false, reason: "permission_required" },
+    );
+    expect(hosted).toEqual(["https://llm.test/v1/models"]);
+
+    // The registry's own answer wins over the host's.
+    hosted.length = 0;
+    const told = hostless({ fetch: offline.fetch, canReach: () => true });
+    told.attach(environment);
+    expect(await told.testProvider("lab", undefined, signal)).toMatchObject({
+      ok: false,
+      reason: "unreachable",
+    });
+    expect(hosted).toEqual([]);
   });
 });
 

@@ -5,6 +5,7 @@ export type {
   ApprovalPrompt,
   ApprovalPromptSource,
   CompactionOptions,
+  HostEnvironment,
   HostModel,
   HostTool,
   InputDescription,

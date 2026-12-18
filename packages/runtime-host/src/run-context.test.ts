@@ -6,7 +6,7 @@ import {
 import { createClient, type HarnessClient } from "@pi-web/client";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createMemoryStore, type Store } from "@pi-web/persistence";
+import { createMemoryStore } from "@pi-web/persistence";
 import type { HarnessEvent, Part, Session } from "@pi-web/protocol";
 import { describe, expect, it } from "vitest";
 import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
@@ -385,12 +385,11 @@ describe("a run's temperature", () => {
   it("reaches an OpenAI-compatible endpoint", async () => {
     const key = "sk-fixture-3a1f";
     const endpoint = createOpenAIEndpoint({ key, models: [{ id: "small" }] });
-    const store: Store = createMemoryStore();
     const models = createProviderRegistry({
-      store,
       kinds: [openAICompatible],
       fetch: endpoint.fetch,
     });
+    const host = createRuntimeHost({ models, temperature: 0.2 });
     await models.putProvider({
       id: "lab",
       name: "Lab",
@@ -400,7 +399,6 @@ describe("a run's temperature", () => {
     });
     await models.setCredential("lab", key);
     await models.setDefaultModel({ providerId: "lab", modelId: "small" });
-    const host = createRuntimeHost({ store, models, temperature: 0.2 });
     await run(createClient(host));
     const bodies = endpoint.requests.flatMap((r) => (r.body ? [r.body] : []));
     expect(bodies.at(-1)?.temperature).toBe(0.2);

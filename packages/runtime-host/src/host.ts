@@ -28,6 +28,11 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
   const listeners = new Set<(event: HarnessEvent) => void>();
   const resolver = modelResolver(options);
   const registry = providerRegistry(options);
+  // Before anything can ask for a model: a registry without a store of its own keeps its data in this one.
+  options.models?.attach?.({
+    store,
+    ...(options.canReach ? { canReach: options.canReach } : {}),
+  });
   // Aborted on dispose. Covers work that belongs to no run: model resolution and provider tests.
   const lifetime = new AbortController();
   let disposed = false;

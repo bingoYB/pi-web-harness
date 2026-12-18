@@ -88,8 +88,12 @@ export interface PiModelBinding {
 
 ```ts
 export interface ProviderRegistryOptions {
-    /** Holds the profiles, the sealed credentials and the default model. Share it with the host. */
-    store: Store;
+    /**
+     * Holds the profiles, the sealed credentials and the default model.
+     * Default: the store of the host the registry is given to, which is where
+     * that host keeps its sessions.
+     */
+    store?: Store;
     /** The endpoint kinds users may add by URL. */
     kinds?: EndpointKind[];
     /** pi-ai provider factories users may enable by id, such as `openaiProvider`. */
@@ -102,8 +106,9 @@ export interface ProviderRegistryOptions {
     /** Replaces `fetch` for every request to a provider, for an application that has a relay. */
     fetch?: typeof fetch;
     /**
-     * Whether this context is allowed to reach a URL. An extension host answers
-     * from its host permissions, so that a failed test can say a permission is missing.
+     * Whether this context is allowed to reach a URL, so that a failed test can
+     * say a permission is missing. Default: what the host the registry is given
+     * to says, which in an extension's background is its host permissions.
      */
     canReach?: (url: string) => boolean | Promise<boolean>;
     /** Puts the credential vault in passphrase mode. See `createCredentialVault`. */
@@ -150,11 +155,22 @@ export declare function createPiModel(models: Models, provider: string, id: stri
 ```ts
 /**
  * Providers that the user adds, edits and tests at run time, as a model
- * resolver for a runtime host. Profiles and keys live in the store. Keys are
- * sealed in a credential vault and reach pi-ai through its own auth path, so
- * no method here returns one.
+ * resolver for a runtime host. Profiles and keys live in the store: the
+ * host's, unless `store` names another. Keys are sealed in a credential vault
+ * and reach pi-ai through its own auth path, so no method here returns one.
  */
-export declare function createProviderRegistry(options: ProviderRegistryOptions): {
+export declare function createProviderRegistry(options?: ProviderRegistryOptions): {
+    /**
+     * Called by the host this registry is given to. The registry keeps its
+     * data in that host's store, unless it was created with a store of its
+     * own, and asks that host whether a URL can be reached, unless it was
+     * created with `canReach`. The parameter has the shape of
+     * `HostEnvironment` in `@pi-web/runtime-host`.
+     */
+    attach(environment: {
+        store: Store;
+        canReach?: (url: string) => boolean | Promise<boolean>;
+    }): void;
     resolve(ref: ModelRef | undefined, signal: AbortSignal): Promise<PiModelBinding>;
     listProviders(): Promise<ProviderInfo[]>;
     putProvider(profile: ProviderProfile): Promise<ProviderInfo>;

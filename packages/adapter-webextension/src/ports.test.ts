@@ -295,6 +295,29 @@ it("asks for host access to exactly the endpoint's host", async () => {
   });
 });
 
+it("tells its provider registry what the extension's host permissions reach", async () => {
+  const given = hostOptions as { canReach?: unknown };
+  vi.stubGlobal("chrome", {
+    runtime: {
+      id: "demo",
+      getURL: () => "chrome-extension://demo/",
+      onConnect: new Signal<ReturnType<typeof port>>(),
+    },
+  });
+  // Model requests leave from the background, so its permissions are what count.
+  const host = startExtensionHost({ store: {} } as ExtensionHostOptions);
+  expect(given.canReach).toBe(hasEndpointPermission);
+  await host.dispose();
+  // An application that answers itself keeps its answer.
+  const canReach = () => true;
+  const own = startExtensionHost({
+    store: {},
+    canReach,
+  } as unknown as ExtensionHostOptions);
+  expect(given.canReach).toBe(canReach);
+  await own.dispose();
+});
+
 it("uses Firefox's `browser`, whose calls return promises in Manifest V2 as well", async () => {
   vi.useFakeTimers();
   // In Firefox's Manifest V2, `chrome` takes callbacks and returns nothing.

@@ -4,7 +4,6 @@ import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { azureOpenAI } from "@pi-web/model-pi-ai/azure-openai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 import { openAIResponses } from "@pi-web/model-pi-ai/openai-responses";
-import { createIndexedDBStore } from "@pi-web/persistence";
 import type {
   HostTool,
   ResponseFormat,
@@ -77,21 +76,19 @@ export async function startHarness({
   // `?context=400` pretends the model reads that many tokens, to see a long
   // conversation being summarized without writing a long conversation.
   const contextWindow = Number(query.get("context")) || undefined;
-  const store = createIndexedDBStore(
-    gatewayModel
+  const { client } = await createWebHarness({
+    databaseName: gatewayModel
       ? `pi-web-gateway-${database === "document" ? "demo" : database}`
       : `pi-web-${database}-demo`,
-  );
-  const { client } = await createWebHarness({
     ...(gatewayModel
       ? (await import("./gateway-model")).createGatewayModel(
           gatewayModel,
           location.origin,
         )
       : {
-          // Direct mode: the user adds providers in the chat's settings, and requests go straight to them.
+          // Direct mode: the user adds providers in the chat's settings, and
+          // requests go straight to them. The registry keeps them in the harness's database.
           models: createProviderRegistry({
-            store,
             // Each kind's API loads on first use, so the ones nobody picks cost nothing.
             kinds: [
               openAICompatible,
@@ -112,7 +109,6 @@ export async function startHarness({
               }),
           }),
         }),
-    store,
     systemPrompt,
     tools,
     responseFormats,

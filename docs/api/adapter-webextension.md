@@ -246,6 +246,13 @@ export declare const CONTENT_CLIENT_REFUSED: readonly Command["type"][];
 export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
     databaseName?: string;
     /**
+     * Whether the background may call a URL, which a provider registry's
+     * connection test asks. Default {@link hasEndpointPermission}: model
+     * requests leave from the background, so the extension's host permissions
+     * decide.
+     */
+    canReach?: (url: string) => boolean | Promise<boolean>;
+    /**
      * Let the content script of the tab in front provide tools. Off by default.
      * A content script is the least trusted part of an extension: its port
      * carries tool provision and nothing else, and the host asks the user before
@@ -294,8 +301,9 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
 
 ```ts
 /**
- * Whether the extension may call an endpoint. Pass it to a provider registry
- * as `canReach`, so that a failed connection test can name a missing permission.
+ * Whether the extension may call an endpoint. `startExtensionHost` hands it
+ * to its provider registry as `canReach`, so that a failed connection test
+ * can name a missing permission.
  */
 export declare function hasEndpointPermission(url: string): Promise<boolean>;
 ```

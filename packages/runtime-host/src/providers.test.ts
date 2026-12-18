@@ -38,9 +38,9 @@ const echo = defineTask<{ model?: typeof small }>({
 function setup(fallback = true) {
   const endpoint = createOpenAIEndpoint({ key });
   const store = createMemoryStore();
-  // The registry is checked against the host's interface here, where both are in reach.
+  // The registry is checked against the host's interface here, where both are
+  // in reach. It keeps its data in the host's store.
   const models: ProviderRegistry = createProviderRegistry({
-    store,
     kinds: [openAICompatible],
     fetch: endpoint.fetch,
     ...(fallback ? { fallback: createDemoModel() } : {}),
@@ -185,6 +185,89 @@ describe("providers through the protocol", () => {
     // The only place the key exists is the sealed record.
     expect(JSON.stringify(await store.providers.entries())).not.toContain(key);
     expect(JSON.stringify(await store.list())).not.toContain(key);
+  });
+
+  it("gives a registry without a store of its own the host's", async () => {
+    // `setup` hands the store to the host alone.
+    const { client, store } = setup();
+    await client.providers.put(profile);
+    await client.providers.setCredential("lab", key);
+    await client.models.setDefault(small);
+    expect(await store.providers.get("lab")).toMatchObject({ id: "lab" });
+    expect(await store.settings.get("model.default")).toEqual(small);
+    const sealed = (await store.credentials.get("lab")) as {
+      type: string;
+      data: ArrayBuffer;
+    };
+    expect(sealed.type).toBe("api_key");
+    expect(new TextDecoder().decode(sealed.data)).not.toContain(key);
+  });
+
+  it("refuses a registry that another host with another store already has", () => {
+    const models = createProviderRegistry({ kinds: [openAICompatible] });
+    const store = createMemoryStore();
+    createRuntimeHost({ store, models });
+    // A second host on the same store shares the same data.
+    expect(() => createRuntimeHost({ store, models })).not.toThrow();
+    expect(() =>
+      createRuntimeHost({ store: createMemoryStore(), models }),
+    ).toThrow(expect.objectContaining({ code: "INVALID_OPTIONS" }));
+    // A registry with a store of its own may serve hosts with other stores.
+    const own = createProviderRegistry({ store: createMemoryStore() });
+    createRuntimeHost({ models: own });
+    expect(() => createRuntimeHost({ models: own })).not.toThrow();
+  });
+
+  it("hands its reach check to the registry's connection test", async () => {
+    const endpoint = createOpenAIEndpoint({ key });
+    endpoint.mode = "offline";
+    const asked: string[] = [];
+    const canReach = (url: string) => {
+      asked.push(url);
+      return false;
+    };
+    const client = createClient(
+      createRuntimeHost({
+        canReach,
+        models: createProviderRegistry({
+          kinds: [openAICompatible],
+          fetch: endpoint.fetch,
+        }),
+      }),
+    );
+    await client.providers.put(profile);
+    expect(await client.providers.test("lab")).toMatchObject({
+      ok: false,
+      reason: "permission_required",
+      detail: expect.stringContaining("https://llm.test"),
+    });
+    expect(await client.providers.test("lab", "small")).toMatchObject({
+      ok: false,
+      reason: "permission_required",
+    });
+    expect(asked).toEqual([
+      "https://llm.test/v1/models",
+      "https://llm.test/v1/chat/completions",
+    ]);
+
+    // A registry that was given its own check keeps it.
+    asked.length = 0;
+    const own = createClient(
+      createRuntimeHost({
+        canReach,
+        models: createProviderRegistry({
+          kinds: [openAICompatible],
+          fetch: endpoint.fetch,
+          canReach: () => true,
+        }),
+      }),
+    );
+    await own.providers.put(profile);
+    expect(await own.providers.test("lab")).toMatchObject({
+      ok: false,
+      reason: "unreachable",
+    });
+    expect(asked).toEqual([]);
   });
 
   it("tells every client when providers, keys or the default model change", async () => {
@@ -352,7 +435,6 @@ describe("hosts without a provider registry", () => {
   });
 
   it("needs exactly one source of models", () => {
-    const store = createMemoryStore();
     expect(() => createRuntimeHost({})).toThrow(/needs `models`/);
     expect(() => createRuntimeHost({ model: createDemoModel().model })).toThrow(
       /needs `models`/,
@@ -360,7 +442,7 @@ describe("hosts without a provider registry", () => {
     expect(() =>
       createRuntimeHost({
         ...createDemoModel(),
-        models: createProviderRegistry({ store }),
+        models: createProviderRegistry(),
       }),
     ).toThrow(/not both/);
   });

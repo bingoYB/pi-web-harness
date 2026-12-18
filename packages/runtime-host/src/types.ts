@@ -183,6 +183,14 @@ export interface ModelBinding {
   redact?(message: string): Promise<string>;
 }
 
+/** What a host hands the model resolver it is given. */
+export interface HostEnvironment {
+  /** The store the host keeps its sessions in. */
+  store: Store;
+  /** Whether this context may call a URL. An extension's background answers from its host permissions. */
+  canReach?: (url: string) => boolean | Promise<boolean>;
+}
+
 /** Turns a model reference into a binding, once per run and per task invocation. */
 export interface ModelResolver {
   /** `ref` is undefined when the caller named no model. Answer with the default one. */
@@ -190,6 +198,12 @@ export interface ModelResolver {
     ref: ModelRef | undefined,
     signal: AbortSignal,
   ): Promise<ModelBinding>;
+  /**
+   * Called once by the host this resolver is given to, before any other
+   * method. A resolver that keeps data uses the host's store, so that the
+   * application creates one store and not two.
+   */
+  attach?(host: HostEnvironment): void;
 }
 
 /**
@@ -454,8 +468,18 @@ export interface RuntimeOptions {
    * then exactly what they are without this option.
    */
   responseFormats?: ResponseFormat[];
-  /** Defaults to a process-local store. Pass an IndexedDB store for durability. */
+  /**
+   * Defaults to a process-local store. Pass an IndexedDB store for durability.
+   * The resolver in `models` gets the same one.
+   */
   store?: Store;
+  /**
+   * Whether this context may call a URL. Handed to the resolver in `models`
+   * with the store, so that a failed connection test can say that a
+   * permission is missing. The extension adapter sets it to the extension's
+   * host permissions.
+   */
+  canReach?: (url: string) => boolean | Promise<boolean>;
 }
 
 export type RuntimeHost = ClientTransport & { dispose(): Promise<void> };

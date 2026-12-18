@@ -100,9 +100,7 @@ async function setup(options: Partial<RuntimeOptions> = {}) {
     models: [{ id: "thinker" }, { id: "plain" }],
   });
   const anthropic = anthropicEndpoint();
-  const store = createMemoryStore();
   const models = createProviderRegistry({
-    store,
     kinds: [openAICompatible, anthropicCompatible],
     // Each kind has its own address, so one `fetch` can answer for both.
     fetch: (input, init) =>
@@ -112,6 +110,7 @@ async function setup(options: Partial<RuntimeOptions> = {}) {
         ? anthropic.fetch(input, init)
         : openai.fetch(input, init),
   });
+  const host = createRuntimeHost({ models, tasks: [ask], ...options });
   await models.putProvider({
     id: "lab",
     name: "Lab gateway",
@@ -131,12 +130,6 @@ async function setup(options: Partial<RuntimeOptions> = {}) {
   });
   await models.setCredential("lab", key);
   await models.setCredential("claude", key);
-  const host = createRuntimeHost({
-    store,
-    models,
-    tasks: [ask],
-    ...options,
-  });
   const client = createClient(host);
   return {
     host,
@@ -414,8 +407,8 @@ describe("a reasoning level for other models", () => {
           },
         },
       });
-    const store = createMemoryStore();
-    const models = createProviderRegistry({ store, builtins: [acme] });
+    const models = createProviderRegistry({ builtins: [acme] });
+    const client = createClient(createRuntimeHost({ models }));
     await models.putProvider({
       id: "acme",
       name: "Acme",
@@ -424,7 +417,6 @@ describe("a reasoning level for other models", () => {
       models: [],
     });
     await models.setCredential("acme", key);
-    const client = createClient(createRuntimeHost({ store, models }));
     const model = { providerId: "acme", modelId: faux.getModel().id };
     await run(client, model);
     await run(client, model, "xhigh");
