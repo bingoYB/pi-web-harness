@@ -108,7 +108,21 @@ removing them yet. That switch is listed in the roadmap.
 
 ## Local servers
 
-Not checked yet. What is known from their documentation:
+Ollama was run on 2026-12-18 by `pnpm test:live`, from Node rather than a page,
+with `qwen2.5:0.5b-instruct`: half a billion parameters, the size a small-model
+mode is for. What the harness does passed: the connection test with and
+without a model, the model list, a streamed run, a task in both output modes,
+a wrong model id, compaction and the trace events. Ollama does not check keys.
+What failed was the model's part: it did not call a tool it was asked to use,
+did not follow input during a run, and did not give three tags in the asked
+form, even when told what was wrong, by the caller or by the host's retry.
+Ollama answers a reasoning level for a model that does not reason with
+HTTP 400, so mark a model as reasoning only when it does. Its model list says
+nothing of reasoning or images, so a model nobody marked is sent no level and
+no image.
+
+LM Studio and llama.cpp are not checked yet. What is known from their
+documentation:
 
 | Server    | What the web target needs                                                           |
 | --------- | ----------------------------------------------------------------------------------- |
