@@ -21,12 +21,21 @@ then, anything may change between minor versions.
   and `invalidateModels` from `@pi-web/ui-react`. They were internal and
   documented nowhere. `Chat`, `chatRoot` and `adoptChatStyles` apply the
   chat's styles, and a model reference is `{ providerId, modelId }`.
+- `StopProviding.announce`, because the client announces its tools again by
+  itself when its transport reports a reconnect. A transport of your own that
+  reconnects implements `onReconnect`, or uses `connectWire` and calls
+  `reconnected()` once the channel is open again: `stop.announce()` →
+  `wire.reconnected()`.
 
 - `SessionPanel` and `@pi-web/ui-react/styles.css`, as announced. `Chat`
   replaces the panel. A `ProviderSettings` placed outside the chat takes its
   styles from `@pi-web/ui-react/provider-settings.css`.
 
 ### Fixed
+
+- Tools that a client offered while its connection to a SharedWorker or an
+  extension's background was closing stayed with the host, and a call to one
+  waited until it timed out. They are withdrawn.
 
 - The transcript stays at its end while it follows the conversation and
   something grows after it was drawn, such as Markdown that loads on demand or
@@ -108,8 +117,17 @@ then, anything may change between minor versions.
   `hello`, so an application no longer repeats its registry's `kinds`.
   `providerKinds` on `Chat`, `mountChat` and `<pi-web-chat>`, and `kinds` on
   `ProviderSettings`, default to them, and to `openai-compatible` and
-  `anthropic-compatible` on a host that does not report any. Pass them only to
-  offer fewer. Their type is `Exclude<ProviderKind, "builtin">[]`.
+  `anthropic-compatible` on a host that does not report any. Remove one that
+  repeats the registry's `kinds`, and pass one only to offer fewer. Their type
+  is `Exclude<ProviderKind, "builtin">[]`.
+- `RuntimeHost` is an interface and has `connect()` (see Added). Code that
+  calls a host is unaffected. An object of your own typed as `RuntimeHost`,
+  such as a test double, needs a `connect` member.
+- The SharedWorker and extension adapters take one `host.connect()` for each
+  port, and use the protocol's wire, so the rules of a client behind a channel
+  and the handling of its messages are each written once. The messages keep
+  their shapes. A request's `id` is a counter of the wire instead of a random
+  id, which a host never read.
 - The option that replaces interface labels is `labels`, not `messages`, on
   `Chat`, `ChatView`, `mountChat` and the `options` of `<pi-web-chat>`, because
   `messages` read as the conversation. The types are `Labels` and `LabelKey`,
@@ -273,9 +291,29 @@ then, anything may change between minor versions.
 ### Added
 
 - `HostInfo.providerKinds`: the kinds of endpoint a user may add at a host. A
-  host with a provider registry lists the kind of each entry of its `kinds`,
-  and `"builtin"` when it has built-in providers. A host without a registry,
-  or from before this field, leaves it out. The protocol version stays 2.
+  provider registry lists them as `providerKinds`, the kind of each entry of
+  its `kinds` in order, then `"builtin"` when `builtins` has one, and `hello`
+  reports them. A host with a fixed model or a resolver that is no registry,
+  and a host from before this field, leave it out. The protocol version stays
+  2.
+- `RuntimeHost.connect()` in `@pi-web/runtime-host` returns a
+  `HostConnection`: the host as one client behind a channel sees it. A tool
+  invocation reaches only the connection that provides the tool, a task's
+  progress only the connection that waits for it, and every other event every
+  connection. Tools of a provider that another connection provides are
+  refused with `FORBIDDEN`. `close()` withdraws its tools, cancels the tasks
+  it waits for and stops its events. Its runs go on.
+- `serveWire` and `connectWire` in `@pi-web/protocol`, with `WireMessage`,
+  `WireServer` and `WireTransport`: both ends of the message wire the adapters
+  use, for a host behind anything else that carries messages, such as a
+  WebSocket or an iframe. `docs/architecture.md` has a sample. The messages
+  are those of protocol 2, so builds of different releases still talk.
+- `ClientTransport.onReconnect?(listener)`. After a reconnect, a client over a
+  transport that has it loads each session it follows again, hands it to that
+  session's listeners and to those of `client.subscribe` as a `snapshot`
+  event, and announces the tools it provides again. It sends no other command
+  again: a request in flight at the loss rejects with `DISCONNECTED`. A
+  `snapshot` event is made by the client and never sent by a host.
 - `HostEnvironment`, `ModelResolver.attach` and `RuntimeOptions.canReach` in
   `@pi-web/runtime-host`: a host hands its resolver its store and its reach
   check once, when it is created.
