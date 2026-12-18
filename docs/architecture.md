@@ -110,7 +110,7 @@ interface on the far side.
 | `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
 | `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                         |
 | `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port wire format, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                   |
-| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the message catalog                                                                                               |
+| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the label catalog                                                                                                 |
 | `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
 | `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
 | `mcp`                  | Types of `runtime-host`                                                | MCP servers over HTTP as a source of tools for the host, with a client of its own on `fetch`                                                                                 |
@@ -184,9 +184,9 @@ flowchart LR
   HB -.-> Locks
 ```
 
-`createWebHarness` builds a host inside the page. Every tab that opens the same
-`databaseName` gets its own host over the same IndexedDB database, so the tabs
-are peers.
+`createWebHarness` builds a host inside the page and returns its client at
+once. Every tab that opens the same `databaseName` gets its own host over the
+same IndexedDB database, so the tabs are peers.
 
 - **Events.** A host publishes session events to its own listeners and to
   `BroadcastChannel("pi-web/v2/<databaseName>")`. Each adapter forwards what it
@@ -201,8 +201,8 @@ are peers.
   waits for the owner to acknowledge. With no acknowledgement in 5 seconds the
   call fails with `OWNER_UNAVAILABLE`.
 
-The adapter refuses to start without `navigator.locks`, which requires a secure
-context (`WEB_LOCKS_REQUIRED`).
+`createWebHarness` throws `WEB_LOCKS_REQUIRED` without `navigator.locks`, which
+requires a secure context.
 
 A run lives and dies with the tab that owns it. Closing that tab interrupts the
 run, and the other tabs observe it as `interrupted`. The topology in
@@ -385,7 +385,10 @@ manage providers fail with `PROVIDERS_UNAVAILABLE`.
 
 **Versions.** `hello` answers `{ protocol: number[], capabilities: string[] }`:
 the versions the host speaks and the optional features it has, such as
-`providers` when it holds a provider registry. It is the one command a host
+`providers` when it holds a provider registry. Such a host adds
+`providerKinds?: ProviderKind[]`, the kinds of endpoint a user may add there,
+and a client's settings offer those, so an application does not repeat them.
+It is the one command a host
 answers at any `v`, because a client asks it before it knows the version. Any
 other command with a `v` the host does not speak fails with
 `UNSUPPORTED_VERSION`.
@@ -517,7 +520,7 @@ The codes are exported as the `ErrorCode` type:
 | `TASK_TURN_LIMIT`         | host             | A looping task did not finish within `maxTurns`                                              |
 | `TASK_FAILED`             | host             | `prepare` threw, or the provider failed                                                      |
 | `TASK_CANCELLED`          | host, client     | The invocation was cancelled                                                                 |
-| `INVALID_OPTIONS`         | host             | The host was given no model source, or two, or an option it cannot use                       |
+| `INVALID_OPTIONS`         | host, registry   | No model source, or two, or an option it cannot use. A registry with no store (section 8.1)  |
 | `MODEL_REQUIRED`          | registry         | No model was named, and there is no default and no fallback                                  |
 | `MODEL_NOT_FOUND`         | host, registry   | The named model does not exist, or the host runs one fixed model                             |
 | `PROVIDER_NOT_FOUND`      | registry         | No provider has that id                                                                      |
@@ -1020,11 +1023,14 @@ interface ModelResolver {
     ref: ModelRef | undefined, // { providerId, modelId }
     signal: AbortSignal,
   ): Promise<ModelBinding>; // { model, streamFn, ref?, redact? }
+  attach?(host: HostEnvironment): void; // { store, canReach? }
 }
 ```
 
 `ref` is undefined when the caller named no model, and the resolver then
-answers with its default.
+answers with its default. The host calls `attach` once, when it is created,
+with its store and its reach check. A resolver that keeps data keeps it there,
+so the application creates one store and not two.
 
 pi-ai loads each wire API implementation lazily, so in a page the SDK for an
 API arrives in its own chunk on first use.
@@ -1038,15 +1044,21 @@ implements the management interface that the host maps the `provider.*`,
 client code.
 
 ```ts
+import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 
-const store = createIndexedDBStore("my-app");
-const harness = await createWebHarness({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+const harness = createWebHarness({
+  databaseName: "my-app",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+The registry keeps its data in the store of the host it is given to, unless it
+was created with a `store` of its own. Without one, it rejects every call with
+`INVALID_OPTIONS` until it is given to a host. Given to a second host with
+another store, it throws `INVALID_OPTIONS`, because its keys and the sessions
+would end up in two databases: create one registry per host.
 
 A **provider profile** is non-secret configuration, kept in the store:
 
@@ -1074,6 +1086,10 @@ Which kinds a host supports is the application's choice, and a size decision:
 - A **built-in provider** is a pi-ai provider factory passed in `builtins`,
   such as `openaiProvider`. Its profile carries the factory's id, and the
   provider brings its own address and model catalog.
+
+The host reports these kinds in `hello` as `providerKinds`, with `builtin` when
+there are built-in providers, and the chat's settings offer the endpoint kinds
+among them. `providerKinds` on the chat offers fewer.
 
 **Models.** A provider's model list is what the user entered merged with what
 the endpoint listed, and the user's fields win, one by one. The endpoint's list
@@ -1183,9 +1199,10 @@ permission it is not subject to CORS, which makes the extension the target that
 can reach any endpoint. The manifest declares `optional_host_permissions`. The
 page that saves a provider calls `requestEndpointPermission(baseUrl)` from the
 click itself, because Chrome grants host access only from a user gesture. It
-asks for the endpoint's scheme and host and nothing wider. The worker passes
-`hasEndpointPermission` to the registry as `canReach`, which is how a connection
-test can answer `permission_required`.
+asks for the endpoint's scheme and host and nothing wider. The extension host
+hands `hasEndpointPermission` to its registry as `canReach`, unless the
+application sets its own, which is how a connection test can answer
+`permission_required`.
 
 Which hosted APIs accept a browser's request changes over time.
 [compatibility.md](./compatibility.md) records what was checked, and when.
@@ -1752,12 +1769,14 @@ The hooks hold state and render nothing:
   time. It listens to every event of the host, so a title that changes, a run
   that starts and a session that another tab deletes show without a reload. An
   event for a session the list does not know makes it load again.
-- `useChat(client, sessionId)` is one conversation: the session, whether a run
-  is going, `send` and `cancel`. With no session id the first message creates
-  the session.
+- `useChat(client, sessionId, { onSession, a2ui })` is one conversation: the
+  session, whether a run is going, `send` and `cancel`. With no session id the
+  first message creates the session and reports its id to `onSession`. It reads
+  from the host whether a run takes input while it goes.
 - `useProviders(client)` and `useModels(client)` load what the user configured,
   and load it again when the host sends `providers.changed`.
-- `useHostInfo(client)` is the host's answer to `hello`.
+- `useHostInfo(client)` is the host's answer to `hello`. The hooks and
+  components of one client ask once and share the answer.
 
 The components are `Chat`, its parts `Transcript`, `Composer` and `SessionList`,
 and `ProviderSettings`. They work identically on both targets because they only
@@ -1883,9 +1902,9 @@ What crosses the shadow boundary:
 | Parts (`::part`) | `launcher`, `window`, `header`, `sidebar`, `transcript`, `composer`. The launcher is also `launcher-busy` during a run and `launcher-waiting` while a question waits for the user. Elements in a slot carry the part names the application gives them.                                                                                                                                                                                                                                                                                            |
 | Scheme           | `theme` is `light`, `dark` or `auto`, which follows `prefers-color-scheme`                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-Every label comes from a message catalog that ships in English and Simplified
+Every label comes from a label catalog that ships in English and Simplified
 Chinese. `locale` picks the language, and `auto` follows the browser.
-`messages` replaces single labels by key, and an application that passes all of
+`labels` replaces single labels by key, and an application that passes all of
 them has added a language. A test fails when a component holds a label of its
 own, when a language misses a key, and when a key is no longer used.
 
@@ -1950,7 +1969,7 @@ off unless asked for:
 // Where the host is created: the page, or the extension service worker.
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -2236,7 +2255,7 @@ SSE, so the gateway route is exercised the same way.
 The chat app is tested at two levels. In Node, its parts are rendered to
 markup: what the Markdown renderer does with hostile input, how the transcript
 pairs tool calls with results and windows a long session, and the rules of the
-message catalog. In the browser, the smoke test checks what only a browser can
+label catalog. In the browser, the smoke test checks what only a browser can
 show:
 
 - A page without a framework mounts the chat with one call, completes a run
@@ -2320,7 +2339,7 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | The chat inside a page is part of that page                          | A capture listener of the page sees what is typed, and a compromised renderer can use the client. A frame isolates better          |
 | MCP servers are set in code, with a fixed token                      | No sign-in with OAuth, no servers added by the user, no resources or prompts                                                       |
 | A task is neither recorded nor deduplicated                          | If the worker stops mid-task the caller calls again, which is a second model call                                                  |
-| The message catalog ships two languages                              | English and Simplified Chinese. An application adds another by passing every message                                               |
+| The label catalog ships two languages                                | English and Simplified Chinese. An application adds another by passing every label                                                 |
 | Session search reads titles, in the browser                          | It loads the rest of the list first, and does not look inside messages                                                             |
 | The transcript is windowed, not virtualized                          | The latest 60 messages are drawn first. Showing thousands at once is as slow as their number                                       |
 | Markdown is a subset                                                 | No footnotes, task lists, math or HTML. Code highlighting knows comments, strings, numbers and keywords, not each language         |

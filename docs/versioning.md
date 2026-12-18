@@ -43,22 +43,22 @@ a change to a file a reviewer sees.
 
 - A new export, entry point, option or optional field
 - A new member of one of the open unions below
-- A new message in the catalog, a new CSS custom property
+- A new label in the catalog, a new CSS custom property
 
 **Open unions.** These grow in minor releases, so code that reads them needs a
 branch for what it does not know:
 
-| Union                               | A minor release may add      |
-| ----------------------------------- | ---------------------------- |
-| `HarnessEvent`, `SessionEvent`      | A kind of event              |
-| `Part`                              | A kind of message part       |
-| `ErrorCode`, `RunErrorCode`         | An error code                |
-| `ProbeFailure`                      | A reason a connection failed |
-| `ProviderKind`                      | A kind of endpoint           |
-| `HostInfo.capabilities`             | A capability                 |
-| `TraceEvent`                        | A type of trace event        |
-| `Command`, for a custom transport   | A command                    |
-| `MessageKey`, for a custom language | A message                    |
+| Union                             | A minor release may add      |
+| --------------------------------- | ---------------------------- |
+| `HarnessEvent`, `SessionEvent`    | A kind of event              |
+| `Part`                            | A kind of message part       |
+| `ErrorCode`, `RunErrorCode`       | An error code                |
+| `ProbeFailure`                    | A reason a connection failed |
+| `ProviderKind`                    | A kind of endpoint           |
+| `HostInfo.capabilities`           | A capability                 |
+| `TraceEvent`                      | A type of trace event        |
+| `Command`, for a custom transport | A command                    |
+| `LabelKey`, for a custom language | A label                      |
 
 What a build does with what it does not know is tested. A message with a part
 of an unknown kind is accepted, and the chat app draws the parts it knows. An
@@ -79,7 +79,7 @@ roles of a message, the image types. A new member there is a breaking change.
   Style it through the custom properties that
   [packages/ui-react](../packages/ui-react) documents.
 - The text of an error message and of a log line. Error codes are stable.
-- The text of the messages in the catalog, in either language
+- The text of the labels in the catalog, in either language
 - What the host tells the model in its own words: the notes about an
   interrupted run, a summary, a refused block
 - How records are laid out in IndexedDB. Use the `Store` interface.

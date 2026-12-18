@@ -161,7 +161,7 @@ flowchart LR
   HB -.-> Locks
 ```
 
-`createWebHarness` 在页面内构建一个 Host。每个打开相同 `databaseName` 的标签页，
+`createWebHarness` 在页面内构建一个 Host，并立即返回它的客户端。每个打开相同 `databaseName` 的标签页，
 都会在同一个 IndexedDB 数据库上得到自己的 Host，因此各标签页是对等的。
 
 - **事件。** Host 把会话事件发布给自己的监听者，同时发布到
@@ -172,7 +172,7 @@ flowchart LR
 - **取消。** `run.cancel` 先发给本地 Host。如果 Host 返回 `NOT_OWNER`，适配器会在通道上发出取消请求，
   并等待所有者确认。5 秒内没有确认，调用以 `OWNER_UNAVAILABLE` 失败。
 
-适配器需要 `navigator.locks`，而它只在安全上下文中可用。没有它时适配器拒绝启动（`WEB_LOCKS_REQUIRED`）。
+`createWebHarness` 需要 `navigator.locks`，而它只在安全上下文中可用。没有它时会抛出 `WEB_LOCKS_REQUIRED`。
 
 运行与持有它的标签页共存亡。关闭该标签页会中断运行，其他标签页看到的状态是 `interrupted`。
 [4.3 节](#43-使用-sharedworker-host-的网页应用)的拓扑解除了这个限制。
@@ -319,6 +319,8 @@ Worker 由页面自己创建，这样打包工具看得到 Worker 的脚本，�
 
 **版本。** `hello` 返回 `{ protocol: number[], capabilities: string[] }`：Host 支持的协议版本，
 以及它具备的可选能力，例如持有 Provider 注册表时的 `providers`。
+这样的 Host 还会给出 `providerKinds?: ProviderKind[]`，即用户在这里可以添加的端点类型。
+客户端的设置页提供的就是这些类型，应用不必再写一遍。
 它是唯一一条 Host 在任何 `v` 下都会回答的命令，因为客户端是在还不知道版本时询问的。
 其他命令如果带着 Host 不支持的 `v`，会以 `UNSUPPORTED_VERSION` 失败。
 
@@ -434,7 +436,7 @@ type ToolStatus = "pending" | "running" | "completed" | "failed" | "unknown";
 | `TASK_TURN_LIMIT`         | Host         | 循环模式的任务没有在 `maxTurns` 之内完成                                   |
 | `TASK_FAILED`             | Host         | `prepare` 抛出了异常，或 Provider 调用失败                                 |
 | `TASK_CANCELLED`          | Host、客户端 | 这次调用被取消                                                             |
-| `INVALID_OPTIONS`         | Host         | 没有给 Host 模型来源，或者给了两个，或者某个选项的值无法使用               |
+| `INVALID_OPTIONS`         | Host、注册表 | 没有模型来源或有两个，或某个选项无法使用；注册表没有存储（8.1 节）         |
 | `MODEL_REQUIRED`          | 注册表       | 没有指定模型，也没有默认模型和后备模型                                     |
 | `MODEL_NOT_FOUND`         | Host、注册表 | 指定的模型不存在，或者 Host 只运行一个固定模型                             |
 | `PROVIDER_NOT_FOUND`      | 注册表       | 没有这个 id 的 Provider                                                    |
@@ -827,10 +829,13 @@ interface ModelResolver {
     ref: ModelRef | undefined, // { providerId, modelId }
     signal: AbortSignal,
   ): Promise<ModelBinding>; // { model, streamFn, ref?, redact? }
+  attach?(host: HostEnvironment): void; // { store, canReach? }
 }
 ```
 
 调用方没有指定模型时 `ref` 为 undefined，解析器此时返回它的默认模型。
+Host 在创建时调用一次 `attach`，交给解析器自己的存储和可达性检查。
+需要保存数据的解析器就存在那里，这样应用只创建一个存储，而不是两个。
 
 pi-ai 按需加载每种线上 API 的实现，所以在页面中，某种 API 的 SDK 会在首次使用时以独立的代码块到达。
 
@@ -842,15 +847,20 @@ pi-ai 按需加载每种线上 API 的实现，所以在页面中，某种 API �
 所以设置界面只是普通的客户端代码。
 
 ```ts
+import { createWebHarness } from "@pi-web/adapter-web";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
 
-const store = createIndexedDBStore("my-app");
-const harness = await createWebHarness({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+const harness = createWebHarness({
+  databaseName: "my-app",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
+
+注册表把数据存在它所交给的 Host 的存储中，除非创建时给了它自己的 `store`。
+没有自己的 `store` 时，在交给某个 Host 之前，它的每个调用都以 `INVALID_OPTIONS` 失败。
+再交给另一个使用不同存储的 Host 时，它会抛出 `INVALID_OPTIONS`，因为密钥和会话会分散到两个数据库里：
+每个 Host 创建一个注册表。
 
 **Provider 配置**是不含机密的设置，保存在存储中：
 
@@ -873,6 +883,9 @@ Host 支持哪些类型由应用决定，这同时是一个体积上的决定：
   这对扩展的 Service Worker 影响最大，因为它无法按需加载代码，注册的每一种 API 都在它的包里。
 - **内置 Provider** 是通过 `builtins` 传入的 pi-ai provider 工厂函数，例如 `openaiProvider`。
   它的配置使用工厂函数的 id，地址和模型目录由 provider 自带。
+
+Host 在 `hello` 的 `providerKinds` 中报告这些类型，有内置 Provider 时再加上 `builtin`，
+对话应用的设置页提供其中的端点类型。对话的 `providerKinds` 选项可以只提供其中一部分。
 
 **模型。** 一个 Provider 的模型列表，是用户填写的与端点列出的两者合并，用户填写的字段逐项优先。
 端点列出的结果会保存在存储中，所以重启后不必再请求一次就能知道。
@@ -955,7 +968,7 @@ pi-ai 在构造请求的那一刻通过它自己的认证路径读取密钥，Ha
 这使得扩展成为能够访问任意端点的目标。清单中声明 `optional_host_permissions`。
 保存 Provider 的页面在点击事件中直接调用 `requestEndpointPermission(baseUrl)`，
 因为 Chrome 只在用户手势中授予主机权限。它只请求该端点的协议和主机，不会更宽。
-Worker 把 `hasEndpointPermission` 作为 `canReach` 传给注册表，
+扩展 Host 把 `hasEndpointPermission` 作为 `canReach` 交给它的注册表，除非应用另给了一个，
 连接测试正是靠它才能回答 `permission_required`。
 
 哪些托管 API 接受来自浏览器的请求，会随时间变化。
@@ -1417,10 +1430,11 @@ Hook 只持有状态，不渲染任何东西：
 - `useSessions(client)` 是会话列表，最新的在前，按页加载。它监听 Host 的每一个事件，
   所以标题变化、运行开始、另一个标签页删除了会话，都无需刷新就能看到。
   遇到列表里没有的会话的事件时，它会重新加载列表。
-- `useChat(client, sessionId)` 是一段对话：会话、是否有运行在进行、`send` 和 `cancel`。
-  没有会话 id 时，第一条消息会创建会话。
+- `useChat(client, sessionId, { onSession, a2ui })` 是一段对话：会话、是否有运行在进行、`send` 和 `cancel`。
+  没有会话 id 时，第一条消息会创建会话，并把它的 id 交给 `onSession`。
+  运行期间能否继续输入，由它从 Host 读取。
 - `useProviders(client)` 和 `useModels(client)` 加载用户配置的内容，并在 Host 发出 `providers.changed` 时重新加载。
-- `useHostInfo(client)` 是 Host 对 `hello` 的回答。
+- `useHostInfo(client)` 是 Host 对 `hello` 的回答。同一个客户端的 Hook 和组件只询问一次，共用这个回答。
 
 组件包括 `Chat`，它的组成部分 `Transcript`、`Composer` 和 `SessionList`，以及 `ProviderSettings`。
 这些组件在两种目标上的表现完全相同，因为它们只认识客户端。
@@ -1515,7 +1529,7 @@ chat.unmount();
 | 配色方案         | `theme` 为 `light`、`dark` 或 `auto`，后者跟随 `prefers-color-scheme`                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 每个标签都来自文案目录，目录自带英文和简体中文。`locale` 选择语言，`auto` 跟随浏览器。
-`messages` 按 key 替换单个标签，传入全部标签的应用就等于添加了一种语言。
+`labels` 按 key 替换单个标签，传入全部标签的应用就等于添加了一种语言。
 当某个组件自己写了标签、某种语言缺了 key，或者某个 key 不再被使用时，测试会失败。
 
 窗口包含的内容：
@@ -1563,7 +1577,7 @@ A2UI 改变了要求模型产出的内容，也增加了一条信任边界。
 // 创建 Host 的地方：页面，或者扩展的 Service Worker。
 import { createA2uiFormat } from "@pi-web/a2ui/host";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   // ...
   responseFormats: [createA2uiFormat()],
 });
@@ -1848,7 +1862,7 @@ Firefox，而 BiDi 打不开扩展自身的页面，所以扩展通过网页里�
 | 网页里的聊天是那个网页的一部分                                 | 网页的捕获阶段监听器能看到键入的内容，被攻破的渲染进程能使用这个客户端。框架隔离得更好。                               |
 | MCP 服务器在代码中设置，使用固定的令牌                         | 没有 OAuth 登录，没有用户添加的服务器，没有资源和提示词                                                                |
 | 任务既不记录也不去重                                           | Worker 中途停止时调用方只能再调用一次，也就是第二次模型调用                                                            |
-| 文案目录自带两种语言                                           | 英文和简体中文。应用传入全部消息即可添加另一种语言                                                                     |
+| 文案目录自带两种语言                                           | 英文和简体中文。应用传入全部文案即可添加另一种语言                                                                     |
 | 会话搜索只在浏览器中匹配标题                                   | 它会先加载列表的其余部分，并且不搜索消息内容                                                                           |
 | 消息记录是分窗加载，不是虚拟化                                 | 先绘制最新的 60 条消息。一次显示上千条时，速度与条数成正比                                                             |
 | Markdown 只支持一个子集                                        | 没有脚注、任务列表、数学公式和 HTML。代码高亮只识别注释、字符串、数字和关键字，不区分各语言                            |
