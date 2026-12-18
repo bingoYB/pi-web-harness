@@ -8,7 +8,7 @@ import type {
   ProviderProfile,
 } from "@pi-web/protocol";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { type MessageKey, type Translate, useText } from "./i18n.js";
+import { type LabelKey, type Translate, useText } from "./i18n.js";
 import { useHostInfo } from "./use-host-info.js";
 import {
   invalidateModels,
@@ -51,7 +51,7 @@ const addressHints: Record<UrlKind, string> = {
 
 /** A kind's name. A newer host may report a kind this build has no name for. */
 function kindName(t: Translate, kind: string) {
-  const name = t(`providers.kind.${kind}` as MessageKey);
+  const name = t(`providers.kind.${kind}` as LabelKey);
   return name === `providers.kind.${kind}` ? kind : name;
 }
 

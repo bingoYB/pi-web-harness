@@ -325,7 +325,7 @@ export async function checkEmbed(page, url) {
     .waitFor();
   assert.equal(await page.locator(".pi-root").getAttribute("lang"), "en");
   await page.evaluate(() =>
-    window.chat.update({ messages: { "composer.send": "Ask the page" } }),
+    window.chat.update({ labels: { "composer.send": "Ask the page" } }),
   );
   await page.getByTestId("send").filter({ hasText: "Ask the page" }).waitFor();
   // The transcript kept its place through both updates, and so did the slots.

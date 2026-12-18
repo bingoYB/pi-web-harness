@@ -45,7 +45,7 @@ async function start() {
         client={client}
         layout="floating"
         locale="zh-CN"
-        messages={{ "composer.placeholder": "例如：请提取当前文档的要点" }}
+        labels={{ "composer.placeholder": "例如：请提取当前文档的要点" }}
       />
     </>,
   );

@@ -204,8 +204,8 @@ export interface ChatOptions {
     layout?: "inline" | "floating";
     /** The language of the labels. `"auto"` follows the browser. Default `"auto"`. */
     locale?: Locale | "auto";
-    /** Replacements for single labels, by message key. */
-    messages?: Partial<Messages>;
+    /** Replacements for single labels, by key, such as `"composer.placeholder"`. */
+    labels?: Partial<Labels>;
     /** `"auto"` follows the system setting. Default `"auto"`. */
     theme?: "light" | "dark" | "auto";
     /**
@@ -421,6 +421,20 @@ export interface DraftImage extends ImageInput {
 }
 ```
 
+### LabelKey
+
+```ts
+/** The key of one label, such as `"composer.placeholder"`. */
+export type LabelKey = keyof typeof en;
+```
+
+### Labels
+
+```ts
+/** Every label of the components, by key: a language. */
+export type Labels = Record<LabelKey, string>;
+```
+
 ### Locale
 
 ```ts
@@ -436,18 +450,6 @@ export type Locale = keyof typeof catalogs;
  * `https` and `mailto`, and remote images load only from allowed origins.
  */
 export declare const Markdown: import("react").NamedExoticComponent<MarkdownProps>;
-```
-
-### MessageKey
-
-```ts
-export type MessageKey = keyof typeof en;
-```
-
-### Messages
-
-```ts
-export type Messages = Record<MessageKey, string>;
 ```
 
 ### PartProps
@@ -685,8 +687,8 @@ export interface TranscriptProps {
 ### Translate
 
 ```ts
-/** Look a message up and fill in its values. */
-export type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
+/** Look a label up and fill in its values. */
+export type Translate = (key: LabelKey, values?: Record<string, string | number>) => string;
 ```
 
 ### adoptChatStyles
@@ -871,7 +873,7 @@ export declare const catalogs: {
         readonly "probe.rate_limited": "Too many requests, or the quota is used up.";
         readonly "probe.bad_response": "The answer is not the expected API. Check the base URL.";
     };
-    "zh-CN": Messages;
+    "zh-CN": Labels;
 };
 ```
 
@@ -895,16 +897,16 @@ export declare const chatStyles: string;
 ### createTranslator
 
 ```ts
-export declare function createTranslator(locale: Locale, overrides?: Partial<Messages>): Translate;
+export declare function createTranslator(locale: Locale, overrides?: Partial<Labels>): Translate;
 ```
 
 ### en
 
 ```ts
 /**
- * Every piece of text the components show. `{name}` marks a value that is
- * filled in. An application can replace any entry through the `messages`
- * option, and add a language by supplying all of them.
+ * Every label the components show. `{name}` marks a value that is filled
+ * in. An application can replace any entry through the `labels` option, and
+ * add a language by supplying all of them.
  */
 export declare const en: {
     readonly "chat.label": "Assistant";
@@ -1253,7 +1255,7 @@ export declare function useText(): Translate;
 ### zhCN
 
 ```ts
-export declare const zhCN: Messages;
+export declare const zhCN: Labels;
 ```
 
 ## `@pi-web/ui-react/provider-settings.css`

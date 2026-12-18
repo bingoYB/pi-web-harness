@@ -5,7 +5,7 @@ import {
   catalogs,
   createTranslator,
   en,
-  type MessageKey,
+  type LabelKey,
   matchLocale,
   zhCN,
 } from "./i18n.js";
@@ -17,15 +17,15 @@ const sources = readdirSync(here)
 const placeholders = (text: string) =>
   [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
 
-describe("the message catalog", () => {
-  it("has every message in every language, with the same values to fill in", () => {
-    for (const [locale, messages] of Object.entries(catalogs)) {
-      expect(Object.keys(messages).sort(), locale).toEqual(
+describe("the label catalog", () => {
+  it("has every label in every language, with the same values to fill in", () => {
+    for (const [locale, labels] of Object.entries(catalogs)) {
+      expect(Object.keys(labels).sort(), locale).toEqual(
         Object.keys(en).sort(),
       );
-      for (const key of Object.keys(en) as MessageKey[]) {
-        expect(messages[key].trim(), `${locale} ${key}`).not.toBe("");
-        expect(placeholders(messages[key]), `${locale} ${key}`).toEqual(
+      for (const key of Object.keys(en) as LabelKey[]) {
+        expect(labels[key].trim(), `${locale} ${key}`).not.toBe("");
+        expect(placeholders(labels[key]), `${locale} ${key}`).toEqual(
           placeholders(en[key]),
         );
       }
@@ -41,7 +41,7 @@ describe("the message catalog", () => {
     }
   });
 
-  it("has no message that nothing shows", () => {
+  it("has no label that nothing shows", () => {
     const code = sources
       .filter(({ name }) => name !== "i18n.ts")
       .map(({ text }) => text)
@@ -50,7 +50,7 @@ describe("the message catalog", () => {
     const families = [...code.matchAll(/t\(\s*`([a-z.]+\.)\$\{/gi)].map(
       (match) => match[1],
     );
-    const unused = (Object.keys(en) as MessageKey[]).filter(
+    const unused = (Object.keys(en) as LabelKey[]).filter(
       (key) =>
         !code.includes(`"${key}"`) &&
         !families.some((family) => key.startsWith(family)),
@@ -58,7 +58,7 @@ describe("the message catalog", () => {
     expect(unused).toEqual([]);
   });
 
-  it("lets an application replace single messages", () => {
+  it("lets an application replace single labels", () => {
     const t = createTranslator("en", { "composer.send": "Ask" });
     expect(t("composer.send")).toBe("Ask");
     expect(t("composer.stop")).toBe(en["composer.stop"]);

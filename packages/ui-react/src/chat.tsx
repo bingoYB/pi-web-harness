@@ -18,8 +18,8 @@ import { Composer, type ComposerProps, type DraftImage } from "./composer.js";
 import {
   browserLocale,
   createTranslator,
+  type Labels,
   type Locale,
-  type Messages,
   TextContext,
 } from "./i18n.js";
 import {
@@ -89,8 +89,8 @@ export interface ChatOptions {
   layout?: "inline" | "floating";
   /** The language of the labels. `"auto"` follows the browser. Default `"auto"`. */
   locale?: Locale | "auto";
-  /** Replacements for single labels, by message key. */
-  messages?: Partial<Messages>;
+  /** Replacements for single labels, by key, such as `"composer.placeholder"`. */
+  labels?: Partial<Labels>;
   /** `"auto"` follows the system setting. Default `"auto"`. */
   theme?: "light" | "dark" | "auto";
   /**
@@ -177,7 +177,7 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
     client,
     layout = "inline",
     locale = "auto",
-    messages,
+    labels,
     theme = "auto",
     tokens,
     features = NO_FEATURES,
@@ -197,8 +197,8 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
 ) {
   const language = locale === "auto" ? browserLocale() : locale;
   const t = useMemo(
-    () => createTranslator(language, messages),
-    [language, messages],
+    () => createTranslator(language, labels),
+    [language, labels],
   );
   const floating = layout === "floating";
   const [open, setOpen] = useState(defaultOpen);

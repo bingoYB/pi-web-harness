@@ -140,7 +140,7 @@ function Assistant({
   const t = useT();
   const lang = useLang();
   const mode = theme.use();
-  const messages = useMemo(
+  const labels = useMemo(
     () => ({
       "chat.empty": label("assistant.empty", lang),
       "composer.placeholder": label("assistant.placeholder", lang),
@@ -173,7 +173,7 @@ function Assistant({
         layout="inline"
         locale={lang}
         theme={mode}
-        messages={messages}
+        labels={labels}
         suggestions={suggestions}
         slots={SLOTS}
         providerKinds={PROVIDER_KINDS}
