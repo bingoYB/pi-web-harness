@@ -26,7 +26,7 @@ in the extension's origin, where no web page can reach them.
 ## 1. Install
 
 ```bash
-pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/persistence @pi-web/ui-react
+pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/ui-react
 ```
 
 Add `@pi-web/extension-tools` for ready-made tools that read a page or work
@@ -59,23 +59,15 @@ an `await`, so that Chrome can wake the worker with a message for it.
 
 ```ts
 // background.ts
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 import { createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-extension-agent");
 startExtensionHost({
-  store,
+  databaseName: "my-extension-agent",
   models: createProviderRegistry({
-    store,
     // A service worker cannot load code on demand: every kind listed is in its bundle.
     kinds: [openAICompatible],
-    // Tells the connection test apart: no permission, or the endpoint is down.
-    canReach: hasEndpointPermission,
   }),
 });
 
@@ -83,6 +75,10 @@ chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 });
 ```
+
+The registry keeps providers and keys in the host's database. The host checks
+the extension's host permissions for it, so a failed connection test tells a
+missing permission apart from an endpoint that is down.
 
 Build the worker as one file. It cannot import chunks at run time.
 
@@ -100,16 +96,15 @@ import { createRoot } from "react-dom/client";
 createRoot(document.getElementById("root")!).render(
   <Chat
     client={connectExtensionClient()}
-    // The kinds the service worker bundles.
-    providerKinds={["openai-compatible"]}
     // Asks for access to the endpoint the user entered, and nothing wider.
     requestAccess={requestEndpointPermission}
   />,
 );
 ```
 
-Give the panel's root element a height (`height: 100vh`), because the chat
-fills its parent. Without React, use `mountChat` from `@pi-web/chat` with the
+The settings offer the kinds the service worker's registry was given, and
+`providerKinds` offers fewer. Give the panel's root element a height
+(`height: 100vh`), because the chat fills its parent. Without React, use `mountChat` from `@pi-web/chat` with the
 same client.
 
 The client reconnects by itself when Chrome has stopped the service worker,
@@ -301,7 +296,7 @@ of the patterns under `optional_permissions`.
   first thing the click does. `ProviderSettings` and `Chat` call it that way.
 - **Host permissions in Manifest V3** are granted at install from Firefox 127,
   and the user can take them back in the add-ons manager. Asking per endpoint,
-  and `canReach`, work the same in both versions.
+  and the host's check of its permissions, work the same in both versions.
 - **`scripting.executeScript`** exists in Manifest V2 too, from Firefox 102,
   so `contentTools: { inject }` needs no other call.
 - **The version floor.** The harness needs `AbortSignal.any`, in Firefox from

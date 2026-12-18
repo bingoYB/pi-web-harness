@@ -11,7 +11,7 @@
 ## 1. 安装
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/persistence @pi-web/ui-react
+pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/runtime-host @pi-web/ui-react
 ```
 
 `react` 和 `react-dom`（18 或 19）是 peer 依赖。请让所有 `@pi-web/*` 包保持
@@ -27,7 +27,7 @@ pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/persistence @pi-web/ui-
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel } from "@pi-web/model-pi-ai";
 
-export const harness = await createWebHarness({
+export const harness = createWebHarness({
   ...createDemoModel(),
   databaseName: "my-app-agent",
 });
@@ -55,21 +55,18 @@ export function Assistant() {
 
 ## 4. 让用户连接自己的模型
 
-把固定模型换成 Provider 注册表。聊天随后会显示一个设置页，用户在那里添加端点
-和密钥。
+把固定模型换成 Provider 注册表。聊天随后会显示一个设置页，用户在那里添加你列出
+的某种类型的端点，以及密钥。注册表把它们存在 harness 的数据库里。
 
 ```ts
 import { createWebHarness } from "@pi-web/adapter-web";
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 
-const store = createIndexedDBStore("my-app-agent");
-export const harness = await createWebHarness({
-  store,
+export const harness = createWebHarness({
+  databaseName: "my-app-agent",
   models: createProviderRegistry({
-    store,
     // Only the kinds listed here reach your bundle, and each loads on first use.
     kinds: [openAICompatible, anthropicCompatible],
     // Answers until the user has chosen a model. Leave it out in production.
@@ -77,6 +74,8 @@ export const harness = await createWebHarness({
   }),
 });
 ```
+
+`Chat` 的 `providerKinds` 可以只提供注册表中的一部分类型。
 
 在网页中，端点必须允许来自你的源的请求。设置页会测试连接，并指出是哪种原因
 导致失败。[compatibility.zh-CN.md](../compatibility.zh-CN.md) 列出了验证过的
@@ -173,7 +172,7 @@ useEffect(
   // Hide what your users must not change.
   features={{ settings: false, modelPicker: false }}
   // Any label, by key.
-  messages={{ "composer.placeholder": "就这份文档提问" }}
+  labels={{ "composer.placeholder": "就这份文档提问" }}
   // Your own card for one of your tools.
   renderers={{ tools: { read_document: DocumentCard } }}
   // Images in replies load from these origins only. None by default.
@@ -250,7 +249,7 @@ function OwnChat() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const { sessions } = useSessions(client);
   // With no session id, the first message creates the session.
-  const chat = useChat(client, sessionId, setSessionId);
+  const chat = useChat(client, sessionId, { onSession: setSessionId });
 
   return (
     <>
