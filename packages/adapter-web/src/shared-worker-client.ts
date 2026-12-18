@@ -1,4 +1,4 @@
-import { createClient } from "@pi-web/client";
+import { createClient, type HarnessClient } from "@pi-web/client";
 import {
   type ClientTransport,
   type Command,
@@ -27,9 +27,14 @@ interface WorkerLike {
  * );
  * ```
  *
+ * `disconnect()` leaves: runs go on in the worker, and the tools this page
+ * provided are withdrawn.
+ *
  * Where `SharedWorker` does not exist, use `createWebHarness` in the page.
  */
-export function connectSharedWorker(worker: WorkerLike) {
+export function connectSharedWorker(
+  worker: WorkerLike,
+): HarnessClient & { disconnect(): void } {
   const { port } = worker;
   const pending = new Map<
     string,
@@ -124,7 +129,6 @@ export function connectSharedWorker(worker: WorkerLike) {
   };
 
   return Object.assign(createClient(transport), {
-    /** Leave. Runs go on in the worker. The tools this page provided are withdrawn. */
     disconnect() {
       if (closed) return;
       closed = true;

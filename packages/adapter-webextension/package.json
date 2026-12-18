@@ -23,7 +23,6 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./background": "./src/background.ts",
     "./content": "./src/content.ts"
@@ -45,10 +44,6 @@
   },
   "publishConfig": {
     "exports": {
-      ".": {
-        "types": "./dist/index.d.ts",
-        "import": "./dist/index.js"
-      },
       "./client": {
         "types": "./dist/client.d.ts",
         "import": "./dist/client.js"

@@ -38,8 +38,8 @@ function locks() {
 it("admits a single run, deduplicates retries and routes cancellation to its owner", async () => {
   locks();
   const opts = { ...createDemoModel(), databaseName: crypto.randomUUID() };
-  const first = await createWebHarness(opts);
-  const second = await createWebHarness(opts);
+  const first = createWebHarness(opts);
+  const second = createWebHarness(opts);
   const session = await first.client.sessions.create();
   const statuses: string[] = [];
   const sequences: number[] = [];
@@ -98,8 +98,8 @@ it("lets another tab answer the question of a run it does not own", async () => 
       },
     ],
   };
-  const first = await createWebHarness(opts);
-  const second = await createWebHarness(opts);
+  const first = createWebHarness(opts);
+  const second = createWebHarness(opts);
   const session = await first.client.sessions.create();
   let followed: Session | undefined;
   const off = second.client.sessions.subscribe(session.id, (update) => {
@@ -126,13 +126,44 @@ it("lets another tab answer the question of a run it does not own", async () => 
   }
 }, 15000);
 
+it("is ready when it returns, and throws what keeps it from starting", async () => {
+  // Without a promise to wait for, a React application can create it while it renders.
+  if (!navigator.locks) vi.stubGlobal("navigator", { locks: {} });
+  const harness = createWebHarness({
+    ...createDemoModel(),
+    databaseName: crypto.randomUUID(),
+  });
+  expect(harness).not.toBeInstanceOf(Promise);
+  expect(await harness.client.sessions.list()).toEqual({ sessions: [] });
+  await harness.dispose();
+  await expect(harness.client.sessions.list()).rejects.toMatchObject({
+    code: "DISPOSED",
+  });
+
+  expect(() =>
+    createWebHarness({
+      ...createDemoModel(),
+      databaseName: crypto.randomUUID(),
+      temperature: -1,
+    }),
+  ).toThrow(expect.objectContaining({ code: "INVALID_OPTIONS" }));
+  // Web Locks exist only in a secure context.
+  vi.stubGlobal("navigator", {});
+  expect(() =>
+    createWebHarness({
+      ...createDemoModel(),
+      databaseName: crypto.randomUUID(),
+    }),
+  ).toThrow(expect.objectContaining({ code: "WEB_LOCKS_REQUIRED" }));
+});
+
 it("runs a task registered through the harness options", async () => {
   if (!navigator.locks) vi.stubGlobal("navigator", { locks: {} });
   const echo = defineTask<string>({
     name: "echo",
     prepare: (prompt) => ({ prompt }),
   });
-  const harness = await createWebHarness({
+  const harness = createWebHarness({
     ...createDemoModel(),
     databaseName: crypto.randomUUID(),
     tasks: [echo],
@@ -158,8 +189,8 @@ it("tells the other tabs when providers change", async () => {
         fallback: createDemoModel(),
       }),
     });
-  const first = await harness();
-  const second = await harness();
+  const first = harness();
+  const second = harness();
   const seen: string[] = [];
   const off = second.client.subscribe((event) => seen.push(event.kind));
   try {

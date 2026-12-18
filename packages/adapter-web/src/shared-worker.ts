@@ -1,4 +1,4 @@
-import { createClient } from "@pi-web/client";
+import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import {
   type Command,
@@ -10,8 +10,17 @@ import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import { LOCK_PREFIX, type PortLike, record } from "./worker-wire.js";
 
 export type SharedWorkerHostOptions = RuntimeOptions & {
+  /** The IndexedDB database of sessions, providers and keys. Default `"pi-web-harness"`. */
   databaseName?: string;
 };
+
+/** The host in a SharedWorker. */
+export interface SharedWorkerHost {
+  /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
+  client: HarnessClient;
+  /** Close every page's port and stop the host. */
+  dispose(): Promise<void>;
+}
 
 /** The part of a SharedWorker's global scope this needs. */
 interface Scope {
@@ -31,7 +40,7 @@ interface Scope {
 export function startSharedWorkerHost(
   options: SharedWorkerHostOptions,
   scope: Scope = globalThis as unknown as Scope,
-) {
+): SharedWorkerHost {
   const { databaseName, ...hostOptions } = options;
   const host = createRuntimeHost({
     ...hostOptions,
@@ -150,7 +159,6 @@ export function startSharedWorkerHost(
     for (const port of event.ports) attach(port);
   };
   return {
-    /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
     client: createClient(host),
     async dispose() {
       scope.onconnect = null;

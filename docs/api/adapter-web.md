@@ -6,13 +6,25 @@ one version to the next is in [versioning.md](../versioning.md).
 
 ## `@pi-web/adapter-web`
 
+### WebHarness
+
+```ts
+/** The host of one tab, and the client that talks to it. */
+export interface WebHarness {
+    client: HarnessClient;
+    /** Stop the host and the runs it carries out. The client then fails with `DISPOSED`. */
+    dispose(): Promise<void>;
+}
+```
+
 ### WebHarnessOptions
 
 ```ts
-export type WebHarnessOptions = Parameters<typeof createRuntimeHost>[0] & {
+export type WebHarnessOptions = RuntimeOptions & {
     /**
-     * Tabs using this database also share run notifications and cancellation.
-     * Defaults to the name of `store` when one is passed.
+     * The IndexedDB database of sessions, providers and keys. Tabs using this
+     * database also share run notifications and cancellation. Defaults to the
+     * name of `store` when one is passed, and to `"pi-web-harness"` otherwise.
      */
     databaseName?: string;
 };
@@ -21,100 +33,33 @@ export type WebHarnessOptions = Parameters<typeof createRuntimeHost>[0] & {
 ### createWebHarness
 
 ```ts
-export declare function createWebHarness(options: WebHarnessOptions): Promise<{
-    client: {
-        subscribe(listener: (event: HarnessEvent) => void): () => void;
-        hello(): Promise<import("@pi-web/protocol").HostInfo>;
-        sessions: {
-            create: () => Promise<import("@pi-web/protocol").Session>;
-            get: (sessionId: string) => Promise<import("@pi-web/protocol").Session>;
-            list(options?: {
-                limit?: number;
-                cursor?: string;
-            }): Promise<import("@pi-web/protocol").SessionPage>;
-            rename(sessionId: string, title: string): Promise<void>;
-            delete(sessionId: string): Promise<void>;
-            subscribe(sessionId: string, listener: (update: import("@pi-web/client").SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
-        };
-        approvals: {
-            resolve(approvalId: string, decision: "allow" | "deny", options?: {
-                remember?: "session";
-            }): Promise<void>;
-        };
-        tools: {
-            provide(tools: import("@pi-web/client").ClientTool[]): import("@pi-web/client").StopProviding;
-        };
-        runs: {
-            start(input: {
-                sessionId: string;
-                input: import("@pi-web/protocol").RunInput;
-                requestId?: string;
-                model?: import("@pi-web/protocol").ModelRef;
-                a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-                images?: import("@pi-web/protocol").ImageInput[];
-                toolProviders?: string[];
-                whenBusy?: "steer" | "follow-up" | "reject";
-                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-            }): Promise<{
-                id: string;
-            }>;
-            resume(input: {
-                sessionId: string;
-                decisions?: Record<string, "retry" | "fail">;
-                requestId?: string;
-                model?: import("@pi-web/protocol").ModelRef;
-                a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-                toolProviders?: string[];
-                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-            }): Promise<{
-                id: string;
-            }>;
-            cancel(runId: string): Promise<void>;
-        };
-        attachments: {
-            get(sessionId: string, attachmentId: string): Promise<import("@pi-web/protocol").Attachment>;
-        };
-        tasks: {
-            list(): Promise<import("@pi-web/protocol").TaskInfo[]>;
-            run: <TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>, ...[input, options]: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-            bind<TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>): (...args: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-        };
-        providers: {
-            list(): Promise<import("@pi-web/protocol").ProviderInfo[]>;
-            put(provider: import("@pi-web/protocol").ProviderProfile): Promise<import("@pi-web/protocol").ProviderInfo>;
-            delete(providerId: string): Promise<void>;
-            setCredential(providerId: string, apiKey: string): Promise<void>;
-            clearCredential(providerId: string): Promise<void>;
-            test(providerId: string, modelId?: string): Promise<import("@pi-web/protocol").ProbeResult>;
-        };
-        models: {
-            list(options?: {
-                providerId?: string;
-                refresh?: boolean;
-            }): Promise<import("@pi-web/protocol").ModelInfo[]>;
-            getDefault(): Promise<import("@pi-web/protocol").ModelRef | null>;
-            setDefault(model: import("@pi-web/protocol").ModelRef | null): Promise<void>;
-        };
-        memory: {
-            put(entry: import("@pi-web/protocol").MemoryEntry): Promise<void>;
-            delete(scope: string, id: string): Promise<void>;
-            search(scope: string, query?: string, tags?: string[]): Promise<import("@pi-web/protocol").MemoryEntry[]>;
-        };
-        storage: {
-            usage(): Promise<import("@pi-web/protocol").StorageUsage>;
-            persist(): Promise<boolean>;
-        };
-    };
-    dispose(): Promise<void>;
-}>;
+/**
+ * Run the host in the page, with every other tab that opens the same
+ * database as a peer. Throws `WEB_LOCKS_REQUIRED` outside a secure context,
+ * and `INVALID_OPTIONS` for options the host refuses.
+ */
+export declare function createWebHarness(options: WebHarnessOptions): WebHarness;
 ```
 
 ## `@pi-web/adapter-web/shared-worker`
+
+### SharedWorkerHost
+
+```ts
+/** The host in a SharedWorker. */
+export interface SharedWorkerHost {
+    /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
+    client: HarnessClient;
+    /** Close every page's port and stop the host. */
+    dispose(): Promise<void>;
+}
+```
 
 ### SharedWorkerHostOptions
 
 ```ts
 export type SharedWorkerHostOptions = RuntimeOptions & {
+    /** The IndexedDB database of sessions, providers and keys. Default `"pi-web-harness"`. */
     databaseName?: string;
 };
 ```
@@ -132,93 +77,7 @@ export type SharedWorkerHostOptions = RuntimeOptions & {
  * tool that needs the page is one a page provides, with
  * `client.tools.provide`.
  */
-export declare function startSharedWorkerHost(options: SharedWorkerHostOptions, scope?: Scope): {
-    /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
-    client: {
-        subscribe(listener: (event: import("@pi-web/protocol").HarnessEvent) => void): () => void;
-        hello(): Promise<import("@pi-web/protocol").HostInfo>;
-        sessions: {
-            create: () => Promise<import("@pi-web/protocol").Session>;
-            get: (sessionId: string) => Promise<import("@pi-web/protocol").Session>;
-            list(options?: {
-                limit?: number;
-                cursor?: string;
-            }): Promise<import("@pi-web/protocol").SessionPage>;
-            rename(sessionId: string, title: string): Promise<void>;
-            delete(sessionId: string): Promise<void>;
-            subscribe(sessionId: string, listener: (update: import("@pi-web/client").SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
-        };
-        approvals: {
-            resolve(approvalId: string, decision: "allow" | "deny", options?: {
-                remember?: "session";
-            }): Promise<void>;
-        };
-        tools: {
-            provide(tools: import("@pi-web/client").ClientTool[]): import("@pi-web/client").StopProviding;
-        };
-        runs: {
-            start(input: {
-                sessionId: string;
-                input: import("@pi-web/protocol").RunInput;
-                requestId?: string;
-                model?: import("@pi-web/protocol").ModelRef;
-                a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-                images?: import("@pi-web/protocol").ImageInput[];
-                toolProviders?: string[];
-                whenBusy?: "steer" | "follow-up" | "reject";
-                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-            }): Promise<{
-                id: string;
-            }>;
-            resume(input: {
-                sessionId: string;
-                decisions?: Record<string, "retry" | "fail">;
-                requestId?: string;
-                model?: import("@pi-web/protocol").ModelRef;
-                a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-                toolProviders?: string[];
-                thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-            }): Promise<{
-                id: string;
-            }>;
-            cancel(runId: string): Promise<void>;
-        };
-        attachments: {
-            get(sessionId: string, attachmentId: string): Promise<import("@pi-web/protocol").Attachment>;
-        };
-        tasks: {
-            list(): Promise<import("@pi-web/protocol").TaskInfo[]>;
-            run: <TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>, ...[input, options]: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-            bind<TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>): (...args: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-        };
-        providers: {
-            list(): Promise<import("@pi-web/protocol").ProviderInfo[]>;
-            put(provider: import("@pi-web/protocol").ProviderProfile): Promise<import("@pi-web/protocol").ProviderInfo>;
-            delete(providerId: string): Promise<void>;
-            setCredential(providerId: string, apiKey: string): Promise<void>;
-            clearCredential(providerId: string): Promise<void>;
-            test(providerId: string, modelId?: string): Promise<import("@pi-web/protocol").ProbeResult>;
-        };
-        models: {
-            list(options?: {
-                providerId?: string;
-                refresh?: boolean;
-            }): Promise<import("@pi-web/protocol").ModelInfo[]>;
-            getDefault(): Promise<import("@pi-web/protocol").ModelRef | null>;
-            setDefault(model: import("@pi-web/protocol").ModelRef | null): Promise<void>;
-        };
-        memory: {
-            put(entry: import("@pi-web/protocol").MemoryEntry): Promise<void>;
-            delete(scope: string, id: string): Promise<void>;
-            search(scope: string, query?: string, tags?: string[]): Promise<import("@pi-web/protocol").MemoryEntry[]>;
-        };
-        storage: {
-            usage(): Promise<import("@pi-web/protocol").StorageUsage>;
-            persist(): Promise<boolean>;
-        };
-    };
-    dispose(): Promise<void>;
-};
+export declare function startSharedWorkerHost(options: SharedWorkerHostOptions, scope?: Scope): SharedWorkerHost;
 ```
 
 ## `@pi-web/adapter-web/shared-worker-client`
@@ -239,92 +98,12 @@ export declare function startSharedWorkerHost(options: SharedWorkerHostOptions, 
  * );
  * ```
  *
+ * `disconnect()` leaves: runs go on in the worker, and the tools this page
+ * provided are withdrawn.
+ *
  * Where `SharedWorker` does not exist, use `createWebHarness` in the page.
  */
-export declare function connectSharedWorker(worker: WorkerLike): {
-    subscribe(listener: (event: HarnessEvent) => void): () => void;
-    hello(): Promise<import("@pi-web/protocol").HostInfo>;
-    sessions: {
-        create: () => Promise<import("@pi-web/protocol").Session>;
-        get: (sessionId: string) => Promise<import("@pi-web/protocol").Session>;
-        list(options?: {
-            limit?: number;
-            cursor?: string;
-        }): Promise<import("@pi-web/protocol").SessionPage>;
-        rename(sessionId: string, title: string): Promise<void>;
-        delete(sessionId: string): Promise<void>;
-        subscribe(sessionId: string, listener: (update: import("@pi-web/client").SessionUpdate) => void, onError?: (error: unknown) => void): () => void;
-    };
-    approvals: {
-        resolve(approvalId: string, decision: "allow" | "deny", options?: {
-            remember?: "session";
-        }): Promise<void>;
-    };
-    tools: {
-        provide(tools: import("@pi-web/client").ClientTool[]): import("@pi-web/client").StopProviding;
-    };
-    runs: {
-        start(input: {
-            sessionId: string;
-            input: import("@pi-web/protocol").RunInput;
-            requestId?: string;
-            model?: import("@pi-web/protocol").ModelRef;
-            a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-            images?: import("@pi-web/protocol").ImageInput[];
-            toolProviders?: string[];
-            whenBusy?: "steer" | "follow-up" | "reject";
-            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-        }): Promise<{
-            id: string;
-        }>;
-        resume(input: {
-            sessionId: string;
-            decisions?: Record<string, "retry" | "fail">;
-            requestId?: string;
-            model?: import("@pi-web/protocol").ModelRef;
-            a2ui?: import("@pi-web/protocol").A2uiCapabilities;
-            toolProviders?: string[];
-            thinkingLevel?: import("@pi-web/protocol").ThinkingLevel;
-        }): Promise<{
-            id: string;
-        }>;
-        cancel(runId: string): Promise<void>;
-    };
-    attachments: {
-        get(sessionId: string, attachmentId: string): Promise<import("@pi-web/protocol").Attachment>;
-    };
-    tasks: {
-        list(): Promise<import("@pi-web/protocol").TaskInfo[]>;
-        run: <TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>, ...[input, options]: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-        bind<TInput = unknown, TOutput = unknown>(task: string | import("@pi-web/protocol").TaskRef<TInput, TOutput>): (...args: undefined extends TInput ? [input?: TInput | undefined, options?: import("@pi-web/client").TaskRunOptions | undefined] : [input: TInput, options?: import("@pi-web/client").TaskRunOptions | undefined]) => Promise<import("@pi-web/protocol").TaskResult<TOutput>>;
-    };
-    providers: {
-        list(): Promise<import("@pi-web/protocol").ProviderInfo[]>;
-        put(provider: import("@pi-web/protocol").ProviderProfile): Promise<import("@pi-web/protocol").ProviderInfo>;
-        delete(providerId: string): Promise<void>;
-        setCredential(providerId: string, apiKey: string): Promise<void>;
-        clearCredential(providerId: string): Promise<void>;
-        test(providerId: string, modelId?: string): Promise<import("@pi-web/protocol").ProbeResult>;
-    };
-    models: {
-        list(options?: {
-            providerId?: string;
-            refresh?: boolean;
-        }): Promise<import("@pi-web/protocol").ModelInfo[]>;
-        getDefault(): Promise<import("@pi-web/protocol").ModelRef | null>;
-        setDefault(model: import("@pi-web/protocol").ModelRef | null): Promise<void>;
-    };
-    memory: {
-        put(entry: import("@pi-web/protocol").MemoryEntry): Promise<void>;
-        delete(scope: string, id: string): Promise<void>;
-        search(scope: string, query?: string, tags?: string[]): Promise<import("@pi-web/protocol").MemoryEntry[]>;
-    };
-    storage: {
-        usage(): Promise<import("@pi-web/protocol").StorageUsage>;
-        persist(): Promise<boolean>;
-    };
-} & {
-    /** Leave. Runs go on in the worker. The tools this page provided are withdrawn. */
+export declare function connectSharedWorker(worker: WorkerLike): HarnessClient & {
     disconnect(): void;
 };
 ```

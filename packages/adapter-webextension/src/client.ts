@@ -1,3 +1,4 @@
+import type { HarnessClient } from "@pi-web/client";
 import { connect } from "./connection.js";
 import { endpointPattern, extensionApi, PORT_NAME } from "./wire.js";
 
@@ -18,8 +19,11 @@ export function requestEndpointPermission(baseUrl: string): Promise<boolean> {
 /**
  * A client of the background host for an extension page: the side panel, a
  * popup, the options page. It reconnects by itself when the background
- * restarts, and loads the sessions it follows again.
+ * restarts, and loads the sessions it follows again. `disconnect()` closes
+ * it for good.
  */
-export function connectExtensionClient() {
+export function connectExtensionClient(): HarnessClient & {
+  disconnect(): void;
+} {
   return connect(PORT_NAME);
 }

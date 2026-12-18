@@ -76,7 +76,7 @@ export async function startHarness({
   // `?context=400` pretends the model reads that many tokens, to see a long
   // conversation being summarized without writing a long conversation.
   const contextWindow = Number(query.get("context")) || undefined;
-  const { client } = await createWebHarness({
+  const { client } = createWebHarness({
     databaseName: gatewayModel
       ? `pi-web-gateway-${database === "document" ? "demo" : database}`
       : `pi-web-${database}-demo`,
