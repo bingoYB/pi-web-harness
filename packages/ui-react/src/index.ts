@@ -7,7 +7,6 @@ export {
   type ChatProps,
   ChatView,
 } from "./chat.js";
-export { chatStyles } from "./chat-styles.js";
 export {
   Composer,
   type ComposerProps,
@@ -60,15 +59,9 @@ export type {
   SlotProps,
 } from "./slots.js";
 export { type ChatTokens, tokenStyle } from "./tokens.js";
-export { Transcript, type TranscriptProps, usageText } from "./transcript.js";
+export { Transcript, type TranscriptProps } from "./transcript.js";
 export { useChat } from "./use-chat.js";
 export { useHostInfo } from "./use-host-info.js";
-export {
-  invalidateModels,
-  modelKey,
-  parseModelKey,
-  useModels,
-  useProviders,
-} from "./use-models.js";
+export { useModels, useProviders } from "./use-models.js";
 export { useSession } from "./use-session.js";
-export { applyToSessions, useSessions } from "./use-sessions.js";
+export { useSessions } from "./use-sessions.js";

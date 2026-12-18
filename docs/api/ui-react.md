@@ -703,17 +703,6 @@ export type Translate = (key: LabelKey, values?: Record<string, string | number>
 export declare function adoptChatStyles(root: ShadowRoot, nonce?: string): void;
 ```
 
-### applyToSessions
-
-```ts
-/**
- * A list of sessions after one event. Returns the same array when the event
- * changes nothing in it, and `null` when it concerns a session the list does
- * not have, which a caller answers by loading the list again.
- */
-export declare function applyToSessions(sessions: SessionSummary[], event: HarnessEvent): SessionSummary[] | null;
-```
-
 ### browserLocale
 
 ```ts
@@ -886,12 +875,6 @@ export declare const catalogs: {
  * element the application wrote. Otherwise it belongs to a child created here.
  */
 export declare function chatRoot(element: Element, nonce?: string): ShadowRoot;
-```
-
-### chatStyles
-
-```ts
-export declare const chatStyles: string;
 ```
 
 ### createTranslator
@@ -1073,13 +1056,6 @@ export declare function imageSource(src: string, allowedOrigins: readonly string
 };
 ```
 
-### invalidateModels
-
-```ts
-/** Make every provider and model hook of this client load again. */
-export declare function invalidateModels(client: HarnessClient): void;
-```
-
 ### localeNames
 
 ```ts
@@ -1092,19 +1068,6 @@ export declare const localeNames: Record<Locale, string>;
 ```ts
 /** The shipped language that fits a BCP 47 tag best. Anything unknown gets English. */
 export declare function matchLocale(tag: string | undefined): Locale;
-```
-
-### modelKey
-
-```ts
-/** A model reference as one string, for form controls. Provider ids contain no slash. */
-export declare const modelKey: (ref: ModelRef) => string;
-```
-
-### parseModelKey
-
-```ts
-export declare function parseModelKey(key: string): ModelRef | undefined;
 ```
 
 ### readImage
@@ -1134,13 +1097,6 @@ export declare function safeLink(href: string): string | undefined;
  * that are not tokens are left out, and so are values that are not strings.
  */
 export declare function tokenStyle(tokens?: ChatTokens): CSSProperties | undefined;
-```
-
-### usageText
-
-```ts
-/** Providers count cached input apart. To a reader it is all input. */
-export declare function usageText(t: Translate, usage: Usage): string;
 ```
 
 ### useChat
