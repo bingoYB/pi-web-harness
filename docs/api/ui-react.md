@@ -1149,13 +1149,17 @@ export declare function usageText(t: Translate, usage: Usage): string;
 /**
  * One conversation: the session, whether a run is going, and how to send to
  * it and stop it. With no session id the first message creates a session and
- * reports its id through `onSession`. `a2ui` is what this client can draw of
- * generated interface: it goes with every run, and without it answers are text.
- * With `steering`, which a host offers as the capability of that name, input
- * can be sent while a run is going: the run takes it.
+ * reports its id through `onSession`. On a host that steers, input can be
+ * sent while a run is going: the run takes it.
  */
-export declare function useChat(client: HarnessClient, sessionId: string | null, onSession?: (sessionId: string) => void, a2ui?: A2uiCapabilities, { steering }?: {
-    steering?: boolean;
+export declare function useChat(client: HarnessClient, sessionId: string | null, options?: {
+    /** Called with the id of the session that the first message created. */
+    onSession?: (sessionId: string) => void;
+    /**
+     * What this client can draw of generated interface. It goes with every
+     * run. Without it answers are text.
+     */
+    a2ui?: A2uiCapabilities;
 }): {
     session: import("@pi-web/protocol").Session | null;
     /** True once the session was removed, here or anywhere else. */
@@ -1170,8 +1174,16 @@ export declare function useChat(client: HarnessClient, sessionId: string | null,
     error: string;
     /** Tool calls of the active run that wait for the user's answer. */
     approvals: readonly Approval[];
-    send: (input: RunInput, model?: ModelRef, images?: readonly ImageInput[], thinkingLevel?: ThinkingLevel) => Promise<boolean>;
-    resume: (decisions: Record<string, "retry" | "fail">, model?: ModelRef, thinkingLevel?: ThinkingLevel) => Promise<boolean>;
+    send: (input: RunInput, options?: {
+        model?: ModelRef;
+        /** Images that go with the input, for a model that reads images. */
+        images?: readonly ImageInput[];
+        thinkingLevel?: ThinkingLevel;
+    }) => Promise<boolean>;
+    resume: (decisions: Record<string, "retry" | "fail">, options?: {
+        model?: ModelRef;
+        thinkingLevel?: ThinkingLevel;
+    }) => Promise<boolean>;
     decide: (approvalId: string, decision: "allow" | "deny", remember?: boolean) => void;
     cancel: () => void;
 };
@@ -1180,7 +1192,10 @@ export declare function useChat(client: HarnessClient, sessionId: string | null,
 ### useHostInfo
 
 ```ts
-/** What the host supports. Null until it answered. */
+/**
+ * What the host supports. Null until it answered, and on a host that could
+ * not say. A component that mounts after the answer has it at once.
+ */
 export declare function useHostInfo(client: HarnessClient): HostInfo | null;
 ```
 

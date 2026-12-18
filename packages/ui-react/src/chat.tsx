@@ -236,8 +236,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   }, []);
   const can = (capability: string) =>
     info?.capabilities.includes(capability) ?? false;
-  const chat = useChat(client, selected, setSelected, a2ui?.capabilities, {
-    steering: can("steering"),
+  const chat = useChat(client, selected, {
+    onSession: setSelected,
+    a2ui: a2ui?.capabilities,
   });
   const { session, running } = chat;
   const sessionId = session?.id;
@@ -328,7 +329,11 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
   const { send: start } = chat;
   const send = useCallback(
     async (text: RunInput, attached?: readonly DraftImage[]) => {
-      const accepted = await start(text, parseModelKey(model), attached, level);
+      const accepted = await start(text, {
+        model: parseModelKey(model),
+        images: attached,
+        thinkingLevel: level,
+      });
       return accepted;
     },
     [start, model, level],
@@ -621,7 +626,9 @@ export const ChatView = forwardRef<ChatHandle, ChatOptions>(function ChatView(
                         run={chat.run}
                         disabled={chat.pending}
                         onResume={(decisions) => {
-                          void chat.resume(decisions, undefined, level);
+                          void chat.resume(decisions, {
+                            thinkingLevel: level,
+                          });
                         }}
                       />
                     )}
