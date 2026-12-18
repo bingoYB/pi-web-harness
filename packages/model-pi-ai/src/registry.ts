@@ -10,6 +10,7 @@ import {
   type TranscriptContext,
 } from "@earendil-works/pi-ai";
 import {
+  type CredentialVault,
   createCredentialVault,
   type Store,
   type VaultOptions,
@@ -42,8 +43,12 @@ export interface PiModelBinding {
 }
 
 export interface ProviderRegistryOptions {
-  /** Holds the profiles, the sealed credentials and the default model. Share it with the host. */
-  store: Store;
+  /**
+   * Holds the profiles, the sealed credentials and the default model.
+   * Default: the store of the host the registry is given to, which is where
+   * that host keeps its sessions.
+   */
+  store?: Store;
   /** The endpoint kinds users may add by URL. */
   kinds?: EndpointKind[];
   /** pi-ai provider factories users may enable by id, such as `openaiProvider`. */
@@ -53,8 +58,9 @@ export interface ProviderRegistryOptions {
   /** Replaces `fetch` for every request to a provider, for an application that has a relay. */
   fetch?: typeof fetch;
   /**
-   * Whether this context is allowed to reach a URL. An extension host answers
-   * from its host permissions, so that a failed test can say a permission is missing.
+   * Whether this context is allowed to reach a URL, so that a failed test can
+   * say a permission is missing. Default: what the host the registry is given
+   * to says, which in an extension's background is its host permissions.
    */
   canReach?: (url: string) => boolean | Promise<boolean>;
   /** Puts the credential vault in passphrase mode. See `createCredentialVault`. */
@@ -85,21 +91,46 @@ const invalid = (message: string) =>
 
 /**
  * Providers that the user adds, edits and tests at run time, as a model
- * resolver for a runtime host. Profiles and keys live in the store. Keys are
- * sealed in a credential vault and reach pi-ai through its own auth path, so
- * no method here returns one.
+ * resolver for a runtime host. Profiles and keys live in the store: the
+ * host's, unless `store` names another. Keys are sealed in a credential vault
+ * and reach pi-ai through its own auth path, so no method here returns one.
  */
-export function createProviderRegistry(options: ProviderRegistryOptions) {
-  const { store } = options;
+export function createProviderRegistry(options: ProviderRegistryOptions = {}) {
   const request = options.fetch ?? ((input, init) => fetch(input, init));
-  const vault = createCredentialVault<Credential>(store, {
-    passphrase: options.passphrase,
-  });
-  const models = createModels({
-    credentials: vault,
-    // A browser has no environment to read keys from. Saying so also keeps tests away from the machine's own keys.
-    authContext: { env: async () => undefined, fileExists: async () => false },
-  });
+  /** The host this registry was given to, if any. Its store serves when the registry has none of its own. */
+  let host:
+    | (Pick<ProviderRegistryOptions, "canReach"> & { store: Store })
+    | undefined;
+  /** What needs the store, made on first use, once the store is known. */
+  let opened:
+    | {
+        store: Store;
+        vault: CredentialVault<Credential>;
+        models: ReturnType<typeof createModels>;
+      }
+    | undefined;
+  function open() {
+    if (opened) return opened;
+    const store = options.store ?? host?.store;
+    if (!store)
+      throw new HarnessError(
+        "INVALID_OPTIONS",
+        "This provider registry has no store yet. Pass `store`, or give the registry to a host as `models`",
+      );
+    const vault = createCredentialVault<Credential>(store, {
+      passphrase: options.passphrase,
+    });
+    const models = createModels({
+      credentials: vault,
+      // A browser has no environment to read keys from. Saying so also keeps tests away from the machine's own keys.
+      authContext: {
+        env: async () => undefined,
+        fileExists: async () => false,
+      },
+    });
+    opened = { store, vault, models };
+    return opened;
+  }
   const kinds = new Map(options.kinds?.map((kind) => [kind.kind, kind]));
   const builtins = new Map(
     options.builtins?.map((create) => {
@@ -110,8 +141,9 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
   /** What is registered with pi-ai for each provider, to rebuild only on change. */
   const registered = new Map<string, string>();
 
+  // Only handed out in a binding, which exists only once the store is open.
   const streamFn: StreamFunction = (model, context, streamOptions) =>
-    models.streamSimple(
+    open().models.streamSimple(
       model,
       context,
       options.fetch
@@ -120,7 +152,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
     );
 
   async function load(providerId: string) {
-    const profile = await store.providers.get(providerId);
+    const profile = await open().store.providers.get(providerId);
     if (!profile)
       throw new HarnessError(
         "PROVIDER_NOT_FOUND",
@@ -162,6 +194,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
 
   /** Make pi-ai's view of a provider match its profile. Other tabs may have changed it. */
   async function sync(profile: ProviderProfile) {
+    const { store, models } = open();
     if (profile.kind === "builtin") {
       const provider = builtins.get(profile.id);
       if (!provider)
@@ -211,7 +244,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
 
   async function bind(ref: ModelRef): Promise<PiModelBinding> {
     await sync(await load(ref.providerId));
-    const model = models.getModel(ref.providerId, ref.modelId);
+    const model = open().models.getModel(ref.providerId, ref.modelId);
     if (!model)
       throw new HarnessError(
         "MODEL_NOT_FOUND",
@@ -226,12 +259,12 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
   }
 
   async function getDefaultModel() {
-    const chosen = await store.settings.get(DEFAULT_MODEL);
+    const chosen = await open().store.settings.get(DEFAULT_MODEL);
     return isModelRef(chosen) ? chosen : null;
   }
 
   async function apiKey(providerId: string) {
-    const credential = await vault.read(providerId);
+    const credential = await open().vault.read(providerId);
     return credential?.type === "api_key" ? credential.key : undefined;
   }
 
@@ -254,7 +287,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
       fetch: via,
       signal,
     });
-    await store.settings.set(discovered(profile.id), listed);
+    await open().store.settings.set(discovered(profile.id), listed);
   }
 
   function normalize(profile: ProviderProfile): ProviderProfile {
@@ -307,7 +340,10 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
 
   async function info(profiles: ProviderProfile[]): Promise<ProviderInfo[]> {
     const stored = new Map(
-      (await vault.list()).map((entry) => [entry.providerId, entry.type]),
+      (await open().vault.list()).map((entry) => [
+        entry.providerId,
+        entry.type,
+      ]),
     );
     return profiles.map((profile) => {
       const type = stored.get(profile.id);
@@ -319,11 +355,31 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
   }
 
   const profiles = async () =>
-    (await store.providers.entries())
+    (await open().store.providers.entries())
       .map(([, profile]) => profile)
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   return {
+    /**
+     * Called by the host this registry is given to. The registry keeps its
+     * data in that host's store, unless it was created with a store of its
+     * own, and asks that host whether a URL can be reached, unless it was
+     * created with `canReach`. The parameter has the shape of
+     * `HostEnvironment` in `@pi-web/runtime-host`.
+     */
+    attach(environment: {
+      store: Store;
+      canReach?: (url: string) => boolean | Promise<boolean>;
+    }) {
+      if (!options.store && host && host.store !== environment.store)
+        // Its data would be split between two databases, and nothing would say so.
+        throw new HarnessError(
+          "INVALID_OPTIONS",
+          "This provider registry is already given to a host with another store. Create one registry per host, or pass `store`",
+        );
+      host ??= environment;
+    },
+
     async resolve(
       ref: ModelRef | undefined,
       signal: AbortSignal,
@@ -355,6 +411,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
     },
 
     async putProvider(profile: ProviderProfile): Promise<ProviderInfo> {
+      const { store } = open();
       const next = normalize(profile);
       const previous = await store.providers.get(next.id);
       // A list that came from another address says nothing about this one.
@@ -365,6 +422,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
     },
 
     async deleteProvider(providerId: string) {
+      const { store, vault, models } = open();
       await store.providers.delete(providerId);
       await vault.delete(providerId);
       await store.settings.delete(discovered(providerId));
@@ -378,14 +436,14 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
 
     async setCredential(providerId: string, key: string) {
       await load(providerId);
-      await vault.modify(providerId, async () => ({
+      await open().vault.modify(providerId, async () => ({
         type: "api_key",
         key: key.trim(),
       }));
     },
 
     async clearCredential(providerId: string) {
-      await vault.delete(providerId);
+      await open().vault.delete(providerId);
     },
 
     /**
@@ -399,6 +457,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
       signal: AbortSignal,
     ): Promise<ProbeResult> {
       signal.throwIfAborted();
+      const { models } = open();
       const profile = await load(providerId);
       await sync(profile);
       // A built-in provider has no listing to ask for, so its first model stands in.
@@ -480,7 +539,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
           model: model !== undefined,
           blocked: policy.blocked,
           fetch: request,
-          canReach: options.canReach,
+          canReach: options.canReach ?? host?.canReach,
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         });
       } finally {
@@ -493,6 +552,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
       refresh: boolean,
       signal: AbortSignal,
     ): Promise<ModelInfo[]> {
+      const { models } = open();
       const chosen = await getDefaultModel();
       const listed: ModelInfo[] = [];
       for (const profile of providerId
@@ -537,6 +597,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions) {
     getDefaultModel,
 
     async setDefaultModel(model: ModelRef | null) {
+      const { store } = open();
       if (!model) {
         await store.settings.delete(DEFAULT_MODEL);
         return;

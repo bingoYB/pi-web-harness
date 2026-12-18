@@ -407,9 +407,9 @@ const bookmarkField = defineTask({
   }),
 });
 
-function registry(store) {
+/** Keeps its providers and the sealed key in the store of the host it is given to. */
+function registry() {
   return createProviderRegistry({
-    store,
     kinds: [endpointKind],
     fetch: metered,
     probeTimeoutMs: 45_000,
@@ -420,7 +420,7 @@ function host(database, options = {}) {
   const store = createIndexedDBStore(database);
   const created = createRuntimeHost({
     store,
-    models: registry(store),
+    models: registry(),
     tools: [deleteNote, lookupOrder, waitAMoment],
     tasks: [extractContact, extractContactText, bookmarkField],
     onTrace: (event) => traces.push(event),

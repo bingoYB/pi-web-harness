@@ -1,5 +1,6 @@
 import {
   type ClientTool,
+  type HarnessClient,
   provideTools,
   type StopProviding,
 } from "@pi-web/client";
@@ -37,7 +38,9 @@ export type { ClientTool } from "@pi-web/client";
  * A dropped connection is opened again only while the page is visible, and
  * not at all once the extension was updated or removed.
  */
-export function connectContentClient() {
+export function connectContentClient(): HarnessClient & {
+  disconnect(): void;
+} {
   return connect(CONTENT_PORT, { content: true });
 }
 

@@ -1,4 +1,4 @@
-import { createClient } from "@pi-web/client";
+import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import {
   type ClientTransport,
@@ -8,17 +8,30 @@ import {
   isHarnessEvent,
   PROTOCOL_VERSION,
 } from "@pi-web/protocol";
-import { createRuntimeHost } from "@pi-web/runtime-host";
+import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 
-export type WebHarnessOptions = Parameters<typeof createRuntimeHost>[0] & {
+export type WebHarnessOptions = RuntimeOptions & {
   /**
-   * Tabs using this database also share run notifications and cancellation.
-   * Defaults to the name of `store` when one is passed.
+   * The IndexedDB database of sessions, providers and keys. Tabs using this
+   * database also share run notifications and cancellation. Defaults to the
+   * name of `store` when one is passed, and to `"pi-web-harness"` otherwise.
    */
   databaseName?: string;
 };
 
-export async function createWebHarness(options: WebHarnessOptions) {
+/** The host of one tab, and the client that talks to it. */
+export interface WebHarness {
+  client: HarnessClient;
+  /** Stop the host and the runs it carries out. The client then fails with `DISPOSED`. */
+  dispose(): Promise<void>;
+}
+
+/**
+ * Run the host in the page, with every other tab that opens the same
+ * database as a peer. Throws `WEB_LOCKS_REQUIRED` outside a secure context,
+ * and `INVALID_OPTIONS` for options the host refuses.
+ */
+export function createWebHarness(options: WebHarnessOptions): WebHarness {
   const {
     databaseName = options.store?.name ?? "pi-web-harness",
     ...hostOptions

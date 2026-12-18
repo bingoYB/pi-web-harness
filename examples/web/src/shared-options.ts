@@ -1,7 +1,6 @@
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 import type { RuntimeOptions } from "@pi-web/runtime-host";
 
 /** What the offline demo model answers on this page. */
@@ -21,16 +20,15 @@ function reply(input: string) {
  * The host's options, for the worker and for the page that has to run the
  * host itself where SharedWorker does not exist. Both open the same database.
  */
-export function hostOptions(): RuntimeOptions {
-  const store = createIndexedDBStore("pi-web-shared-demo");
+export function hostOptions(): RuntimeOptions & { databaseName: string } {
   return {
+    databaseName: "pi-web-shared-demo",
+    // Keeps the providers the user adds in the host's database.
     models: createProviderRegistry({
-      store,
       kinds: [openAICompatible, anthropicCompatible],
       // Runs until the user picks a model, so the example works offline.
       fallback: createDemoModel({ reply }),
     }),
-    store,
     // The page's own tool reads what the user is looking at. It may run without a question.
     toolPolicy: ({ tool }) => (tool === "read_document" ? "auto" : undefined),
   };

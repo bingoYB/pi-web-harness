@@ -1,10 +1,6 @@
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
 import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createIndexedDBStore } from "@pi-web/persistence";
 import { demoReply, responseFormats } from "./a2ui-host";
 
 /**
@@ -28,19 +24,18 @@ function reply(input: string) {
 const ext: typeof chrome =
   (globalThis as { browser?: typeof chrome }).browser ?? chrome;
 
-const store = createIndexedDBStore("pi-extension-document-demo");
 startExtensionHost({
-  store,
+  databaseName: "pi-extension-document-demo",
   // Providers the user adds on the options page. Model requests leave from
-  // this background: Chrome's service worker, Firefox's event page.
+  // this background: Chrome's service worker, Firefox's event page. The
+  // registry keeps them in the host's database, and its connection test
+  // asks the extension's host permissions whether an endpoint is reachable.
   models: createProviderRegistry({
-    store,
     // The background is one script that loads no code on demand, so every
     // kind listed here is in its bundle.
     kinds: [openAICompatible],
     // Runs until the user picks a model, so the example works offline.
     fallback: createDemoModel({ reply }),
-    canReach: hasEndpointPermission,
   }),
   // The page is read by a content script, which is put into the tab in front
   // when a run starts. The user is asked before each of its tools runs.

@@ -1,1 +1,5 @@
-export { createWebHarness, type WebHarnessOptions } from "./web-harness.js";
+export {
+  createWebHarness,
+  type WebHarness,
+  type WebHarnessOptions,
+} from "./web-harness.js";

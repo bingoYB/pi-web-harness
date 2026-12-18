@@ -24,7 +24,7 @@ async function connect() {
     import("@pi-web/adapter-web"),
     import("./shared-options"),
   ]);
-  return (await createWebHarness(hostOptions())).client;
+  return createWebHarness(hostOptions()).client;
 }
 const client = await connect();
 

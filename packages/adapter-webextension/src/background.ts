@@ -1,4 +1,4 @@
-import { createClient } from "@pi-web/client";
+import { createClient, type HarnessClient } from "@pi-web/client";
 import { createIndexedDBStore } from "@pi-web/persistence";
 import {
   type Command,
@@ -6,7 +6,7 @@ import {
   isCommand,
   PROTOCOL_VERSION,
 } from "@pi-web/protocol";
-import { createRuntimeHost } from "@pi-web/runtime-host";
+import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
 import {
   CONTENT_PORT,
   endpointPattern,
@@ -31,8 +31,16 @@ export const CONTENT_CLIENT_REFUSED: readonly Command["type"][] = [
   "model.setDefault",
 ];
 
-export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
+export type ExtensionHostOptions = RuntimeOptions & {
+  /** The IndexedDB database of sessions, providers and keys. Default `"pi-web-harness"`. */
   databaseName?: string;
+  /**
+   * Whether the background may call a URL, which a provider registry's
+   * connection test asks. Default {@link hasEndpointPermission}: model
+   * requests leave from the background, so the extension's host permissions
+   * decide.
+   */
+  canReach?: (url: string) => boolean | Promise<boolean>;
   /**
    * Let the content script of the tab in front provide tools. Off by default.
    * A content script is the least trusted part of an extension: its port
@@ -73,6 +81,14 @@ export type ExtensionHostOptions = Parameters<typeof createRuntimeHost>[0] & {
   keepAlive?: boolean;
 };
 
+/** The host in an extension's background. */
+export interface ExtensionHost {
+  /** The same SDK that pages use, bound to this host, for work the background starts itself. */
+  client: HarnessClient;
+  /** Stop listening for connections, close every port and stop the host. */
+  dispose(): Promise<void>;
+}
+
 /** How often the background makes a call to the extension API while it has work, in milliseconds. */
 const KEEP_ALIVE = 20_000;
 
@@ -80,8 +96,9 @@ const KEEP_ALIVE = 20_000;
 const INVITE_TIMEOUT = 1000;
 
 /**
- * Whether the extension may call an endpoint. Pass it to a provider registry
- * as `canReach`, so that a failed connection test can name a missing permission.
+ * Whether the extension may call an endpoint. `startExtensionHost` hands it
+ * to its provider registry as `canReach`, so that a failed connection test
+ * can name a missing permission.
  */
 export function hasEndpointPermission(url: string): Promise<boolean> {
   return extensionApi().permissions.contains({
@@ -94,7 +111,9 @@ export function hasEndpointPermission(url: string): Promise<boolean> {
  * Firefox's event page in Manifest V2 or V3. Call it synchronously at the
  * top level of the background script, so the browser can wake it.
  */
-export function startExtensionHost(options: ExtensionHostOptions) {
+export function startExtensionHost(
+  options: ExtensionHostOptions,
+): ExtensionHost {
   const {
     databaseName,
     contentTools = false,
@@ -114,6 +133,7 @@ export function startExtensionHost(options: ExtensionHostOptions) {
   const host = createRuntimeHost({
     ...hostOptions,
     store: options.store ?? createIndexedDBStore(databaseName),
+    canReach: hostOptions.canReach ?? hasEndpointPermission,
     onBusy(busy) {
       hostOptions.onBusy?.(busy);
       if (!keepAlive) return;
@@ -342,7 +362,6 @@ export function startExtensionHost(options: ExtensionHostOptions) {
 
   api.runtime.onConnect.addListener(attach);
   return {
-    /** The same SDK that pages use, bound to this host, for work the worker starts itself. */
     client: createClient(host),
     async dispose() {
       api.runtime.onConnect.removeListener(attach);
