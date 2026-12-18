@@ -161,6 +161,12 @@ export declare function createPiModel(models: Models, provider: string, id: stri
  */
 export declare function createProviderRegistry(options?: ProviderRegistryOptions): {
     /**
+     * The kinds of provider a user may add here: every entry of `kinds`, in
+     * order, then `"builtin"` when `builtins` has an entry. The host reports
+     * them in its answer to `hello`.
+     */
+    providerKinds: readonly ProviderKind[];
+    /**
      * Called by the host this registry is given to. The registry keeps its
      * data in that host's store, unless it was created with a store of its
      * own, and asks that host whether a URL can be reached, unless it was

@@ -12,6 +12,7 @@ import type {
   Part,
   ProbeResult,
   ProviderInfo,
+  ProviderKind,
   ProviderProfile,
   StructuredInput,
   TaskRef,
@@ -212,6 +213,11 @@ export interface ModelResolver {
  * returns a stored key.
  */
 export interface ProviderRegistry extends ModelResolver {
+  /**
+   * The kinds of provider a user may add, in the order a form offers them.
+   * `hello` reports them, and a client's settings default to them.
+   */
+  readonly providerKinds?: readonly ProviderKind[];
   listProviders(): Promise<ProviderInfo[]>;
   putProvider(profile: ProviderProfile): Promise<ProviderInfo>;
   /** Also removes the provider's credential. */

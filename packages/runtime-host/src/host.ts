@@ -107,6 +107,7 @@ export function createRuntimeHost(options: RuntimeOptions): RuntimeHost {
     (format) => format.id === "a2ui",
   )?.info;
   if (a2ui) info.a2ui = a2ui;
+  if (registry?.providerKinds) info.providerKinds = [...registry.providerKinds];
   return {
     subscribe(listener) {
       listeners.add(listener);
