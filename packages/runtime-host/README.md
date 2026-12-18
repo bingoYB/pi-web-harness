@@ -36,7 +36,8 @@ Most applications use an adapter, which builds the host and its transport.
 | `maxTurns`          | The most model requests one run may make. Default: no limit. See [Turn limit](#turn-limit).          |
 | `thinkingLevel`     | How much the model reasons in runs that name no level. Default `"off"`. See [Reasoning](#reasoning). |
 | `tasks`             | Single-purpose model calls that clients invoke by name                                               |
-| `store`             | Defaults to an in-memory store                                                                       |
+| `store`             | Defaults to an in-memory store. The resolver in `models` keeps its data here too.                    |
+| `canReach`          | Whether a URL may be called, for the resolver's connection test. The extension adapter sets it.      |
 | `compaction`        | Limits for summarizing a long session, or `false`. See [Context](#context).                          |
 | `imageLimits`       | `{ maxCount, maxBytes }` for the images of one input. Default 8 images of 5 MiB.                     |
 | `onBusy`            | Called with `true` at the first run or task in progress, and with `false` after the last             |

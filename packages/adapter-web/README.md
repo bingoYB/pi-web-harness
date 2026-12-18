@@ -5,7 +5,7 @@ Runs the harness inside a web page.
 ```ts
 import { createWebHarness } from "@pi-web/adapter-web";
 
-const harness = await createWebHarness({
+const harness = createWebHarness({
   model,
   streamFn,
   tools,
@@ -17,20 +17,20 @@ harness.client; // sessions, runs, tasks, providers, models, memory
 await harness.dispose();
 ```
 
-To let users add their own providers, pass a `store` and a provider registry as
-`models` instead of `model` and `streamFn`:
+To let users add their own providers, pass a provider registry as `models`
+instead of `model` and `streamFn`. It keeps its data in the same database as
+the sessions:
 
 ```ts
-const store = createIndexedDBStore("my-app-agent");
-const harness = await createWebHarness({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+const harness = createWebHarness({
+  databaseName: "my-app-agent",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
 
-`databaseName` defaults to the name of `store` when one is passed.
-
-`createWebHarness` builds a runtime host in the page over an IndexedDB store.
+`createWebHarness` builds a runtime host in the page over an IndexedDB store,
+and returns at once. Pass a `store` to use one you created; `databaseName` then
+defaults to its name.
 Tabs that use the same `databaseName` coordinate with each other:
 
 - Each tab sees the runs of the others through `BroadcastChannel`.
@@ -39,7 +39,7 @@ Tabs that use the same `databaseName` coordinate with each other:
 - If the owning tab closes, the run is reported as `interrupted`.
 
 It needs a secure context with Web Locks, and throws `WEB_LOCKS_REQUIRED`
-otherwise.
+otherwise. Options the host refuses throw `INVALID_OPTIONS`.
 
 ## The host in a SharedWorker
 
@@ -52,10 +52,9 @@ The worker's script:
 ```ts
 import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
 
-const store = createIndexedDBStore("my-app-agent");
 startSharedWorkerHost({
-  store,
-  models: createProviderRegistry({ store, kinds: [openAICompatible] }),
+  databaseName: "my-app-agent",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
 

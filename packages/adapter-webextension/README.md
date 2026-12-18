@@ -155,32 +155,29 @@ const granted = await requestEndpointPermission("https://llm.example.com/v1");
 
 ```ts
 // The background
-import {
-  hasEndpointPermission,
-  startExtensionHost,
-} from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web/adapter-webextension/background";
 
 startExtensionHost({
-  store,
-  models: createProviderRegistry({
-    store,
-    kinds: [openAICompatible],
-    canReach: hasEndpointPermission,
-  }),
+  databaseName: "my-extension-agent",
+  models: createProviderRegistry({ kinds: [openAICompatible] }),
 });
 ```
 
 `requestEndpointPermission` asks for the endpoint's scheme and host, on any
 port, because Chrome grants host access per host. Browsers allow the request
 only from a user gesture, and Firefox only before the handler awaits anything:
-make it the first thing the click does. With `canReach` set, a connection test answers
-`permission_required` when the grant is missing.
+make it the first thing the click does. The host hands its provider registry
+`hasEndpointPermission` as `canReach`, so a connection test answers
+`permission_required` when the grant is missing. Set `canReach` on the host to
+decide otherwise.
 
 | Entry point                               | For                                                                       |
 | ----------------------------------------- | ------------------------------------------------------------------------- |
 | `@pi-web/adapter-webextension/background` | The background. Pulls in the runtime.                                     |
 | `@pi-web/adapter-webextension/client`     | Extension pages. No runtime in the bundle.                                |
 | `@pi-web/adapter-webextension/content`    | Content scripts: tools for the host, and a client for interface in a page |
+
+There is no root entry: each context imports the one that is meant for it.
 
 Behaviour worth knowing:
 

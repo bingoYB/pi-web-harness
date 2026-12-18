@@ -19,6 +19,10 @@ const ephemeral = createMemoryStore();
 | `createIndexedDBStore(name)` | Durable. Hosts that open the same database name share sessions. |
 | `createMemoryStore()`        | Process-local. For tests and throwaway hosts.                   |
 
+An adapter opens the IndexedDB store itself, from its `databaseName`, and a
+provider registry keeps its data in the store of its host. An application
+needs this package only to create a store of its own.
+
 A session is stored as separate records: the session itself, its messages, its
 model history, its runs and its admission records. `store.read(id, work)` and
 `store.write(id, work)` run `work` inside one transaction over them:

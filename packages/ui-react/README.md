@@ -51,28 +51,28 @@ the chat's own default look.
 
 ## Options
 
-| Prop            | Default               | Meaning                                                                                                                                                       |
-| --------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `client`        | required              | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                                        |
-| `layout`        | `"inline"`            | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                                      |
-| `locale`        | `"auto"`              | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                                          |
-| `messages`      |                       | Replacements for single labels, by key. See `en` for the keys.                                                                                                |
-| `theme`         | `"auto"`              | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                                         |
-| `tokens`        |                       | Design tokens: colours, type, radius, spacing and sizes. See [Making it yours](#making-it-yours).                                                             |
-| `features`      | all on                | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level.               |
-| `renderers`     |                       | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                                     |
-| `slots`         |                       | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                                    |
-| `styles`        |                       | Your own CSS for what `slots` and `renderers` draw, each piece in a shadow root of its own. See [Your own CSS](#making-it-yours).                             |
-| `suggestions`   |                       | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                                  |
-| `media`         |                       | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                              |
-| `a2ui`          | off                   | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                                          |
-| `defaultOpen`   | `false`               | Floating layout: start with the window open                                                                                                                   |
-| `onOpenChange`  |                       | Floating layout: called when the window opens or closes                                                                                                       |
-| `onStateChange` |                       | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question                          |
-| `providerKinds` | both compatible kinds | The endpoint kinds the settings offer, of `openai-compatible`, `anthropic-compatible`, `openai-responses` and `azure-openai`. Match what the host registered. |
-| `requestAccess` |                       | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                                     |
-| `className`     |                       | A class for the element that holds the chat, to size and place it                                                                                             |
-| `nonce`         |                       | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                                   |
+| Prop            | Default          | Meaning                                                                                                                                         |
+| --------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client`        | required         | A harness client: `harness.client`, or `connectExtensionClient()` in an extension page                                                          |
+| `layout`        | `"inline"`       | `"inline"` fills the element it is in, which needs a height. `"floating"` is a button in the corner that opens a window.                        |
+| `locale`        | `"auto"`         | `"en"`, `"zh-CN"`, or `"auto"` to follow the browser                                                                                            |
+| `labels`        |                  | Replacements for single labels, by key. See `en` for the keys.                                                                                  |
+| `theme`         | `"auto"`         | `"light"`, `"dark"`, or `"auto"` to follow the system                                                                                           |
+| `tokens`        |                  | Design tokens: colours, type, radius, spacing and sizes. See [Making it yours](#making-it-yours).                                               |
+| `features`      | all on           | `{ sessions, settings, modelPicker, attachments, launcher }`. Set one to `false` to hide it. `thinking: true` adds a choice of reasoning level. |
+| `renderers`     |                  | Your own drawing of a kind of part, of one tool's calls, or of the question before a call                                                       |
+| `slots`         |                  | Your own content in fixed places: `emptyState`, `afterAnswer`, `headerActions`. See below.                                                      |
+| `styles`        |                  | Your own CSS for what `slots` and `renderers` draw, each piece in a shadow root of its own. See [Your own CSS](#making-it-yours).               |
+| `suggestions`   |                  | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                    |
+| `media`         |                  | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                |
+| `a2ui`          | off              | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                            |
+| `defaultOpen`   | `false`          | Floating layout: start with the window open                                                                                                     |
+| `onOpenChange`  |                  | Floating layout: called when the window opens or closes                                                                                         |
+| `onStateChange` |                  | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question            |
+| `providerKinds` | the host's kinds | The endpoint kinds the settings offer: the host's, or both compatible kinds from a host that does not say. Pass a list to offer fewer.          |
+| `requestAccess` |                  | Called with the base URL when the user saves a provider. An extension passes `requestEndpointPermission`.                                       |
+| `className`     |                  | A class for the element that holds the chat, to size and place it                                                                               |
+| `nonce`         |                  | A Content Security Policy nonce, needed only in a browser without constructable stylesheets                                                     |
 
 A ref gives a handle: `open()`, `close()`, `send(text)`, `newSession()` and
 `select(sessionId)`.
@@ -157,10 +157,7 @@ user it is also `launcher-waiting`.
 of them by key, or pass all of them to add a language.
 
 ```tsx
-<Chat
-  client={client}
-  messages={{ "chat.empty": "Ask about this document." }}
-/>;
+<Chat client={client} labels={{ "chat.empty": "Ask about this document." }} />;
 ```
 
 **Your own tool cards.** A renderer receives the call and, once there is one,
@@ -342,27 +339,52 @@ A reply is untrusted. So is a tool result, which may quote a web page.
 
 ## Parts and hooks
 
-| Export                                                     | Purpose                                                                                                                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `Chat`                                                     | The whole chat app, in a shadow root                                                                                      |
-| `ChatView`, `chatRoot`, `adoptChatStyles`                  | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.              |
-| `Transcript`, `Composer`, `SessionList`                    | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.                   |
-| `ProviderSettings`                                         | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.             |
-| `useSessions(client)`                                      | The list of sessions, kept current from the host's events, a page at a time                                               |
-| `useChat(client, sessionId)`                               | One conversation: `session`, `status`, `running`, `canSend`, `send`, `resume`, `cancel`, `error`, `approvals`, `decide`   |
-| `Approvals`, `ApprovalProps`                               | The questions a run asks before it uses a tool. `Chat` shows it above the composer. `renderer` replaces the default card. |
-| `ResumeRun`                                                | The offer to go on after an interrupted run, with a choice for each tool call whose outcome is unknown                    |
-| `readImage(file)`, `DraftImage`                            | Turn a chosen file into an image for `Composer` and `send`                                                                |
-| `useSession(client, sessionId)`                            | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.                        |
-| `useProviders(client)`                                     | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                            |
-| `useModels(client)`                                        | The models a run can name, and `defaultModel`                                                                             |
-| `useHostInfo(client)`                                      | The host's protocol versions and capabilities                                                                             |
-| `en`, `zhCN`, `createTranslator`, `TextContext`, `useText` | The message catalog, and how a component of your own reads it                                                             |
-| `provider-settings.css`                                    | The style sheet for a `ProviderSettings` that you place outside the chat. The chat itself needs none.                     |
+| Export                                                    | Purpose                                                                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `Chat`                                                    | The whole chat app, in a shadow root                                                                                      |
+| `ChatView`, `chatRoot`, `adoptChatStyles`                 | The chat without its shadow root, and the two functions that prepare one. For a host that provides the root.              |
+| `tokenStyle(tokens)`                                      | The design tokens as custom properties in a style object, for an element of your own                                      |
+| `Transcript`, `Composer`, `SessionList`                   | The parts of the chat. They need the chat's styles, so use them inside a root prepared with `chatRoot`.                   |
+| `ProviderSettings`                                        | Add a provider, store its key, test the connection, pick the default model. Also usable on a page of its own.             |
+| `useSessions(client)`                                     | The list of sessions, kept current from the host's events, a page at a time                                               |
+| `useChat(client, sessionId, options?)`                    | One conversation: `session`, `status`, `running`, `canSend`, `send`, `resume`, `cancel`, `error`, `approvals`, `decide`   |
+| `Approvals`                                               | The questions a run asks before it uses a tool. `Chat` shows it above the composer. `renderer` replaces the default card. |
+| `ResumeRun`                                               | The offer to go on after an interrupted run, with a choice for each tool call whose outcome is unknown                    |
+| `readImage(file)`, `DraftImage`                           | Turn a chosen file into an image for `Composer` and `send`                                                                |
+| `useSession(client, sessionId)`                           | Follow one session. Returns `{ session, deleted, error }`. Unchanged messages keep their identity.                        |
+| `useProviders(client)`                                    | The providers the user configured. `status` is `"unavailable"` on a host with one fixed model.                            |
+| `useModels(client)`                                       | The models a run can name, and `defaultModel`                                                                             |
+| `useHostInfo(client)`                                     | The host's answer to `hello`: protocol versions, capabilities, the kinds of endpoint it offers                            |
+| `Markdown`, `safeLink`, `imageSource`                     | Model output drawn as the chat draws it: no raw HTML, links only to `http`, `https` and `mailto`, allowed images only     |
+| `en`, `zhCN`, `catalogs`, `Labels`, `LabelKey`, `Locale`  | The label catalog, one per language, and the types of a language and of its keys                                          |
+| `createTranslator`, `Translate`, `TextContext`, `useText` | How a component of your own reads the catalog                                                                             |
+| `browserLocale`, `matchLocale`, `localeNames`             | The shipped language that fits the browser or a BCP 47 tag, and each language's name, for a language picker               |
+| `provider-settings.css`                                   | The style sheet for a `ProviderSettings` that you place outside the chat. The chat itself needs none.                     |
+
+`Chat`, `Transcript`, `Composer`, `SessionList`, `ProviderSettings`,
+`Approvals` and `ResumeRun` export their props as the name and `Props`, such as
+`ChatProps`. The types of `Chat`'s options are `ChatOptions`, `ChatFeatures`,
+`ChatTokens`, `ChatStyles`, `ChatSlots`, `SlotProps`, `AnswerSlotProps`,
+`ChatSuggestion` and `ChatState`, and a ref gives a `ChatHandle`. A renderer
+in `PartRenderers` gets `PartProps` or `ToolProps`, over `TextPart`,
+`ThinkingPart`, `ToolCallPart` and `ToolResultPart`, and `renderers.approval`
+gets `ApprovalProps`. `A2uiRenderer`, `A2uiPartProps` and `A2uiLabels` are
+what the `a2ui` option takes.
+
+`useChat` takes `onSession`, called with the id of the session the first
+message created, and `a2ui`. `send` and `resume` take options too, and the
+hooks and components of one client share one `hello`:
+
+```ts
+const chat = useChat(client, sessionId, { onSession: setSessionId });
+await chat.send("Compare these two", { model, images, thinkingLevel: "high" });
+await chat.resume(decisions, { model });
+```
 
 The model picker appears when the host has models to choose from. It follows
 the model of the session's last run until the user picks another. The settings
-appear when the host has a provider registry.
+appear when the host has a provider registry, and offer the kinds of endpoint
+it reports.
 
 What the chat offers follows what the host can do, which it reads from
 `hello`:

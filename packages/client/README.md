@@ -126,7 +126,8 @@ await client.sessions.delete(session.id); // SESSION_BUSY while a run is active
 first.
 
 You rarely call `createClient` yourself. `@pi-web/adapter-web` and
-`@pi-web/adapter-webextension` return a ready client.
+`@pi-web/adapter-webextension` return a ready client. Its type is
+`HarnessClient`, for code of your own that takes a client.
 
 Tasks are single-purpose model calls that the host defines. Call one by name,
 or pass its definition to get typed input and output:

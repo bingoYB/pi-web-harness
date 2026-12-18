@@ -49,7 +49,7 @@ Or as an element:
 | `<pi-web-chat>` methods and events | The handle's methods, `pi-open-change` with `detail.open`, and `pi-state-change` with `detail` as `onStateChange` gets it |
 
 The options are those of `Chat`, described in
-[`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `messages`,
+[`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `labels`,
 `theme`, `tokens`, `features`, `media`, `styles`, `suggestions`,
 `defaultOpen`, `onOpenChange`, `onStateChange`, `providerKinds` and
 `requestAccess`.
