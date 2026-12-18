@@ -625,19 +625,52 @@ export async function checkKeyboard(page, url) {
 
   // Every control in the window can be reached with Tab.
   const reached = new Set();
+  // Each stop in order, and where the focus went once it left the chat.
+  const walk = [];
   // A draft, because the send button is off while there is nothing to send.
   await page.keyboard.type("草稿");
   await page.getByTestId("sessions-toggle").focus();
   for (let i = 0; i < 30; i++) {
-    const id = await page.evaluate(() => {
+    const stop = await page.evaluate(() => {
+      const name = (node) =>
+        node.dataset?.testid ??
+        node.tagName +
+          (node.parentElement ? `<${node.parentElement.tagName}` : "");
       const host = document.querySelector("[data-pi-web-chat]");
       const active = host.shadowRoot.activeElement;
-      return active?.dataset.testid ?? active?.tagName ?? null;
+      if (active)
+        return {
+          id: active.dataset.testid ?? active.tagName,
+          name: name(active),
+        };
+      const path = [];
+      for (
+        let node = document.activeElement;
+        node;
+        node = node.shadowRoot?.activeElement
+      )
+        path.push(name(node));
+      return { outside: path.join(" > ") || "nothing" };
     });
-    if (!id) break;
-    reached.add(id);
+    walk.push(stop.name ?? `out: ${stop.outside}`);
+    if (!stop.id) break;
+    reached.add(stop.id);
     await page.keyboard.press("Tab");
   }
+  // What the message field looked like, for a failure.
+  const prompt = await page.getByTestId("prompt").evaluate((field) => {
+    const style = getComputedStyle(field);
+    const box = field.getBoundingClientRect();
+    return JSON.stringify({
+      disabled: field.disabled,
+      tabIndex: field.tabIndex,
+      inert: Boolean(field.closest("[inert]")),
+      display: style.display,
+      visibility: style.visibility,
+      box: [box.x, box.y, box.width, box.height].map(Math.round),
+      value: field.value,
+    });
+  });
   for (const control of [
     "sessions-toggle",
     "chat-new",
@@ -646,7 +679,10 @@ export async function checkKeyboard(page, url) {
     "prompt",
     "send",
   ])
-    assert.ok(reached.has(control), `Tab reaches ${control}: ${[...reached]}`);
+    assert.ok(
+      reached.has(control),
+      `Tab reaches ${control}: ${walk.join(", ")}; the message field: ${prompt}`,
+    );
   await page.getByTestId("prompt").fill("");
 
   // The tool card opens with the keyboard, and the settings open and close with it.
