@@ -107,6 +107,10 @@ export interface HarnessClient {
    * Every event the host sends, as it arrives: changes to any session,
    * progress of tasks, and notices such as `providers.changed`. To follow
    * one session, `sessions.subscribe` is easier: it keeps the state for you.
+   *
+   * After the transport reconnects, the listener also gets one `snapshot`
+   * event for each session this client follows with `sessions.subscribe`,
+   * since events sent meanwhile were missed.
    */
   subscribe(listener: (event: HarnessEvent) => void): () => void;
   /** The protocol versions and optional features of the host. */
@@ -268,6 +272,15 @@ export interface HarnessClient {
   };
 }
 
+/** Call a listener; one that throws does not keep the others from hearing. */
+function safely(call: () => void) {
+  try {
+    call();
+  } catch (error) {
+    console.error("Event subscriber failed", error);
+  }
+}
+
 /** A client that sends its commands over `transport`. */
 export function createClient(transport: ClientTransport): HarnessClient {
   const send = (command: Unversioned) =>
@@ -289,6 +302,36 @@ export function createClient(transport: ClientTransport): HarnessClient {
         }
       : {};
   };
+  /** The listeners of `subscribe`, which also hear the snapshots loaded after a reconnect. */
+  const listeners = new Set<(event: HarnessEvent) => void>();
+  /** The sessions this client follows, and how each subscription takes a snapshot. */
+  const followed = new Map<string, Set<(snapshot: Session) => void>>();
+  /**
+   * A host reached again may have started anew, and events were missed
+   * meanwhile. Load each followed session once, and hand the snapshot to its
+   * subscriptions and, as a `snapshot` event, to every listener. Reading is
+   * safe to repeat; no other command is sent again. A load that fails is
+   * left to the next reconnect.
+   */
+  transport.onReconnect?.(() => {
+    for (const sessionId of followed.keys())
+      get(sessionId).then(
+        (snapshot) => {
+          const takers = followed.get(sessionId);
+          // No longer followed: nobody asked for it any more.
+          if (!takers) return;
+          const event: SessionEvent = {
+            kind: "snapshot",
+            sessionId,
+            sequence: snapshot.sequence,
+            snapshot,
+          };
+          for (const take of [...takers]) safely(() => take(snapshot));
+          for (const listener of [...listeners]) safely(() => listener(event));
+        },
+        () => undefined,
+      );
+  });
   async function runTask<TInput = unknown, TOutput = unknown>(
     task: string | TaskRef<TInput, TOutput>,
     ...[input, options]: TaskArgs<TInput>
@@ -332,7 +375,14 @@ export function createClient(transport: ClientTransport): HarnessClient {
   }
   return {
     subscribe(listener) {
-      return transport.subscribe(listener);
+      // Its own function, so that the same listener subscribed twice is two subscriptions.
+      const own = (event: HarnessEvent) => listener(event);
+      listeners.add(own);
+      const off = transport.subscribe(own);
+      return () => {
+        listeners.delete(own);
+        off();
+      };
     },
     async hello() {
       const info = await send({ type: "hello" });
@@ -397,11 +447,17 @@ export function createClient(transport: ClientTransport): HarnessClient {
             snapshot,
           });
         }
-        /**
-         * Ask for a snapshot, now or after `delay`, but never twice at once.
-         * `quiet` keeps a failure from `onError`, for a load the next one replaces.
-         */
-        function load(delay = 0, quiet = false) {
+        /** Take a snapshot the client loaded. */
+        function take(snapshot: Session) {
+          if (!active) return;
+          adopt(snapshot);
+          // A host that does not own the run serves its last stored state,
+          // which can be older than the events held back. Ask again soon:
+          // the owner stores the run's progress about once a second.
+          if (drain()) load(RESYNC_INTERVAL);
+        }
+        /** Ask for a snapshot, now or after `delay`, but never twice at once. */
+        function load(delay = 0) {
           if (!active || loading || retry !== undefined) return;
           if (delay) {
             retry = setTimeout(() => {
@@ -414,16 +470,11 @@ export function createClient(transport: ClientTransport): HarnessClient {
           get(sessionId)
             .then((snapshot) => {
               loading = false;
-              if (!active) return;
-              adopt(snapshot);
-              // A host that does not own the run serves its last stored state,
-              // which can be older than the events held back. Ask again soon:
-              // the owner stores the run's progress about once a second.
-              if (drain()) load(RESYNC_INTERVAL);
+              take(snapshot);
             })
             .catch((error) => {
               loading = false;
-              if (active && !quiet) onError?.(error);
+              if (active) onError?.(error);
             });
         }
         const off = transport.subscribe((event) => {
@@ -441,16 +492,17 @@ export function createClient(transport: ClientTransport): HarnessClient {
           }
           if (drain()) load();
         });
-        // A host reached again may have started anew, and events were missed
-        // meanwhile. Reading is safe to repeat; an older snapshot is ignored.
-        // If the connection drops again first, the next reconnect loads again.
-        const offReconnect = transport.onReconnect?.(() => load(0, true));
+        // After a reconnect the client loads the session once for all its subscriptions.
+        const takers = followed.get(sessionId) ?? new Set();
+        followed.set(sessionId, takers.add(take));
         load();
         return () => {
           active = false;
           clearTimeout(retry);
           off();
-          offReconnect?.();
+          takers.delete(take);
+          if (!takers.size && followed.get(sessionId) === takers)
+            followed.delete(sessionId);
         };
       },
     },
