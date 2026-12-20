@@ -1,6 +1,6 @@
 {
   "name": "@pi-web/ui-react",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "React components for Pi Web Harness: a complete chat app, its parts, and the hooks under them.",
   "keywords": [
     "pi",

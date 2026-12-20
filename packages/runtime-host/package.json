@@ -1,6 +1,6 @@
 {
   "name": "@pi-web/runtime-host",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Agent runtime for Pi Web Harness: drives pi-agent-core runs with ownership locks, idempotent admission and recovery.",
   "keywords": [
     "pi",

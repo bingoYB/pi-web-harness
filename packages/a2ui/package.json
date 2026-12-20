@@ -1,6 +1,6 @@
 {
   "name": "@pi-web/a2ui",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Opt-in generated interface for Pi Web Harness: A2UI on the host and in the chat.",
   "keywords": [
     "pi",

@@ -1,6 +1,6 @@
 {
   "name": "@pi-web/client",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Framework-free client SDK for Pi Web Harness sessions, runs and memory over any transport.",
   "keywords": [
     "pi",

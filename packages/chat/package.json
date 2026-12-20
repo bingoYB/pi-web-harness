@@ -1,6 +1,6 @@
 {
   "name": "@pi-web/chat",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "The Pi Web Harness chat app for any page: one call or one custom element, with its own copy of React inside.",
   "keywords": [
     "pi",

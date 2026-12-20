@@ -1,11 +1,11 @@
 # Changelog
 
 Notable changes to this project are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions will follow
-[Semantic Versioning](https://semver.org/) once packages are published. Until
-then, anything may change between minor versions.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The packages follow
+[Semantic Versioning](https://semver.org/) from 1.0.0 on, and the protocol and
+the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 
-## Unreleased
+## 1.0.0 - 2026-12-20
 
 ### Removed
 
