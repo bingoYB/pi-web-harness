@@ -2418,4 +2418,3 @@ Each maps to a milestone in [roadmap.md](./roadmap.md).
 | Generated interface was tested with a scripted model only            | How reliably a given model writes valid blocks is not known                                                                        |
 | A run has no limit on turns or tokens                                | The user stops it. `beforeToolCall` and `onTrace` are where an application counts and refuses                                      |
 | Only Chrome and Firefox were tested                                  | Safari is assessed on paper in [compatibility.md](./compatibility.md#browsers). Firefox's sidebar and options page were not driven |
-| No release has been published                                        | The release workflow and the upgrade rules of [versioning.md](./versioning.md) have not met a real release                         |

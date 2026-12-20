@@ -1928,4 +1928,3 @@ Firefox，而 BiDi 打不开扩展自身的页面，所以扩展通过网页里�
 | 生成式界面只用脚本化的模型测试过                               | 某个具体模型写出合法块的可靠程度尚不清楚                                                                               |
 | 运行没有轮数或 token 上限                                      | 由用户停止。应用可以在 `beforeToolCall` 和 `onTrace` 中计数并拒绝                                                      |
 | 只测试过 Chrome 和 Firefox                                     | Safari 在 [compatibility.zh-CN.md](./compatibility.zh-CN.md#浏览器) 中做了书面评估。Firefox 的侧栏和选项页没有被驱动过 |
-| 尚未发布过任何版本                                             | 发布流程和 [versioning.zh-CN.md](./versioning.zh-CN.md) 的升级规则还没有经历过真实的发布                               |

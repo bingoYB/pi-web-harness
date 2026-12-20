@@ -56,4 +56,4 @@ jobs:
           NPM_CONFIG_PROVENANCE: "true"
       - name: Push the release tags
         if: ${{ inputs.publish }}
-        run: git push --follow-tags
+        run: git push origin --tags

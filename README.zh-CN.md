@@ -12,8 +12,8 @@ Manifest V3，或 Firefox 的 V2 和 V3），Agent 循环、工具、会话和�
 
 ![网页示例“Pi 工具箱”：JSON 工具报告第 3 行有错，右侧停靠的助手读取了工具（显示为已完成的 read_tool 调用），并用 Markdown 回答，代码块里给出出错的那一行和指向错误位置的 ^。](./docs/images/toolbox-assistant.zh-CN.webp)
 
-> **状态：v1.0 已完成构建，尚未发布。** 运行时、两个适配器、对话应用和示例都可运行，并在 Chrome 中有测试覆盖；在 Firefox 中也有，扩展自身的页面除外。
-> 各包尚未发布到 npm。从 1.0 起哪些东西保持不变，见 [docs/versioning.zh-CN.md](./docs/versioning.zh-CN.md)。
+> **状态：v1.0 已发布。** 十二个包已发布到 npm 的 `@pi-web-harness` 下。运行时、两个适配器、对话应用和示例都可运行，并在 Chrome 中有测试覆盖；在 Firefox 中也有，扩展自身的页面除外。
+> 从 1.0 起哪些东西保持不变，见 [docs/versioning.zh-CN.md](./docs/versioning.zh-CN.md)。
 > 详见[当前可用的能力](#当前可用的能力)。
 
 ## 为什么做这个
@@ -79,7 +79,7 @@ flowchart LR
 | 供应用使用的追踪钩子，没有遥测                                       | 有：`onTrace` 报告时间、结果和 token 数，不含内容                                                                                                                                      |
 | 说明什么可能变化的策略、API 参考、威胁模型                           | 有：[版本策略](./docs/versioning.zh-CN.md)、[docs/api](./docs/api)、[威胁模型](./docs/threat-model.zh-CN.md)                                                                           |
 | 浏览器                                                               | Chrome 和 Firefox：[运行过什么](./docs/compatibility.zh-CN.md#浏览器)。Safari 没有运行过。                                                                                             |
-| npm 包                                                               | 尚未发布。各包已按将要发布的压缩包检查过，发布流程已写好但从未运行                                                                                                                     |
+| npm 包                                                               | 已发布：十二个包的 1.0.0，由发布流程在检查过压缩包之后发布                                                                                                                     |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
 

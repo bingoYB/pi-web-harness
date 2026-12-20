@@ -15,10 +15,10 @@ endpoint with their own key.
 
 ![Pi Toolbox, the web example: the JSON formatter reports an error on line 3, and the assistant docked on the right has read the tool, shown as a completed read_tool call, and answered in Markdown with the line and a caret in a code block.](./docs/images/toolbox-assistant.en.webp)
 
-> **Status: v1.0 is built and not released.** The runtime, both adapters, the
-> chat app and the examples work and are covered by tests in Chrome, and in
-> Firefox except for the extension's own pages. The
-> packages are not published to npm yet. What stays the same from 1.0 on is in
+> **Status: v1.0 is released.** The twelve packages are on npm under
+> `@pi-web-harness`. The runtime, both adapters, the chat app and the examples
+> work and are covered by tests in Chrome, and in Firefox except for the
+> extension's own pages. What stays the same from 1.0 on is in
 > [docs/versioning.md](./docs/versioning.md). See
 > [what works today](#what-works-today).
 
@@ -90,7 +90,7 @@ The full design is in [docs/architecture.md](./docs/architecture.md).
 | A tracing hook for the application, and no telemetry                                   | Yes: `onTrace` reports times, outcomes and token counts, and no content                                                                                                                                                                                             |
 | A policy for what may change, an API reference, a threat model                         | Yes: [versioning](./docs/versioning.md), [docs/api](./docs/api), [threat model](./docs/threat-model.md)                                                                                                                                                             |
 | Browsers                                                                               | Chrome and Firefox: [what was run](./docs/compatibility.md#browsers). Safari was not run.                                                                                                                                                                           |
-| npm packages                                                                           | Not yet. The packages are checked as the archives that would be published, and the release workflow is written and has not been run                                                                                                                                 |
+| npm packages                                                                           | Yes: 1.0.0 of all twelve, published by the release workflow after it checked the archives                                                                                                                  |
 
 What comes next, and in what order, is in [docs/roadmap.md](./docs/roadmap.md).
 
