@@ -42,8 +42,8 @@ Pi Web Harness takes the other route:
 
 ```mermaid
 flowchart LR
-  UI["Your UI<br/>(the chat app, or your own)"] --> Client["@pi-web/client"]
-  Client -->|transport| Host["@pi-web/runtime-host"]
+  UI["Your UI<br/>(the chat app, or your own)"] --> Client["@pi-web-harness/client"]
+  Client -->|transport| Host["@pi-web-harness/runtime-host"]
   Host --> Agent["pi-agent-core"]
   Host --> Store[("IndexedDB")]
   Agent --> Tools["Your tools"]
@@ -164,8 +164,8 @@ Each example has its own notes: [examples/web](./examples/web) and
 ### In a web app
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 const harness = createWebHarness({
   ...createDemoModel(), // Swap for a real model, see "Connecting a model".
@@ -195,7 +195,7 @@ worker or Firefox's event page, so the browser can wake it:
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 startExtensionHost({ ...model, tools: [readActiveTab] });
 ```
@@ -205,7 +205,7 @@ Connect from any extension page. The client has the same `sessions`, `runs`,
 
 ```ts
 // side-panel.ts
-import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
+import { connectExtensionClient } from "@pi-web-harness/adapter-webextension/client";
 
 const client = connectExtensionClient();
 ```
@@ -225,17 +225,17 @@ One component is the whole window: sessions, transcript, composer and settings.
 It renders into a shadow root, so its styles and your page's stay apart.
 
 ```tsx
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 // Fills the element it is in, or floats over the page behind a button.
 <Chat client={client} layout="floating" locale="en" theme="auto" />;
 ```
 
 An application that is not written in React mounts the same chat with one
-call, or as an element. `@pi-web/chat` carries its own React.
+call, or as an element. `@pi-web-harness/chat` carries its own React.
 
 ```ts
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), { client });
 chat.send("Summarize this page");
@@ -244,7 +244,7 @@ chat.send("Summarize this page");
 ```html
 <pi-web-chat layout="floating"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   document.querySelector("pi-web-chat").client = client;
 </script>
 ```
@@ -289,7 +289,7 @@ of its code is in your bundle.
 
 ```ts
 // Where the host is created.
-import { createA2uiFormat } from "@pi-web/a2ui/host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
 
 const { client } = createWebHarness({
   // ...
@@ -299,7 +299,7 @@ const { client } = createWebHarness({
 
 ```tsx
 // Where the chat is drawn.
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
 
 const a2ui = createA2uiRenderer();
 
@@ -310,7 +310,7 @@ The host checks every block the model writes before a client sees it, and
 tells the model when one is not valid. A surface cannot load media from an
 origin you did not allow, cannot open a link without the user confirming the
 address, and reaches the model only through the button the user presses. With
-`mountChat`, take the renderer from `@pi-web/chat/a2ui`. Details and limits are
+`mountChat`, take the renderer from `@pi-web-harness/chat/a2ui`. Details and limits are
 in [packages/a2ui](./packages/a2ui).
 
 ### Tools
@@ -320,7 +320,7 @@ host's context, so a web tool can reach your app state and an extension tool can
 call `chrome.*` APIs.
 
 ```ts
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 
 const readDocument: HostTool = {
   name: "read_document",
@@ -458,8 +458,11 @@ nothing but provide tools:
 startExtensionHost({ ...model, contentTools: { inject: "content.js" } });
 
 // content.ts
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
-import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
+import {
+  readPageText,
+  readSelection,
+} from "@pi-web-harness/extension-tools/content";
 
 provideContentTools([readPageText(), readSelection()]);
 ```
@@ -468,7 +471,7 @@ provideContentTools([readPageText(), readSelection()]);
 `toolSources`. Each of their tools asks first unless you say otherwise:
 
 ```ts
-import { createMcpTools } from "@pi-web/mcp";
+import { createMcpTools } from "@pi-web-harness/mcp";
 
 const mcp = createMcpTools({
   servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
@@ -493,14 +496,14 @@ client:
 
 ```ts
 // agent-worker.ts
-import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
+import { startSharedWorkerHost } from "@pi-web-harness/adapter-web/shared-worker";
 
 startSharedWorkerHost({ databaseName: "my-app-agent", models });
 ```
 
 ```ts
 // in the page
-import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
+import { connectSharedWorker } from "@pi-web-harness/adapter-web/shared-worker-client";
 
 const client = connectSharedWorker(
   new SharedWorker(new URL("./agent-worker.ts", import.meta.url), {
@@ -546,7 +549,7 @@ selection. You define it at the host and call it by name from anywhere. It never
 touches a session.
 
 ```ts
-import { defineTask } from "@pi-web/runtime-host";
+import { defineTask } from "@pi-web-harness/runtime-host";
 
 interface Bookmark {
   title: string;
@@ -620,10 +623,10 @@ A host gets its model in one of two ways.
 built for. Give the host a provider registry instead of a model:
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 const { client } = createWebHarness({
   databaseName: "my-app-agent",
@@ -642,7 +645,7 @@ given to a host.
 There are four kinds: OpenAI's Chat Completions API, which most gateways and
 local servers speak, Anthropic's Messages API, OpenAI's Responses API, and the
 Responses API of an Azure OpenAI resource.
-[`@pi-web/model-pi-ai`](./packages/model-pi-ai) has what each takes.
+[`@pi-web-harness/model-pi-ai`](./packages/model-pi-ai) has what each takes.
 
 Everything else is client code, so it works the same from a page and from an
 extension page. The chat app has a settings page for it, which offers the kinds
@@ -728,14 +731,14 @@ them apart from a wrong key:
 
 ```tsx
 // side panel or options page
-import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
+import { requestEndpointPermission } from "@pi-web-harness/adapter-webextension/client";
 
 <Chat client={client} requestAccess={requestEndpointPermission} />;
 ```
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 startExtensionHost({
   databaseName: "my-extension-agent",
@@ -801,20 +804,20 @@ The list is in [packages/runtime-host](./packages/runtime-host#tracing).
 
 ## Packages
 
-| Package                                                           | Role                                                                                                 |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                                  |
-| [`@pi-web/client`](./packages/client)                             | Framework-free SDK over any transport                                                                |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                  |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                              |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model              |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination, or with the host in a SharedWorker                     |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry for tools and for in-page interface |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                               |
-| [`@pi-web/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                      |
-| [`@pi-web/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat  |
-| [`@pi-web/mcp`](./packages/mcp)                                   | MCP servers over HTTP as tools for the host                                                          |
-| [`@pi-web/extension-tools`](./packages/extension-tools)           | Ready-made tools for extensions: read the page, read the selection, capture and switch tabs          |
+| Package                                                                   | Role                                                                                                 |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [`@pi-web-harness/protocol`](./packages/protocol)                         | Types, commands, events and runtime validation shared by both sides                                  |
+| [`@pi-web-harness/client`](./packages/client)                             | Framework-free SDK over any transport                                                                |
+| [`@pi-web-harness/runtime-host`](./packages/runtime-host)                 | The agent runtime: admission, ownership, persistence, events, tasks                                  |
+| [`@pi-web-harness/persistence`](./packages/persistence)                   | IndexedDB and in-memory stores, schema migrations, the credential vault                              |
+| [`@pi-web-harness/model-pi-ai`](./packages/model-pi-ai)                   | The provider registry and connection test, fixed pi-ai bindings, the offline demo model              |
+| [`@pi-web-harness/adapter-web`](./packages/adapter-web)                   | Web app assembly with multi-tab coordination, or with the host in a SharedWorker                     |
+| [`@pi-web-harness/adapter-webextension`](./packages/adapter-webextension) | MV3 service worker host, page client, and a content-script entry for tools and for in-page interface |
+| [`@pi-web-harness/ui-react`](./packages/ui-react)                         | The chat app as a React component, its parts, and the hooks under them                               |
+| [`@pi-web-harness/chat`](./packages/chat)                                 | The chat app for any page: `mountChat()` and `<pi-web-chat>`, with React inside                      |
+| [`@pi-web-harness/a2ui`](./packages/a2ui)                                 | Opt-in generated interface through A2UI: a response format for the host and a renderer for the chat  |
+| [`@pi-web-harness/mcp`](./packages/mcp)                                   | MCP servers over HTTP as tools for the host                                                          |
+| [`@pi-web-harness/extension-tools`](./packages/extension-tools)           | Ready-made tools for extensions: read the page, read the selection, capture and switch tabs          |
 
 ## Repository layout
 

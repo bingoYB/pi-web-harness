@@ -1,4 +1,4 @@
-import type { ModelRef, RunErrorCode, Usage } from "@pi-web/protocol";
+import type { ModelRef, RunErrorCode, Usage } from "@pi-web-harness/protocol";
 import type { RuntimeOptions } from "./types.js";
 
 /**

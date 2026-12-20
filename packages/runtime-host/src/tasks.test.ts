@@ -5,7 +5,7 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient, type TaskProgress } from "@pi-web/client";
+import { createClient, type TaskProgress } from "@pi-web-harness/client";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   createRuntimeHost,

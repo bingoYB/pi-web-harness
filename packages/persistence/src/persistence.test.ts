@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import type { HarnessError } from "@pi-web/protocol";
+import type { HarnessError } from "@pi-web-harness/protocol";
 import { type IDBPDatabase, openDB } from "idb";
 import { describe, expect, it, vi } from "vitest";
 import {

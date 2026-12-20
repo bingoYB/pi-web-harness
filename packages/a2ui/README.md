@@ -1,4 +1,4 @@
-# @pi-web/a2ui
+# @pi-web-harness/a2ui
 
 Opt-in generated interface for [Pi Web Harness](../../README.md), through
 [A2UI](https://a2ui.org). The model answers with a form or a set of buttons
@@ -8,16 +8,16 @@ the input of the next run.
 It has two halves. Each is off until you pass it in, and an application that
 passes neither has none of this code in its bundle.
 
-| Entry                | Where it runs                                          | What it is                                           |
-| -------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
-| `@pi-web/a2ui/host`  | With the host: a page, a worker, an MV3 service worker | A response format for `createRuntimeHost`            |
-| `@pi-web/a2ui/react` | With the chat                                          | A renderer for `Chat`                                |
-| `@pi-web/chat/a2ui`  | With `mountChat` or `<pi-web-chat>`                    | The same renderer, on the React that package carries |
+| Entry                        | Where it runs                                          | What it is                                           |
+| ---------------------------- | ------------------------------------------------------ | ---------------------------------------------------- |
+| `@pi-web-harness/a2ui/host`  | With the host: a page, a worker, an MV3 service worker | A response format for `createRuntimeHost`            |
+| `@pi-web-harness/a2ui/react` | With the chat                                          | A renderer for `Chat`                                |
+| `@pi-web-harness/chat/a2ui`  | With `mountChat` or `<pi-web-chat>`                    | The same renderer, on the React that package carries |
 
 ## The host
 
 ```ts
-import { createA2uiFormat } from "@pi-web/a2ui/host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
 
 const { client } = createWebHarness({
   // ...
@@ -49,8 +49,8 @@ bundle it is in.
 ## The chat
 
 ```tsx
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
-import { Chat } from "@pi-web/ui-react";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 const a2ui = createA2uiRenderer({
   media: { allowedOrigins: ["https://images.example.com"] },
@@ -62,8 +62,8 @@ const a2ui = createA2uiRenderer({
 Create the renderer once, outside the component. With `mountChat`:
 
 ```ts
-import { mountChat } from "@pi-web/chat";
-import { createA2uiRenderer } from "@pi-web/chat/a2ui";
+import { mountChat } from "@pi-web-harness/chat";
+import { createA2uiRenderer } from "@pi-web-harness/chat/a2ui";
 
 mountChat(element, { client, a2ui: createA2uiRenderer() });
 ```

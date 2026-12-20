@@ -12,7 +12,7 @@ import {
   type ThinkingPart,
   type ToolProps,
   type ChatHandle as ViewHandle,
-} from "@pi-web/ui-react";
+} from "@pi-web-harness/ui-react";
 import {
   type ComponentType,
   createElement,

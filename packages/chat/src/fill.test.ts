@@ -1,4 +1,4 @@
-import type { SlotProps } from "@pi-web/ui-react";
+import type { SlotProps } from "@pi-web-harness/ui-react";
 import { describe, expect, it, vi } from "vitest";
 
 // What a slot's function does with its element, without a browser: React's

@@ -1,5 +1,5 @@
-import type { HarnessClient } from "@pi-web/client";
-import type { HostInfo } from "@pi-web/protocol";
+import type { HarnessClient } from "@pi-web-harness/client";
+import type { HostInfo } from "@pi-web-harness/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProviderSettings } from "./provider-settings.js";

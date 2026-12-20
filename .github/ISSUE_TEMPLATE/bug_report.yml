@@ -31,6 +31,6 @@ body:
     attributes:
       label: Environment
       description: Browser and version, package versions, model provider.
-      placeholder: Chrome 140, @pi-web/adapter-web 0.1.0, OpenAI-compatible endpoint
+      placeholder: Chrome 140, @pi-web-harness/adapter-web 0.1.0, OpenAI-compatible endpoint
     validations:
       required: true

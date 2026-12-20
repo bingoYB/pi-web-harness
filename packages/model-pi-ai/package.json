@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/model-pi-ai",
+  "name": "@pi-web-harness/model-pi-ai",
   "version": "1.0.0",
   "description": "Model access for Pi Web Harness: a registry of providers the user configures, bindings for pi-ai models, and an offline demo model.",
   "keywords": [
@@ -39,8 +39,8 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/persistence": "workspace:^",
-    "@pi-web/protocol": "workspace:^"
+    "@pi-web-harness/persistence": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^"
   },
   "publishConfig": {
     "exports": {

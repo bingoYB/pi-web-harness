@@ -10,7 +10,7 @@
 
 ## 所有包共用一个版本
 
-所有 `@pi-web/*` 包一起发布，版本号相同。它们使用同一套协议，并作为一个整体
+所有 `@pi-web-harness/*` 包一起发布，版本号相同。它们使用同一套协议，并作为一个整体
 测试，所以请让它们保持同一版本。包之间以 caret 范围（`^1.2.0`）互相依赖，
 包管理器因此只会为每个包安装一份。
 
@@ -125,9 +125,9 @@ IndexedDB 数据库有它自己的版本，在 1.0 中为 `4`。
   版本。工具是 pi 的 `AgentTool`，模型是 pi 的 `Model`，所以它们的类型是本
   API 的一部分。pi 升级后，如果这些类型对你没有变化，则随次版本发布；否则随
   主版本发布。
-- **React。** `@pi-web/ui-react` 和 `@pi-web/a2ui` 把 React 18 或 19 作为
-  peer 依赖。测试在 React 19 上运行。`@pi-web/chat` 自带 React，不需要你提供。
-- **A2UI。** `@pi-web/a2ui` 固定在 A2UI 各包的精确版本上。A2UI 的规范已到
+- **React。** `@pi-web-harness/ui-react` 和 `@pi-web-harness/a2ui` 把 React 18 或 19 作为
+  peer 依赖。测试在 React 19 上运行。`@pi-web-harness/chat` 自带 React，不需要你提供。
+- **A2UI。** `@pi-web-harness/a2ui` 固定在 A2UI 各包的精确版本上。A2UI 的规范已到
   1.0，它的包还没有。如果升级改变了模型需要写出的内容，则随主版本发布。
 - **Node。** 22.19 或更高，用于构建和测试。这些包是为浏览器写的，其中没有
   用户界面的包也能在 Node 中加载。

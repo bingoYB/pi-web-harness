@@ -1,4 +1,8 @@
-import type { Session, SessionEvent, SessionSummary } from "@pi-web/protocol";
+import type {
+  Session,
+  SessionEvent,
+  SessionSummary,
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { applyToSessions } from "./use-sessions.js";
 

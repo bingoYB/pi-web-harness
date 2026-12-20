@@ -10,7 +10,7 @@ import {
   type TaskInfo,
   type TaskResult,
   type ToolCallRecord,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { publicError } from "./models.js";
 import { thinkingFor } from "./thinking.js";
 import { tracer } from "./trace.js";

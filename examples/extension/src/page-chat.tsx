@@ -1,5 +1,5 @@
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
-import { Chat } from "@pi-web/ui-react";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 
 // The chat inside the web page, as a content script. The background puts this

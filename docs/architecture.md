@@ -60,16 +60,16 @@ Three principles follow:
 ```mermaid
 flowchart TB
   subgraph App["Your web app or extension"]
-    UI["UI: @pi-web/ui-react or your own"]
+    UI["UI: @pi-web-harness/ui-react or your own"]
     HostTools["Host tools"]
   end
-  UI --> Client["@pi-web/client"]
-  Client -->|ClientTransport| Adapter["@pi-web/adapter-web or @pi-web/adapter-webextension"]
-  Adapter --> Host["@pi-web/runtime-host"]
+  UI --> Client["@pi-web-harness/client"]
+  Client -->|ClientTransport| Adapter["@pi-web-harness/adapter-web or @pi-web-harness/adapter-webextension"]
+  Adapter --> Host["@pi-web-harness/runtime-host"]
   HostTools --> Host
   Host --> Agent["pi-agent-core Agent"]
-  Host --> Store[("@pi-web/persistence")]
-  Host -->|"which model"| Binding["@pi-web/model-pi-ai"]
+  Host --> Store[("@pi-web-harness/persistence")]
+  Host -->|"which model"| Binding["@pi-web-harness/model-pi-ai"]
   Agent -->|streamFn| Binding
   Binding -.->|"profiles, sealed keys"| Store
   Binding --> PiAI["pi-ai"]
@@ -106,20 +106,20 @@ three pieces ([section 4.4](#44-a-host-behind-a-channel-of-your-own)).
 
 ## 3. Packages
 
-| Package                | Depends on                                                             | Responsibility                                                                                                                                                               |
-| ---------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol`             | nothing                                                                | Domain types, commands, events, `HarnessError`, runtime type guards, both ends of the message wire                                                                           |
-| `client`               | `protocol`                                                             | The public SDK surface over a `ClientTransport`                                                                                                                              |
-| `persistence`          | `protocol`, `idb`                                                      | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault                                                                      |
-| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, the rules of a client's connection, tasks, the model resolver seam                                          |
-| `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                              |
-| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                         |
-| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port admission, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                     |
-| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the label catalog                                                                                                 |
-| `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                |
-| `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web/a2ui/host` is a response format for the host, `@pi-web/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
-| `mcp`                  | Types of `runtime-host`                                                | MCP servers over HTTP as a source of tools for the host, with a client of its own on `fetch`                                                                                 |
-| `extension-tools`      | Types of `client` and `runtime-host`                                   | Ready-made tools for extensions: page tools for a content script, tab tools for the background                                                                               |
+| Package                | Depends on                                                             | Responsibility                                                                                                                                                                               |
+| ---------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `protocol`             | nothing                                                                | Domain types, commands, events, `HarnessError`, runtime type guards, both ends of the message wire                                                                                           |
+| `client`               | `protocol`                                                             | The public SDK surface over a `ClientTransport`                                                                                                                                              |
+| `persistence`          | `protocol`, `idb`                                                      | `Store` interface with IndexedDB and in-memory implementations, schema migrations, the credential vault                                                                                      |
+| `runtime-host`         | `protocol`, `persistence`, `pi-agent-core`, `pi-schema`                | Command dispatch, run admission and ownership, event publishing, the rules of a client's connection, tasks, the model resolver seam                                                          |
+| `model-pi-ai`          | `protocol`, `persistence`, `pi-ai`                                     | The provider registry and its connection test, endpoint kinds, bindings for a fixed pi-ai model, the demo model                                                                              |
+| `adapter-web`          | `client`, `persistence`, `protocol`, `runtime-host`                    | In-page host plus cross-tab event relay and cancel routing. The host in a SharedWorker and its page client, as entries of their own.                                                         |
+| `adapter-webextension` | `client`, `persistence`, `protocol`, `runtime-host`                    | Service worker host, port admission, reconnecting page client, the content-script port for tools, a client for a content script, host permission helpers                                     |
+| `ui-react`             | `client`, `protocol`, React and React DOM (peers)                      | Hooks over the client, the `Chat` component and its parts, the label catalog                                                                                                                 |
+| `chat`                 | `client`, `protocol`, `ui-react`, React, React DOM                     | `mountChat()` and the `<pi-web-chat>` element, for applications that are not written in React                                                                                                |
+| `a2ui`                 | `protocol`, the A2UI libraries. Types of `runtime-host` and `ui-react` | Opt-in generated interface: `@pi-web-harness/a2ui/host` is a response format for the host, `@pi-web-harness/a2ui/react` draws surfaces in the chat. The only package that imports `@a2ui/*`. |
+| `mcp`                  | Types of `runtime-host`                                                | MCP servers over HTTP as a source of tools for the host, with a client of its own on `fetch`                                                                                                 |
+| `extension-tools`      | Types of `client` and `runtime-host`                                   | Ready-made tools for extensions: page tools for a content script, tab tools for the background                                                                                               |
 
 ```mermaid
 flowchart BT
@@ -224,11 +224,11 @@ flowchart LR
     BG["startExtensionHost()"] --> H["Runtime host"]
     H --> T["Tools using chrome.* APIs"]
   end
-  EC <-->|"runtime.Port, named @pi-web/harness/v1"| BG
+  EC <-->|"runtime.Port, named @pi-web-harness/harness/v1"| BG
   H <--> DB[("IndexedDB, extension origin")]
   H -->|fetch| P["Model endpoint"]
-  CS["Content script"] <-.->|"runtime.Port, named @pi-web/harness/tools/v1: tool provision only, when turned on"| BG
-  CC["Content script with interface"] <-.->|"runtime.Port, named @pi-web/harness/content/v1: a client, when turned on"| BG
+  CS["Content script"] <-.->|"runtime.Port, named @pi-web-harness/harness/tools/v1: tool provision only, when turned on"| BG
+  CC["Content script with interface"] <-.->|"runtime.Port, named @pi-web-harness/harness/content/v1: a client, when turned on"| BG
 ```
 
 Extension pages are the side panel, a popup or the options page.
@@ -361,8 +361,8 @@ that carries messages, such as a WebSocket, an iframe's `postMessage` or a
 
 ```ts
 // The host's side: one connection for each socket.
-import { serveWire } from "@pi-web/protocol";
-import { createRuntimeHost } from "@pi-web/runtime-host";
+import { serveWire } from "@pi-web-harness/protocol";
+import { createRuntimeHost } from "@pi-web-harness/runtime-host";
 
 const host = createRuntimeHost({ models, store });
 server.on("connection", (socket) => {
@@ -380,8 +380,8 @@ server.on("connection", (socket) => {
 
 ```ts
 // The client's side.
-import { createClient } from "@pi-web/client";
-import { connectWire } from "@pi-web/protocol";
+import { createClient } from "@pi-web-harness/client";
+import { connectWire } from "@pi-web-harness/protocol";
 
 const socket = new WebSocket("wss://agent.example/harness");
 const wire = connectWire((message) => socket.send(JSON.stringify(message)));
@@ -1111,9 +1111,9 @@ implements the management interface that the host maps the `provider.*`,
 client code.
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 const harness = createWebHarness({
   databaseName: "my-app",
@@ -1144,7 +1144,7 @@ Which kinds a host supports is the application's choice, and a size decision:
   Completions API, `anthropic-compatible` for Anthropic's Messages API,
   `openai-responses` for OpenAI's Responses API and `azure-openai` for the
   Responses API of an Azure OpenAI resource, each under
-  `@pi-web/model-pi-ai/`. It brings the pi-ai API implementation for its wire
+  `@pi-web-harness/model-pi-ai/`. It brings the pi-ai API implementation for its wire
   format and knows how to ask an endpoint for its models. An Azure model id is
   a deployment name. Azure lists the models a resource could deploy, not its
   deployments, so the Azure kind's listing only checks the address and the key. Only the kinds passed in `kinds` reach the bundle. That matters most
@@ -1533,7 +1533,7 @@ stay quiet. Runs it starts get the page tools the way the side panel's do.
 
 ### 9.4 Ready-made tools for extensions
 
-`@pi-web/extension-tools` has two entries, one for each context.
+`@pi-web-harness/extension-tools` has two entries, one for each context.
 
 | Tool                                                 | Entry         | Needs                                   | Asks                           |
 | ---------------------------------------------------- | ------------- | --------------------------------------- | ------------------------------ |
@@ -1548,7 +1548,7 @@ manifest against the tools it registers.
 
 ### 9.5 MCP servers
 
-`@pi-web/mcp` turns MCP servers that are reachable over HTTP into a source of
+`@pi-web-harness/mcp` turns MCP servers that are reachable over HTTP into a source of
 tools:
 
 ```ts
@@ -1823,7 +1823,7 @@ flowchart TB
   Mount --> Shell["chat: mountChat() and the pi-web-chat element"]
   Shell --> Components["ui-react components: Chat and its parts"]
   Components --> Hooks["ui-react hooks"]
-  Hooks --> Client["@pi-web/client"]
+  Hooks --> Client["@pi-web-harness/client"]
   Components -.->|"part renderers"| A2UI["a2ui, optional, planned"]
 ```
 
@@ -1860,14 +1860,14 @@ has no page, no route and no server of its own.
 
 ```tsx
 // A React application uses the component and shares its own React.
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 <Chat client={client} layout="floating" locale="zh-CN" />;
 ```
 
 ```ts
 // Any other application. No framework is required.
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), {
   client, // harness.client, or connectExtensionClient() in an extension page
@@ -1882,7 +1882,7 @@ chat.unmount();
 <!-- Or as an element. The client is a property, because it is an object. -->
 <pi-web-chat layout="floating" theme="dark"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   document.querySelector("pi-web-chat").client = client;
 </script>
 ```
@@ -1947,7 +1947,7 @@ The design holds to these rules:
   styles it through the `part` names it gives its elements.
 - **It loads in pieces.** Reply formatting, code highlighting and the settings
   are separate chunks, loaded on first use. A script in CI reports the first
-  load of `@pi-web/chat`, about 93 kB gzipped, of which about 60 kB is React
+  load of `@pi-web-harness/chat`, about 93 kB gzipped, of which about 60 kB is React
   DOM. A React application that renders `Chat` adds no second React.
 - **It needs no exception from a Content Security Policy.** There is no inline
   script, no `eval`, no inline style and no style element. The chat runs under
@@ -2035,7 +2035,7 @@ off unless asked for:
 
 ```ts
 // Where the host is created: the page, or the extension service worker.
-import { createA2uiFormat } from "@pi-web/a2ui/host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
 
 const harness = createWebHarness({
   // ...
@@ -2045,7 +2045,7 @@ const harness = createWebHarness({
 
 ```tsx
 // Where the chat is drawn.
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
 
 const a2ui = createA2uiRenderer({
   media: { allowedOrigins: ["https://images.example.com"] },
@@ -2055,7 +2055,7 @@ const a2ui = createA2uiRenderer({
 ```
 
 A page that uses `mountChat` or the element takes the renderer from
-`@pi-web/chat/a2ui`, which is built against the React that package carries.
+`@pi-web-harness/chat/a2ui`, which is built against the React that package carries.
 
 - **On the host**, the format adds its instructions to the system prompt and
   reads the answer. Without it the host adds nothing and reads nothing.
@@ -2238,7 +2238,7 @@ page that holds keys.
 | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Unit and contract | Vitest in Node, `fake-indexeddb`                | Admission, deduplication across hosts, cancellation, recovery, memory, history restore, the number of writes for a long answer, a client that misses events, session paging, rename and delete, tasks and their progress, port admission, reconnect, each schema migration step, the credential vault, the provider registry, every connection test reason, that no command returns a key |
 | Browser smoke     | `playwright-core` driving an installed Chromium | Built examples end to end: tool round trip, persistence across reload, tool call, result and usage in the chat, session search, rename and delete, pi-ai streaming against an SSE fixture, MV3 panel with service worker, direct model access on both targets, and the chat app's own guarantees listed below                                                                             |
-| Built output      | `scripts/check-bundle.mjs`                      | The three on-demand chunks of `@pi-web/chat`, one copy of React in the React example, no A2UI code in a build that did not ask for it, no MCP code on a page that did not ask for it, and a content script that stays small and carries no client for sessions or settings                                                                                                                |
+| Built output      | `scripts/check-bundle.mjs`                      | The three on-demand chunks of `@pi-web-harness/chat`, one copy of React in the React example, no A2UI code in a build that did not ask for it, no MCP code on a page that did not ask for it, and a content script that stays small and carries no client for sessions or settings                                                                                                        |
 
 Generated interface is tested at three levels. Host tests use a response format
 small enough to read, so that they test the seam and not A2UI. Tests of the

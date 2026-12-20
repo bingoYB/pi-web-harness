@@ -1,8 +1,11 @@
 import "fake-indexeddb/auto";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import type { Session } from "@pi-web/protocol";
-import { defineTask } from "@pi-web/runtime-host";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import type { Session } from "@pi-web-harness/protocol";
+import { defineTask } from "@pi-web-harness/runtime-host";
 import { afterEach, expect, it, vi } from "vitest";
 import { createWebHarness } from "./web-harness.js";
 

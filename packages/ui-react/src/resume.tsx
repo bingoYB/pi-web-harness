@@ -1,4 +1,4 @@
-import type { Run } from "@pi-web/protocol";
+import type { Run } from "@pi-web-harness/protocol";
 import { useState } from "react";
 import { useText } from "./i18n.js";
 

@@ -1,4 +1,4 @@
-import { HarnessError, type MemoryEntry } from "@pi-web/protocol";
+import { HarnessError, type MemoryEntry } from "@pi-web-harness/protocol";
 import type { SessionRecord } from "./types.js";
 
 export const DEFAULT_PAGE_SIZE = 50;

@@ -5,7 +5,7 @@ import {
   type HarnessEvent,
   isCommand,
   PROTOCOL_VERSION,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import type { HostConnection } from "./types.js";
 
 /**

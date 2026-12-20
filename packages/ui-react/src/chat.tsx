@@ -1,5 +1,5 @@
-import type { HarnessClient } from "@pi-web/client";
-import type { ProviderKind, RunInput } from "@pi-web/protocol";
+import type { HarnessClient } from "@pi-web-harness/client";
+import type { ProviderKind, RunInput } from "@pi-web-harness/protocol";
 import {
   forwardRef,
   lazy,
@@ -130,7 +130,7 @@ export interface ChatOptions {
   media?: { allowedOrigins?: readonly string[] };
   /**
    * Draws interface the model generates, from `createA2uiRenderer` of
-   * `@pi-web/a2ui/react`. Off by default: without it answers are text, and
+   * `@pi-web-harness/a2ui/react`. Off by default: without it answers are text, and
    * none of that code is loaded. The host has to offer A2UI as well.
    */
   a2ui?: A2uiRenderer;

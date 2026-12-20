@@ -3,7 +3,7 @@ import type {
   ProviderStreams,
   ThinkingLevelMap,
 } from "@earendil-works/pi-ai";
-import type { ModelProfile, ProviderKind } from "@pi-web/protocol";
+import type { ModelProfile, ProviderKind } from "@pi-web-harness/protocol";
 
 export interface ListModelsRequest {
   baseUrl: string;

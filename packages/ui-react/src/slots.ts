@@ -1,4 +1,4 @@
-import type { Message, RunStatus } from "@pi-web/protocol";
+import type { Message, RunStatus } from "@pi-web-harness/protocol";
 import type { ComponentType } from "react";
 
 /** What the chat is doing, as an application can read it. */

@@ -203,7 +203,7 @@ point above is known. It is not in the test.
   `zod` before 4.6.6, about memory use when validating a very large
   collection. `zod` 3 is a dependency of the A2UI packages, whose latest
   release still asks for it, so it cannot be updated from here. It is installed
-  only with `@pi-web/a2ui`. The host limits the size of what it gives to
+  only with `@pi-web-harness/a2ui`. The host limits the size of what it gives to
   validation, as said above. Whether that limit is enough against this
   advisory was reasoned, not tested.
 - The test runner had advisories of its own, which the upgrade to its patched

@@ -1,10 +1,10 @@
 import {
   connectExtensionClient,
   requestEndpointPermission,
-} from "@pi-web/adapter-webextension/client";
-import { ProviderSettings } from "@pi-web/ui-react";
+} from "@pi-web-harness/adapter-webextension/client";
+import { ProviderSettings } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
-import "@pi-web/ui-react/provider-settings.css";
+import "@pi-web-harness/ui-react/provider-settings.css";
 import "../../shared/demo.css";
 
 const container = document.getElementById("root");

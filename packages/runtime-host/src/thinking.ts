@@ -1,5 +1,5 @@
 import type { ThinkingLevel as AgentThinkingLevel } from "@earendil-works/pi-agent-core";
-import type { ThinkingLevel } from "@pi-web/protocol";
+import type { ThinkingLevel } from "@pi-web-harness/protocol";
 import type { HostModel } from "./types.js";
 
 /**

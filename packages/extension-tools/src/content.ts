@@ -1,4 +1,4 @@
-import type { ClientTool } from "@pi-web/client";
+import type { ClientTool } from "@pi-web-harness/client";
 
 /**
  * Tools for a content script: they read the page the script runs in. Give

@@ -1,12 +1,15 @@
-import { createMcpTools } from "@pi-web/mcp";
-import type { ApprovalPrompt, ToolCallInfo } from "@pi-web/runtime-host";
-import { type ApprovalProps, Chat } from "@pi-web/ui-react";
+import { createMcpTools } from "@pi-web-harness/mcp";
+import type {
+  ApprovalPrompt,
+  ToolCallInfo,
+} from "@pi-web-harness/runtime-host";
+import { type ApprovalProps, Chat } from "@pi-web-harness/ui-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { documentTool, startHarness } from "./harness";
 
 // Tools with a question before each call. This page is the only one that
-// imports `@pi-web/mcp`, so the other pages do not carry its code.
+// imports `@pi-web-harness/mcp`, so the other pages do not carry its code.
 const target = document.querySelector("#assistant");
 const article = document.querySelector("#document");
 if (!target || !article) throw new Error("Missing page elements");

@@ -3,15 +3,15 @@ import {
   fauxText,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createMemoryStore, type Store } from "@pi-web/persistence";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createMemoryStore, type Store } from "@pi-web-harness/persistence";
 import type {
   HarnessEvent,
   Message,
   Part,
   Session,
   StructuredInput,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createScriptedModel } from "../test/scripted-model.js";
 import {

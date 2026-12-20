@@ -1,4 +1,4 @@
-# @pi-web/runtime-host
+# @pi-web-harness/runtime-host
 
 The agent runtime. It drives pi-agent-core runs and owns everything around them:
 command dispatch, idempotent admission, one owner per run through a Web Lock,
@@ -6,7 +6,7 @@ incremental events, persistence, cancellation, and recovery of runs whose owner
 vanished.
 
 ```ts
-import { createRuntimeHost, type HostTool } from "@pi-web/runtime-host";
+import { createRuntimeHost, type HostTool } from "@pi-web-harness/runtime-host";
 
 const host = createRuntimeHost({
   model,
@@ -27,13 +27,13 @@ Most applications use an adapter, which builds the host and its transport. For
 a client behind a channel of your own, `host.connect()` returns a
 `HostConnection`: it gets the events meant for that client, owns the tools that
 client provides, and `close()` withdraws them and cancels the tasks it waits
-for. Serve it with `serveWire` from `@pi-web/protocol`, as the
+for. Serve it with `serveWire` from `@pi-web-harness/protocol`, as the
 [architecture](../../docs/architecture.md#44-a-host-behind-a-channel-of-your-own)
 shows over a WebSocket.
 
 | Option              | Purpose                                                                                              |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `model`, `streamFn` | One fixed model binding. See `@pi-web/model-pi-ai`.                                                  |
+| `model`, `streamFn` | One fixed model binding. See `@pi-web-harness/model-pi-ai`.                                          |
 | `models`            | Instead of the two above: a resolver that picks a model per run, such as a provider registry         |
 | `tools`             | pi-agent-core tools that run in this host's context                                                  |
 | `beforeToolCall`    | Inspect or block a tool call before it executes                                                      |
@@ -55,7 +55,7 @@ A task is a model call with a fixed prompt, outside any session. `prepare` turns
 an input into the request, and the client calls the task by name.
 
 ```ts
-import { defineTask } from "@pi-web/runtime-host";
+import { defineTask } from "@pi-web-harness/runtime-host";
 
 const translate = defineTask<{ text: string; to: string }>({
   name: "translate",
@@ -127,7 +127,7 @@ endpoint is sent is in
 
 `tools` are the host's own. `toolSources` are asked for more when a run starts,
 which is how the tools of an MCP server arrive
-([`@pi-web/mcp`](../mcp)). A client can lend tools too, with
+([`@pi-web-harness/mcp`](../mcp)). A client can lend tools too, with
 `client.tools.provide`.
 
 | Option                  | Meaning                                                                                                             |
@@ -310,7 +310,7 @@ user's answer. A hook that throws is logged and does not disturb the run.
 system prompt of a run, reads the answer's text as it arrives and returns
 parts, and turns a structured input into text for the model. The host does not
 know what a format means. The one that exists is A2UI:
-`createA2uiFormat()` of [`@pi-web/a2ui/host`](../a2ui). A format takes part in a
+`createA2uiFormat()` of [`@pi-web-harness/a2ui/host`](../a2ui). A format takes part in a
 run only when the client said it can draw it, so a host that has one answers a
 plain client in plain text.
 
@@ -326,7 +326,7 @@ the `model` of `run.start`, or undefined for the default.
 | `ProviderRegistry` | A resolver plus provider management. The host maps the `provider.*`, `credential.*` and `model.*` commands onto it. |
 | `ModelBinding`     | What `resolve` returns: `model`, `streamFn`, an optional `ref`, and an optional `redact` for error messages         |
 
-`createProviderRegistry` in `@pi-web/model-pi-ai` is the implementation for
+`createProviderRegistry` in `@pi-web-harness/model-pi-ai` is the implementation for
 providers that users add themselves.
 
 This is the only package that imports `pi-agent-core`.

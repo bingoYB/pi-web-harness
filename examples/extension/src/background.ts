@@ -1,6 +1,9 @@
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 import { demoReply, responseFormats } from "./a2ui-host";
 
 /**

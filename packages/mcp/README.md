@@ -1,10 +1,10 @@
-# @pi-web/mcp
+# @pi-web-harness/mcp
 
 MCP servers as tools for [Pi Web Harness](../../README.md), over HTTP. It runs
 wherever the host runs: a page, or an extension's service worker.
 
 ```ts
-import { createMcpTools } from "@pi-web/mcp";
+import { createMcpTools } from "@pi-web-harness/mcp";
 
 const mcp = createMcpTools({
   servers: [

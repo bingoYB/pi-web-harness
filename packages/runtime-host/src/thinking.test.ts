@@ -6,17 +6,17 @@ import {
   createFauxCore,
   fauxAssistantMessage,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createMemoryStore, type Store } from "@pi-web/persistence";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import { createMemoryStore, type Store } from "@pi-web-harness/persistence";
 import type {
   Command,
   ModelRef,
   Session,
   ThinkingLevel,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
 import { createScriptedModel } from "../test/scripted-model.js";

@@ -52,16 +52,16 @@
 ```mermaid
 flowchart TB
   subgraph App["你的网页应用或扩展"]
-    UI["UI：@pi-web/ui-react 或自行实现"]
+    UI["UI：@pi-web-harness/ui-react 或自行实现"]
     HostTools["Host 工具"]
   end
-  UI --> Client["@pi-web/client"]
-  Client -->|ClientTransport| Adapter["@pi-web/adapter-web 或 @pi-web/adapter-webextension"]
-  Adapter --> Host["@pi-web/runtime-host"]
+  UI --> Client["@pi-web-harness/client"]
+  Client -->|ClientTransport| Adapter["@pi-web-harness/adapter-web 或 @pi-web-harness/adapter-webextension"]
+  Adapter --> Host["@pi-web-harness/runtime-host"]
   HostTools --> Host
   Host --> Agent["pi-agent-core Agent"]
-  Host --> Store[("@pi-web/persistence")]
-  Host -->|"用哪个模型"| Binding["@pi-web/model-pi-ai"]
+  Host --> Store[("@pi-web-harness/persistence")]
+  Host -->|"用哪个模型"| Binding["@pi-web-harness/model-pi-ai"]
   Agent -->|streamFn| Binding
   Binding -.->|"Provider 配置、加密的密钥"| Store
   Binding --> PiAI["pi-ai"]
@@ -93,20 +93,20 @@ Runtime Host 直接实现这个接口，供同一个上下文中的客户端使�
 
 ## 3. 包
 
-| 包                     | 依赖                                                            | 职责                                                                                                                                   |
-| ---------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `protocol`             | 无                                                              | 领域类型、命令、事件、`HarnessError`、运行时类型守卫、消息线路的两端                                                                   |
-| `client`               | `protocol`                                                      | 基于 `ClientTransport` 的公开 SDK 接口                                                                                                 |
-| `persistence`          | `protocol`、`idb`                                               | `Store` 接口及其 IndexedDB 和内存实现、数据迁移、凭证保险库                                                                            |
-| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema`         | 命令分发、运行准入与所有权、事件发布、客户端连接的规则、任务、模型解析器接缝                                                           |
-| `model-pi-ai`          | `protocol`、`persistence`、`pi-ai`                              | Provider 注册表及其连接测试、端点类型、固定 pi-ai 模型的绑定、演示模型                                                                 |
-| `adapter-web`          | `client`、`persistence`、`protocol`、`runtime-host`             | 页面内 Host，以及跨标签页的事件中继和取消路由。另有两个独立入口：SharedWorker 中的 Host 和它的页面客户端。                             |
-| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`             | Service Worker Host、Port 准入、自动重连的页面客户端、给内容脚本提供工具用的 Port、内容脚本用的客户端、主机权限辅助函数                |
-| `ui-react`             | `client`、`protocol`、React 和 React DOM（peer）                | 客户端之上的 Hook、`Chat` 组件及其组成部分、文案目录                                                                                   |
-| `chat`                 | `client`、`protocol`、`ui-react`、React、React DOM              | `mountChat()` 和 `<pi-web-chat>` 元素，面向不使用 React 的应用                                                                         |
-| `a2ui`                 | `protocol`、A2UI 的库，以及 `runtime-host` 和 `ui-react` 的类型 | 可选开启的生成式界面：`@pi-web/a2ui/host` 是给 Host 用的响应格式，`@pi-web/a2ui/react` 在对话中绘制 surface。唯一导入 `@a2ui/*` 的包。 |
-| `mcp`                  | `runtime-host` 的类型                                           | 把 HTTP 上的 MCP 服务器变成 Host 的工具来源，自带一个基于 `fetch` 的客户端                                                             |
-| `extension-tools`      | `client` 和 `runtime-host` 的类型                               | 给扩展用的现成工具：给内容脚本用的页面工具，给后台用的标签页工具                                                                       |
+| 包                     | 依赖                                                            | 职责                                                                                                                                                   |
+| ---------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `protocol`             | 无                                                              | 领域类型、命令、事件、`HarnessError`、运行时类型守卫、消息线路的两端                                                                                   |
+| `client`               | `protocol`                                                      | 基于 `ClientTransport` 的公开 SDK 接口                                                                                                                 |
+| `persistence`          | `protocol`、`idb`                                               | `Store` 接口及其 IndexedDB 和内存实现、数据迁移、凭证保险库                                                                                            |
+| `runtime-host`         | `protocol`、`persistence`、`pi-agent-core`、`pi-schema`         | 命令分发、运行准入与所有权、事件发布、客户端连接的规则、任务、模型解析器接缝                                                                           |
+| `model-pi-ai`          | `protocol`、`persistence`、`pi-ai`                              | Provider 注册表及其连接测试、端点类型、固定 pi-ai 模型的绑定、演示模型                                                                                 |
+| `adapter-web`          | `client`、`persistence`、`protocol`、`runtime-host`             | 页面内 Host，以及跨标签页的事件中继和取消路由。另有两个独立入口：SharedWorker 中的 Host 和它的页面客户端。                                             |
+| `adapter-webextension` | `client`、`persistence`、`protocol`、`runtime-host`             | Service Worker Host、Port 准入、自动重连的页面客户端、给内容脚本提供工具用的 Port、内容脚本用的客户端、主机权限辅助函数                                |
+| `ui-react`             | `client`、`protocol`、React 和 React DOM（peer）                | 客户端之上的 Hook、`Chat` 组件及其组成部分、文案目录                                                                                                   |
+| `chat`                 | `client`、`protocol`、`ui-react`、React、React DOM              | `mountChat()` 和 `<pi-web-chat>` 元素，面向不使用 React 的应用                                                                                         |
+| `a2ui`                 | `protocol`、A2UI 的库，以及 `runtime-host` 和 `ui-react` 的类型 | 可选开启的生成式界面：`@pi-web-harness/a2ui/host` 是给 Host 用的响应格式，`@pi-web-harness/a2ui/react` 在对话中绘制 surface。唯一导入 `@a2ui/*` 的包。 |
+| `mcp`                  | `runtime-host` 的类型                                           | 把 HTTP 上的 MCP 服务器变成 Host 的工具来源，自带一个基于 `fetch` 的客户端                                                                             |
+| `extension-tools`      | `client` 和 `runtime-host` 的类型                               | 给扩展用的现成工具：给内容脚本用的页面工具，给后台用的标签页工具                                                                                       |
 
 ```mermaid
 flowchart BT
@@ -192,11 +192,11 @@ flowchart LR
     BG["startExtensionHost()"] --> H["Runtime Host"]
     H --> T["使用 chrome.* API 的工具"]
   end
-  EC <-->|"runtime.Port，名称为 @pi-web/harness/v1"| BG
+  EC <-->|"runtime.Port，名称为 @pi-web-harness/harness/v1"| BG
   H <--> DB[("IndexedDB，扩展源")]
   H -->|fetch| P["模型端点"]
-  CS["内容脚本"] <-.->|"runtime.Port，名称为 @pi-web/harness/tools/v1：开启后只能提供工具"| BG
-  CC["带界面的内容脚本"] <-.->|"runtime.Port，名称为 @pi-web/harness/content/v1：开启后作为客户端"| BG
+  CS["内容脚本"] <-.->|"runtime.Port，名称为 @pi-web-harness/harness/tools/v1：开启后只能提供工具"| BG
+  CC["带界面的内容脚本"] <-.->|"runtime.Port，名称为 @pi-web-harness/harness/content/v1：开启后作为客户端"| BG
 ```
 
 扩展页面指侧边栏、弹出窗口或选项页。`startExtensionHost` 在后台顶层调用：Chrome 的
@@ -290,8 +290,8 @@ Worker 由页面自己创建，这样打包工具看得到 Worker 的脚本，�
 
 ```ts
 // The host's side: one connection for each socket.
-import { serveWire } from "@pi-web/protocol";
-import { createRuntimeHost } from "@pi-web/runtime-host";
+import { serveWire } from "@pi-web-harness/protocol";
+import { createRuntimeHost } from "@pi-web-harness/runtime-host";
 
 const host = createRuntimeHost({ models, store });
 server.on("connection", (socket) => {
@@ -309,8 +309,8 @@ server.on("connection", (socket) => {
 
 ```ts
 // The client's side.
-import { createClient } from "@pi-web/client";
-import { connectWire } from "@pi-web/protocol";
+import { createClient } from "@pi-web-harness/client";
+import { connectWire } from "@pi-web-harness/protocol";
 
 const socket = new WebSocket("wss://agent.example/harness");
 const wire = connectWire((message) => socket.send(JSON.stringify(message)));
@@ -902,9 +902,9 @@ pi-ai 按需加载每种线上 API 的实现，所以在页面中，某种 API �
 所以设置界面只是普通的客户端代码。
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 const harness = createWebHarness({
   databaseName: "my-app",
@@ -930,7 +930,7 @@ const harness = createWebHarness({
 
 Host 支持哪些类型由应用决定，这同时是一个体积上的决定：
 
-- **端点类型**是一个模块，都在 `@pi-web/model-pi-ai/` 下：`openai-compatible` 对应 OpenAI 的
+- **端点类型**是一个模块，都在 `@pi-web-harness/model-pi-ai/` 下：`openai-compatible` 对应 OpenAI 的
   Chat Completions API，`anthropic-compatible` 对应 Anthropic 的 Messages API，`openai-responses`
   对应 OpenAI 的 Responses API，`azure-openai` 对应 Azure OpenAI 资源的 Responses API。
   它带来对应线上格式的 pi-ai API 实现，并且知道如何向端点查询模型列表。Azure 的模型 id 是部署名称。
@@ -1233,7 +1233,7 @@ sequenceDiagram
 
 ### 9.4 给扩展用的现成工具
 
-`@pi-web/extension-tools` 有两个入口，各对应一种上下文。
+`@pi-web-harness/extension-tools` 有两个入口，各对应一种上下文。
 
 | 工具                                        | 入口          | 需要                              | 是否询问                     |
 | ------------------------------------------- | ------------- | --------------------------------- | ---------------------------- |
@@ -1247,7 +1247,7 @@ sequenceDiagram
 
 ### 9.5 MCP 服务器
 
-`@pi-web/mcp` 把可以通过 HTTP 访问的 MCP 服务器变成一个工具来源：
+`@pi-web-harness/mcp` 把可以通过 HTTP 访问的 MCP 服务器变成一个工具来源：
 
 ```ts
 const mcp = createMcpTools({
@@ -1474,7 +1474,7 @@ flowchart TB
   Mount --> Shell["chat：mountChat() 和 pi-web-chat 元素"]
   Shell --> Components["ui-react 组件：Chat 及其组成部分"]
   Components --> Hooks["ui-react Hook"]
-  Hooks --> Client["@pi-web/client"]
+  Hooks --> Client["@pi-web-harness/client"]
   Components -.->|"片段渲染器"| A2UI["a2ui，可选，规划中"]
 ```
 
@@ -1503,14 +1503,14 @@ v0.1 的面板 `SessionPanel` 已在 v1.0 移除。
 
 ```tsx
 // React 应用使用组件，并共用自己的 React。
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 <Chat client={client} layout="floating" locale="zh-CN" />;
 ```
 
 ```ts
 // 其他任何应用。不需要框架。
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), {
   client, // harness.client，或扩展页面中的 connectExtensionClient()
@@ -1525,7 +1525,7 @@ chat.unmount();
 <!-- 或者作为一个元素。客户端是对象，所以通过属性（property）传入。 -->
 <pi-web-chat layout="floating" theme="dark"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   document.querySelector("pi-web-chat").client = client;
 </script>
 ```
@@ -1564,7 +1564,7 @@ chat.unmount();
   和渲染器一样，插槽在 React 中是组件，使用 `mountChat` 时是一个向元素填充内容的函数。
   它的内容在 shadow root 里，所以页面通过它给自己元素起的 `part` 名来设置样式。
 - **它分块加载。** 回复的格式化、代码高亮和设置是独立的代码块，首次使用时才加载。
-  CI 中的一个脚本会报告 `@pi-web/chat` 的首次加载体积，gzip 后约 93 kB，
+  CI 中的一个脚本会报告 `@pi-web-harness/chat` 的首次加载体积，gzip 后约 93 kB，
   其中约 60 kB 是 React DOM。渲染 `Chat` 的 React 应用不会多出第二份 React。
 - **它不需要内容安全策略为它开例外。** 没有内联脚本、没有 `eval`、没有内联样式，也没有 style 元素。
   对话应用可以在 `script-src 'self'; style-src 'self'` 下运行。
@@ -1630,7 +1630,7 @@ A2UI 改变了要求模型产出的内容，也增加了一条信任边界。
 
 ```ts
 // 创建 Host 的地方：页面，或者扩展的 Service Worker。
-import { createA2uiFormat } from "@pi-web/a2ui/host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
 
 const harness = createWebHarness({
   // ...
@@ -1640,7 +1640,7 @@ const harness = createWebHarness({
 
 ```tsx
 // 绘制对话的地方。
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
 
 const a2ui = createA2uiRenderer({
   media: { allowedOrigins: ["https://images.example.com"] },
@@ -1649,7 +1649,7 @@ const a2ui = createA2uiRenderer({
 <Chat client={harness.client} a2ui={a2ui} />;
 ```
 
-使用 `mountChat` 或自定义元素的页面，从 `@pi-web/chat/a2ui` 取得渲染器，它基于该包自带的 React 构建。
+使用 `mountChat` 或自定义元素的页面，从 `@pi-web-harness/chat/a2ui` 取得渲染器，它基于该包自带的 React 构建。
 
 - **在 Host 端**，这个格式把自己的指令加进系统提示词，并读取回答。没有它，Host 什么都不加，什么都不读。
 - **在对话端**，渲染器随每次 `run.start` 说明自己能绘制哪些组件目录。
@@ -1797,7 +1797,7 @@ Harness 没有任何遥测。[6.11 节](#611-追踪)的追踪钩子调用的是�
 | ---------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 单元与契约 | Node 中的 Vitest、`fake-indexeddb`        | 准入、跨 Host 去重、取消、恢复、记忆、历史恢复、长回答的写入次数、丢失事件的客户端、会话分页、重命名与删除、任务及其进度、Port 准入、重连、每一步数据迁移、凭证保险库、Provider 注册表、连接测试的每一种原因、没有任何命令返回密钥 |
 | 浏览器冒烟 | `playwright-core` 驱动本机安装的 Chromium | 端到端验证已构建的示例：工具往返、刷新后的持久化、对话应用中的工具调用、结果和用量、会话搜索、重命名与删除、针对 SSE 夹具的 pi-ai 流式解析、带 Service Worker 的 MV3 面板、两种目标上的模型直连，以及下面列出的对话应用自身的保证  |
-| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web/chat` 的三个按需加载的代码块、React 示例中只有一份 React、没有要求 A2UI 的构建中不含 A2UI 代码、没有要求 MCP 的页面中不含 MCP 代码，以及内容脚本保持小巧且不带会话或设置的客户端                                          |
+| 构建产物   | `scripts/check-bundle.mjs`                | `@pi-web-harness/chat` 的三个按需加载的代码块、React 示例中只有一份 React、没有要求 A2UI 的构建中不含 A2UI 代码、没有要求 MCP 的页面中不含 MCP 代码，以及内容脚本保持小巧且不带会话或设置的客户端                                  |
 
 生成式界面在三个层面上测试。Host 的测试使用一个小到可以一眼读完的响应格式，这样测的是接缝本身，而不是 A2UI。
 A2UI 格式的测试用真实的 SDK 处理在每个位置被切开的文本。

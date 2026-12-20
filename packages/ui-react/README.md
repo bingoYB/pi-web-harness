@@ -1,11 +1,11 @@
-# @pi-web/ui-react
+# @pi-web-harness/ui-react
 
 The chat app as a React component, the parts it is made of, and the hooks under
 them. Everything here works the same on the web and in an extension, because it
-only depends on `@pi-web/client`.
+only depends on `@pi-web-harness/client`.
 
 ```tsx
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 function Assistant({ client }) {
   return <Chat client={client} layout="floating" />;
@@ -17,7 +17,7 @@ thinking and tool calls, a composer with a model picker, and the settings where
 the user adds a model provider. It renders into a shadow root, so your styles
 do not change it and its styles do not change your page. It uses your
 application's React. For an application without React, see
-[`@pi-web/chat`](../chat).
+[`@pi-web-harness/chat`](../chat).
 
 ## What it looks like
 
@@ -65,7 +65,7 @@ the chat's own default look.
 | `styles`        |                  | Your own CSS for what `slots` and `renderers` draw, each piece in a shadow root of its own. See [Your own CSS](#making-it-yours).               |
 | `suggestions`   |                  | Buttons in an empty conversation, `{ label, text?, onSelect? }`. Each sends its `text`, or its label, as the user's message.                    |
 | `media`         |                  | `{ allowedOrigins }`. Images in replies load from these origins only. Others are shown as links.                                                |
-| `a2ui`          | off              | A renderer from `createA2uiRenderer()` of [`@pi-web/a2ui/react`](../a2ui). The model may then answer with interface.                            |
+| `a2ui`          | off              | A renderer from `createA2uiRenderer()` of [`@pi-web-harness/a2ui/react`](../a2ui). The model may then answer with interface.                    |
 | `defaultOpen`   | `false`          | Floating layout: start with the window open                                                                                                     |
 | `onOpenChange`  |                  | Floating layout: called when the window opens or closes                                                                                         |
 | `onStateChange` |                  | Called with `{ sessionId, status, waiting }` when the chat starts or ends a run, or waits for the user's answer to a tool's question            |

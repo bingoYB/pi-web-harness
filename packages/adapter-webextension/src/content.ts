@@ -3,8 +3,8 @@ import {
   type HarnessClient,
   provideTools,
   type StopProviding,
-} from "@pi-web/client";
-import { connectWire, HarnessError } from "@pi-web/protocol";
+} from "@pi-web-harness/client";
+import { connectWire, HarnessError } from "@pi-web-harness/protocol";
 import { connect } from "./connection.js";
 import {
   CONTENT_PORT,
@@ -14,7 +14,7 @@ import {
   TOOLS_PORT,
 } from "./wire.js";
 
-export type { ClientTool } from "@pi-web/client";
+export type { ClientTool } from "@pi-web-harness/client";
 
 /**
  * A client of the background host for a content script that shows interface

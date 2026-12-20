@@ -42,8 +42,9 @@ const run = (command, args, cwd) =>
  * Each is still type-checked.
  */
 const BROWSER_ONLY = {
-  "@pi-web/chat/element": "defines a custom element when it is imported",
-  "@pi-web/chat/a2ui":
+  "@pi-web-harness/chat/element":
+    "defines a custom element when it is imported",
+  "@pi-web-harness/chat/a2ui":
     "carries the A2UI renderer, whose components extend HTMLElement",
 };
 
@@ -116,7 +117,7 @@ try {
     for (const [dependency, range] of Object.entries(
       manifest.dependencies ?? {},
     ))
-      if (dependency.startsWith("@pi-web/"))
+      if (dependency.startsWith("@pi-web-harness/"))
         assert.match(
           range,
           /^\^?\d+\.\d+\.\d+/,

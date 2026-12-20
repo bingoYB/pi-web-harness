@@ -1,6 +1,6 @@
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import { createMemoryStore } from "@pi-web/persistence";
-import type { ProviderProfile } from "@pi-web/protocol";
+import { createMemoryStore } from "@pi-web-harness/persistence";
+import type { ProviderProfile } from "@pi-web-harness/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { azureOpenAI } from "./azure-openai.js";
 import { createProviderRegistry } from "./index.js";

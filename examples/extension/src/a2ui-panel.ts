@@ -1,4 +1,4 @@
-import type { A2uiRenderer } from "@pi-web/ui-react";
+import type { A2uiRenderer } from "@pi-web-harness/ui-react";
 
 // Generated interface is off in the default build. `vite build --mode a2ui`
 // swaps this module for `a2ui-panel.on.ts`.

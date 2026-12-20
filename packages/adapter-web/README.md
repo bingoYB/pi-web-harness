@@ -1,9 +1,9 @@
-# @pi-web/adapter-web
+# @pi-web-harness/adapter-web
 
 Runs the harness inside a web page.
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
 
 const harness = createWebHarness({
   model,
@@ -50,7 +50,7 @@ There is then one host for every tab, and a page holds only a client.
 The worker's script:
 
 ```ts
-import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
+import { startSharedWorkerHost } from "@pi-web-harness/adapter-web/shared-worker";
 
 startSharedWorkerHost({
   databaseName: "my-app-agent",
@@ -61,7 +61,7 @@ startSharedWorkerHost({
 The page:
 
 ```ts
-import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
+import { connectSharedWorker } from "@pi-web-harness/adapter-web/shared-worker-client";
 
 const client = connectSharedWorker(
   new SharedWorker(new URL("./agent-worker.ts", import.meta.url), {

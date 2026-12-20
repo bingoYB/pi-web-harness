@@ -3,7 +3,7 @@ import {
   type Command,
   PROTOCOL_VERSION,
   type ToolSpec,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 
 /** A tool that runs where the client is, for example in a page that can read its own DOM. */
 export interface ClientTool extends ToolSpec {

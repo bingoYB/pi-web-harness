@@ -4,7 +4,7 @@ import {
   type HarnessEvent,
   type Session,
   type WireMessage,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createClient } from "./index.js";
 

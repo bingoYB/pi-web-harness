@@ -5,20 +5,20 @@ import {
   fauxThinking,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 import {
   createIndexedDBStore,
   createMemoryStore,
   type Store,
-} from "@pi-web/persistence";
+} from "@pi-web-harness/persistence";
 import {
   type ClientTransport,
   HarnessError,
   type HarnessEvent,
   type Message,
   type Session,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createScriptedModel } from "../test/scripted-model.js";
 import {

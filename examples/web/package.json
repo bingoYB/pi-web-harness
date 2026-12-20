@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/example-web",
+  "name": "@pi-web-harness/example-web",
   "version": "0.1.0",
   "private": true,
   "description": "Example web application: a document assistant running entirely in the page.",
@@ -12,13 +12,13 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/a2ui": "workspace:*",
-    "@pi-web/adapter-web": "workspace:*",
-    "@pi-web/chat": "workspace:*",
-    "@pi-web/mcp": "workspace:*",
-    "@pi-web/model-pi-ai": "workspace:*",
-    "@pi-web/runtime-host": "workspace:*",
-    "@pi-web/ui-react": "workspace:*",
+    "@pi-web-harness/a2ui": "workspace:*",
+    "@pi-web-harness/adapter-web": "workspace:*",
+    "@pi-web-harness/chat": "workspace:*",
+    "@pi-web-harness/mcp": "workspace:*",
+    "@pi-web-harness/model-pi-ai": "workspace:*",
+    "@pi-web-harness/runtime-host": "workspace:*",
+    "@pi-web-harness/ui-react": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

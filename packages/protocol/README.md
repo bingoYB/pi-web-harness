@@ -1,4 +1,4 @@
-# @pi-web/protocol
+# @pi-web-harness/protocol
 
 The contract between a client and a runtime host: domain types, the command
 envelope, session events, `HarnessError`, runtime type guards for values that
@@ -7,8 +7,16 @@ cross a transport, and both ends of the message wire.
 It has no dependencies and no side effects. Every other package builds on it.
 
 ```ts
-import { isCommand, isSessionEvent, HarnessError } from "@pi-web/protocol";
-import type { ClientTransport, Command, Session } from "@pi-web/protocol";
+import {
+  isCommand,
+  isSessionEvent,
+  HarnessError,
+} from "@pi-web-harness/protocol";
+import type {
+  ClientTransport,
+  Command,
+  Session,
+} from "@pi-web-harness/protocol";
 ```
 
 | Export                                                                                                                                                                    | Purpose                                                                                                               |

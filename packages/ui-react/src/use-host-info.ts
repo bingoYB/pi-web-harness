@@ -1,5 +1,5 @@
-import type { HarnessClient } from "@pi-web/client";
-import type { HostInfo } from "@pi-web/protocol";
+import type { HarnessClient } from "@pi-web-harness/client";
+import type { HostInfo } from "@pi-web-harness/protocol";
 import { useEffect, useState } from "react";
 
 /** The `hello` of each client, and its answer once there is one. */

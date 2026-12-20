@@ -1,13 +1,13 @@
-import { createA2uiFormat } from "@pi-web/a2ui/host";
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
-import { Chat } from "@pi-web/ui-react";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
+import { Chat } from "@pi-web-harness/ui-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { a2uiDemoReply } from "../../shared/a2ui-demo";
 import { documentTool, startHarness } from "./harness";
 
 // Generated interface is opt-in at both ends. This page is the only one that
-// imports `@pi-web/a2ui`, so the other pages do not carry its code.
+// imports `@pi-web-harness/a2ui`, so the other pages do not carry its code.
 const query = new URLSearchParams(location.search);
 // `?media=1` lets the model use images, video and audio, from this origin only.
 const media = query.get("media") === "1";

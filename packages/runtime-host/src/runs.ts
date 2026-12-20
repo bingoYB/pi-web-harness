@@ -11,7 +11,7 @@ import {
   type SessionRecord,
   type Store,
   sessionTitle,
-} from "@pi-web/persistence";
+} from "@pi-web-harness/persistence";
 import {
   type Approval,
   type Attachment,
@@ -28,7 +28,7 @@ import {
   type SessionPage,
   type SessionSummary,
   type ToolStatus,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import {
   chooseCut,
   limitsOf,

@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/example-extension",
+  "name": "@pi-web-harness/example-extension",
   "version": "0.1.0",
   "private": true,
   "description": "Example extension for Chrome and Firefox: a side-panel or sidebar assistant that reads the active tab, and the same chat inside the page.",
@@ -10,12 +10,12 @@
     "build:a2ui": "vite build --mode a2ui && vite build --mode a2ui --config vite.background.config.ts && vite build --config vite.content.config.ts --mode a2ui && vite build --config vite.page-chat.config.ts --mode a2ui && node firefox.mjs dist-a2ui"
   },
   "dependencies": {
-    "@pi-web/a2ui": "workspace:*",
-    "@pi-web/adapter-webextension": "workspace:*",
-    "@pi-web/extension-tools": "workspace:*",
-    "@pi-web/model-pi-ai": "workspace:*",
-    "@pi-web/runtime-host": "workspace:*",
-    "@pi-web/ui-react": "workspace:*",
+    "@pi-web-harness/a2ui": "workspace:*",
+    "@pi-web-harness/adapter-webextension": "workspace:*",
+    "@pi-web-harness/extension-tools": "workspace:*",
+    "@pi-web-harness/model-pi-ai": "workspace:*",
+    "@pi-web-harness/runtime-host": "workspace:*",
+    "@pi-web-harness/ui-react": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

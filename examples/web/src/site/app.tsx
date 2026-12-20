@@ -6,7 +6,7 @@ import {
   type ChatSlots,
   type ChatSuggestion,
   useModels,
-} from "@pi-web/ui-react";
+} from "@pi-web-harness/ui-react";
 import { Fragment, useEffect, useMemo, useRef } from "react";
 import { label, setLang, useLang, useT } from "./i18n";
 import {

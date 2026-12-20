@@ -10,7 +10,7 @@ Which model endpoints and browsers were checked is a different question, in
 
 ## One version for all packages
 
-Every `@pi-web/*` package is released together and carries the same version.
+Every `@pi-web-harness/*` package is released together and carries the same version.
 They speak one protocol and are tested as one set, so use the same version of
 all of them. A package depends on the others by a caret range (`^1.2.0`), so a
 package manager installs one copy of each.
@@ -139,10 +139,10 @@ Sessions, messages and settings written by 1.0 are read by every 1.x release.
   exact versions. A tool is a pi `AgentTool` and a model is a pi `Model`, so
   their types are part of this API. A pi upgrade arrives in a minor release when
   those types are unchanged for you, and in a major release when they are not.
-- **React.** `@pi-web/ui-react` and `@pi-web/a2ui` take React 18 or 19 as a
-  peer dependency. The tests run on React 19. `@pi-web/chat` carries its own
+- **React.** `@pi-web-harness/ui-react` and `@pi-web-harness/a2ui` take React 18 or 19 as a
+  peer dependency. The tests run on React 19. `@pi-web-harness/chat` carries its own
   React and needs none.
-- **A2UI.** `@pi-web/a2ui` is pinned to exact versions of the A2UI packages,
+- **A2UI.** `@pi-web-harness/a2ui` is pinned to exact versions of the A2UI packages,
   whose specification is at 1.0 and whose packages are not. An upgrade that
   changes what a model has to write arrives in a major release.
 - **Node.** 22.19 or later, for building and for the tests. The packages are

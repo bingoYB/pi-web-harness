@@ -3,7 +3,7 @@ import type {
   Approval,
   Message,
   Part,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import type { ComponentType } from "react";
 
 export type TextPart = Extract<Part, { type: "text" }>;
@@ -105,7 +105,7 @@ export interface A2uiPartProps {
 }
 
 /**
- * Draws generated interface. `@pi-web/a2ui/react` makes one. Without one, a
+ * Draws generated interface. `@pi-web-harness/a2ui/react` makes one. Without one, a
  * chat tells the host nothing about A2UI and answers stay text.
  */
 export interface A2uiRenderer {

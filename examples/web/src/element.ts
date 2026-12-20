@@ -1,5 +1,5 @@
 // Importing this entry registers the `<pi-web-chat>` element.
-import "@pi-web/chat/element";
+import "@pi-web-harness/chat/element";
 import { documentTool, startHarness } from "./harness";
 
 const field = document.querySelector<HTMLTextAreaElement>("#document");

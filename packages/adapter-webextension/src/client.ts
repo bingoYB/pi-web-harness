@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import { connect } from "./connection.js";
 import { endpointPattern, extensionApi, PORT_NAME } from "./wire.js";
 

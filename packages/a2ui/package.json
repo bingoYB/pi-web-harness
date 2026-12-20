@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/a2ui",
+  "name": "@pi-web-harness/a2ui",
   "version": "1.0.0",
   "description": "Opt-in generated interface for Pi Web Harness: A2UI on the host and in the chat.",
   "keywords": [
@@ -35,9 +35,9 @@
     "@a2ui/agent": "0.3.0",
     "@a2ui/react": "0.17.0",
     "@a2ui/web_core": "0.17.0",
-    "@pi-web/protocol": "workspace:^",
-    "@pi-web/runtime-host": "workspace:^",
-    "@pi-web/ui-react": "workspace:^"
+    "@pi-web-harness/protocol": "workspace:^",
+    "@pi-web-harness/runtime-host": "workspace:^",
+    "@pi-web-harness/ui-react": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18 <20",

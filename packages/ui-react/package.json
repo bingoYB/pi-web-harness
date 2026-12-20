@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/ui-react",
+  "name": "@pi-web-harness/ui-react",
   "version": "1.0.0",
   "description": "React components for Pi Web Harness: a complete chat app, its parts, and the hooks under them.",
   "keywords": [
@@ -34,8 +34,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/client": "workspace:^",
-    "@pi-web/protocol": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^"
   },
   "peerDependencies": {
     "react": ">=18 <20",

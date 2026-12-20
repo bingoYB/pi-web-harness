@@ -1,4 +1,4 @@
-import type { Message, Part, Session } from "@pi-web/protocol";
+import type { Message, Part, Session } from "@pi-web-harness/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChatView } from "./chat.js";

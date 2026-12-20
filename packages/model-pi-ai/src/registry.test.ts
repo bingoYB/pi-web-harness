@@ -3,8 +3,8 @@ import {
   createFauxCore,
   fauxAssistantMessage,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createMemoryStore } from "@pi-web/persistence";
-import type { ModelInfo, ProviderProfile } from "@pi-web/protocol";
+import { createMemoryStore } from "@pi-web-harness/persistence";
+import type { ModelInfo, ProviderProfile } from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import {
   anthropicListing,

@@ -16,7 +16,7 @@ export type {
   ToolCallPart,
   ToolProps,
   ToolResultPart,
-} from "@pi-web/ui-react";
+} from "@pi-web-harness/ui-react";
 export {
   type ChatElement,
   type ChatElementOptions,

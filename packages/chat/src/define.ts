@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import { type ChatHandle, type MountOptions, mountChat } from "./mount.js";
 
 /** What `<pi-web-chat>` takes as a property, because an attribute can only hold text. */

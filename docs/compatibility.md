@@ -288,7 +288,7 @@ else. Playwright's BiDi connection did not keep the page alive: the first row
 is the control.
 
 **What Firefox needs that Chrome does not.** The adapter and
-`@pi-web/extension-tools` call `browser` where it exists: in Manifest V2,
+`@pi-web-harness/extension-tools` call `browser` where it exists: in Manifest V2,
 Firefox's `chrome` takes callbacks and returns no promise. Everything else is
 in the extension's own code and manifest, and the
 [extension guide](./guides/extension.md#8-firefox) lists it: an event page, a

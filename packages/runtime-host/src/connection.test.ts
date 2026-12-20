@@ -3,14 +3,14 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient } from "@pi-web/client";
+import { createClient } from "@pi-web-harness/client";
 import {
   type Command,
   type HarnessEvent,
   PROTOCOL_VERSION,
   type Session,
   type ToolSpec,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createScriptedModel } from "../test/scripted-model.js";
 import {

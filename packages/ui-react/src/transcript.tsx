@@ -5,7 +5,7 @@ import type {
   RunErrorCode,
   Session,
   Usage,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import {
   Component,
   type ComponentType,

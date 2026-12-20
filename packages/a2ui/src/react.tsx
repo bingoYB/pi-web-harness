@@ -17,7 +17,7 @@ import {
   type A2uiPartProps,
   type A2uiRenderer,
   Markdown,
-} from "@pi-web/ui-react";
+} from "@pi-web-harness/ui-react";
 import {
   type CSSProperties,
   createContext,
@@ -176,7 +176,7 @@ function Text({ markdown }: { markdown: string }) {
 
 /**
  * Draws A2UI in the chat. Pass the result to `Chat` or `mountChat` as `a2ui`.
- * The host must offer A2UI too, with `createA2uiFormat` of `@pi-web/a2ui/host`.
+ * The host must offer A2UI too, with `createA2uiFormat` of `@pi-web-harness/a2ui/host`.
  *
  * What it draws is model output. A surface cannot load media from an origin
  * that is not allowed, cannot open a page without the user confirming the

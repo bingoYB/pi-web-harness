@@ -32,8 +32,8 @@ Pi Web Harness 走另一条路：
 
 ```mermaid
 flowchart LR
-  UI["你的 UI<br/>(对话应用，或自行实现)"] --> Client["@pi-web/client"]
-  Client -->|transport| Host["@pi-web/runtime-host"]
+  UI["你的 UI<br/>(对话应用，或自行实现)"] --> Client["@pi-web-harness/client"]
+  Client -->|transport| Host["@pi-web-harness/runtime-host"]
   Host --> Agent["pi-agent-core"]
   Host --> Store[("IndexedDB")]
   Agent --> Tools["你的工具"]
@@ -139,8 +139,8 @@ Provider 可以在侧边栏的设置中添加，也可以在扩展的选项页�
 ### 在网页应用中
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 const harness = createWebHarness({
   ...createDemoModel(), // 换成真实模型，见“接入模型”。
@@ -169,7 +169,7 @@ const { id: runId } = await client.runs.start({ sessionId, input: "你好" });
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 startExtensionHost({ ...model, tools: [readActiveTab] });
 ```
@@ -178,7 +178,7 @@ startExtensionHost({ ...model, tools: [readActiveTab] });
 
 ```ts
 // side-panel.ts
-import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
+import { connectExtensionClient } from "@pi-web-harness/adapter-webextension/client";
 
 const client = connectExtensionClient();
 ```
@@ -196,16 +196,16 @@ Worker 自身的代码使用 `startExtensionHost` 返回的 `client`。
 它渲染在 shadow root 中，所以它的样式和你页面的样式互不影响。
 
 ```tsx
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 
 // 填满所在的元素，或者以按钮的形式浮在页面上。
 <Chat client={client} layout="floating" locale="zh-CN" theme="auto" />;
 ```
 
-不使用 React 的应用用一次调用挂载同一个对话应用，或者把它当作一个元素来用。`@pi-web/chat` 自带 React。
+不使用 React 的应用用一次调用挂载同一个对话应用，或者把它当作一个元素来用。`@pi-web-harness/chat` 自带 React。
 
 ```ts
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), { client });
 chat.send("总结这个页面");
@@ -214,7 +214,7 @@ chat.send("总结这个页面");
 ```html
 <pi-web-chat layout="floating"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   document.querySelector("pi-web-chat").client = client;
 </script>
 ```
@@ -255,7 +255,7 @@ chat.send("总结这个页面");
 
 ```ts
 // 创建 Host 的地方。
-import { createA2uiFormat } from "@pi-web/a2ui/host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
 
 const { client } = createWebHarness({
   // ...
@@ -265,7 +265,7 @@ const { client } = createWebHarness({
 
 ```tsx
 // 绘制对话的地方。
-import { createA2uiRenderer } from "@pi-web/a2ui/react";
+import { createA2uiRenderer } from "@pi-web-harness/a2ui/react";
 
 const a2ui = createA2uiRenderer();
 
@@ -274,7 +274,7 @@ const a2ui = createA2uiRenderer();
 
 模型写出的每个块，都要先经过 Host 校验，客户端才会看到；不合法时 Host 会告诉模型原因。
 surface 不能从你没有允许的来源加载媒体，不能在用户确认地址之前打开链接，也只能通过用户点击的按钮把内容传给模型。
-使用 `mountChat` 时，从 `@pi-web/chat/a2ui` 取得渲染器。细节和限制见 [packages/a2ui](./packages/a2ui)。
+使用 `mountChat` 时，从 `@pi-web-harness/chat/a2ui` 取得渲染器。细节和限制见 [packages/a2ui](./packages/a2ui)。
 
 ### 工具
 
@@ -282,7 +282,7 @@ surface 不能从你没有允许的来源加载媒体，不能在用户确认地
 因此网页工具可以读取应用状态，扩展工具可以调用 `chrome.*` API。
 
 ```ts
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 
 const readDocument: HostTool = {
   name: "read_document",
@@ -409,8 +409,11 @@ const stop = client.tools.provide([
 startExtensionHost({ ...model, contentTools: { inject: "content.js" } });
 
 // content.ts
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
-import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
+import {
+  readPageText,
+  readSelection,
+} from "@pi-web-harness/extension-tools/content";
 
 provideContentTools([readPageText(), readSelection()]);
 ```
@@ -419,7 +422,7 @@ provideContentTools([readPageText(), readSelection()]);
 它们的每个工具都会先询问，除非你另有设置：
 
 ```ts
-import { createMcpTools } from "@pi-web/mcp";
+import { createMcpTools } from "@pi-web-harness/mcp";
 
 const mcp = createMcpTools({
   servers: [{ name: "docs", url: "https://mcp.example.com/mcp" }],
@@ -440,14 +443,14 @@ createWebHarness({ toolSources: [mcp] /* ... */ });
 
 ```ts
 // agent-worker.ts
-import { startSharedWorkerHost } from "@pi-web/adapter-web/shared-worker";
+import { startSharedWorkerHost } from "@pi-web-harness/adapter-web/shared-worker";
 
 startSharedWorkerHost({ databaseName: "my-app-agent", models });
 ```
 
 ```ts
 // 页面中
-import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
+import { connectSharedWorker } from "@pi-web-harness/adapter-web/shared-worker-client";
 
 const client = connectSharedWorker(
   new SharedWorker(new URL("./agent-worker.ts", import.meta.url), {
@@ -486,7 +489,7 @@ await client.runs.start({
 在 Host 上定义它，就可以在任何地方按名字调用。它不会碰任何会话。
 
 ```ts
-import { defineTask } from "@pi-web/runtime-host";
+import { defineTask } from "@pi-web-harness/runtime-host";
 
 interface Bookmark {
   title: string;
@@ -557,10 +560,10 @@ Host 获得模型的方式有两种。
 **直连，使用用户自己添加的 Provider。** 这是本项目的核心场景。给 Host 一个 Provider 注册表，而不是一个模型：
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 const { client } = createWebHarness({
   databaseName: "my-app-agent",
@@ -576,7 +579,7 @@ const { client } = createWebHarness({
 
 一共有四种类型：大多数网关和本地服务使用的 OpenAI Chat Completions API、Anthropic 的 Messages API、
 OpenAI 的 Responses API，以及 Azure OpenAI 资源的 Responses API。各自需要填什么，见
-[`@pi-web/model-pi-ai`](./packages/model-pi-ai)。
+[`@pi-web-harness/model-pi-ai`](./packages/model-pi-ai)。
 
 其余都是客户端代码，所以在页面中和在扩展页面中写法相同。
 对话应用自带一个设置页，提供注册表所支持的端点类型（用 `providerKinds` 可以只提供其中一部分），
@@ -651,14 +654,14 @@ createWebHarness({
 
 ```tsx
 // 侧边栏或选项页
-import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
+import { requestEndpointPermission } from "@pi-web-harness/adapter-webextension/client";
 
 <Chat client={client} requestAccess={requestEndpointPermission} />;
 ```
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 startExtensionHost({
   databaseName: "my-extension-agent",
@@ -717,20 +720,20 @@ createWebHarness({
 
 ## 包
 
-| 包                                                                | 职责                                                                          |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [`@pi-web/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                                        |
-| [`@pi-web/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                                      |
-| [`@pi-web/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                                |
-| [`@pi-web/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                                |
-| [`@pi-web/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型                    |
-| [`@pi-web/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调，也可以把 Host 放进 SharedWorker                 |
-| [`@pi-web/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及给内容脚本提供工具和页内界面用的入口 |
-| [`@pi-web/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                      |
-| [`@pi-web/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React          |
-| [`@pi-web/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器          |
-| [`@pi-web/mcp`](./packages/mcp)                                   | 把 HTTP 上的 MCP 服务器变成 Host 的工具                                       |
-| [`@pi-web/extension-tools`](./packages/extension-tools)           | 给扩展用的现成工具：读取页面、读取选中内容、截取和切换标签页                  |
+| 包                                                                        | 职责                                                                          |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [`@pi-web-harness/protocol`](./packages/protocol)                         | 两端共享的类型、命令、事件和运行时校验                                        |
+| [`@pi-web-harness/client`](./packages/client)                             | 不依赖框架的 SDK，可运行在任意传输层之上                                      |
+| [`@pi-web-harness/runtime-host`](./packages/runtime-host)                 | Agent 运行时：准入、所有权、持久化、事件、任务                                |
+| [`@pi-web-harness/persistence`](./packages/persistence)                   | IndexedDB 存储和内存存储、数据迁移、凭证保险库                                |
+| [`@pi-web-harness/model-pi-ai`](./packages/model-pi-ai)                   | Provider 注册表与连接测试、固定的 pi-ai 绑定、离线演示模型                    |
+| [`@pi-web-harness/adapter-web`](./packages/adapter-web)                   | 网页应用装配，含多标签页协调，也可以把 Host 放进 SharedWorker                 |
+| [`@pi-web-harness/adapter-webextension`](./packages/adapter-webextension) | MV3 Service Worker Host、页面客户端，以及给内容脚本提供工具和页内界面用的入口 |
+| [`@pi-web-harness/ui-react`](./packages/ui-react)                         | 作为 React 组件的对话应用、它的组成部分，以及底层的 Hook                      |
+| [`@pi-web-harness/chat`](./packages/chat)                                 | 面向任意页面的对话应用：`mountChat()` 和 `<pi-web-chat>`，内含 React          |
+| [`@pi-web-harness/a2ui`](./packages/a2ui)                                 | 可选开启的 A2UI 生成式界面：给 Host 用的响应格式，和给对话用的渲染器          |
+| [`@pi-web-harness/mcp`](./packages/mcp)                                   | 把 HTTP 上的 MCP 服务器变成 Host 的工具                                       |
+| [`@pi-web-harness/extension-tools`](./packages/extension-tools)           | 给扩展用的现成工具：读取页面、读取选中内容、截取和切换标签页                  |
 
 ## 仓库结构
 

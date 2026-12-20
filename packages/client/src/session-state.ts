@@ -1,4 +1,4 @@
-import type { Message, Session, SessionEvent } from "@pi-web/protocol";
+import type { Message, Session, SessionEvent } from "@pi-web-harness/protocol";
 
 /**
  * The session after one event. The result shares what did not change with

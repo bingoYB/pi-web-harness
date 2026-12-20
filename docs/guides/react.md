@@ -11,11 +11,11 @@ The other guides: [plain TypeScript](./plain-typescript.md) and
 ## 1. Install
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/runtime-host @pi-web/ui-react
+pnpm add @pi-web-harness/adapter-web @pi-web-harness/model-pi-ai @pi-web-harness/runtime-host @pi-web-harness/ui-react
 ```
 
 `react` and `react-dom`, version 18 or 19, are peer dependencies. Keep every
-`@pi-web/*` package on the same version.
+`@pi-web-harness/*` package on the same version.
 
 ## 2. Start a host
 
@@ -25,8 +25,8 @@ component, so that a re-render or React's strict mode does not create a second.
 
 ```ts
 // agent.ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 export const harness = createWebHarness({
   ...createDemoModel(),
@@ -42,7 +42,7 @@ nothing below changes when you move the host.
 ## 3. Show the chat
 
 ```tsx
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 import { client } from "./agent";
 
 export function Assistant() {
@@ -63,10 +63,13 @@ settings page where a user adds an endpoint of a kind you list, and a key. The
 registry keeps both in the harness's database.
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 export const harness = createWebHarness({
   databaseName: "my-app-agent",
@@ -104,7 +107,7 @@ what each kind of endpoint is sent.
 A tool the host owns runs where the host runs:
 
 ```ts
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 
 const readDocument: HostTool = {
   name: "read_document",
@@ -191,7 +194,7 @@ useEffect(
 ```
 
 ```tsx
-import type { ToolProps } from "@pi-web/ui-react";
+import type { ToolProps } from "@pi-web-harness/ui-react";
 
 function DocumentCard({ call, result, waiting }: ToolProps) {
   // `call.args`, `result.text` and `result.details` (what a tool with
@@ -222,7 +225,7 @@ conversation. The slot below an answer gets the answer and the messages of its
 turn, with your tools' results, so it can show what they found:
 
 ```tsx
-import type { AnswerSlotProps } from "@pi-web/ui-react";
+import type { AnswerSlotProps } from "@pi-web-harness/ui-react";
 
 function Sources({ turn }: AnswerSlotProps) {
   const searched = turn
@@ -255,7 +258,7 @@ The full list of options, custom properties and parts is in
 The chat is built from hooks that you can use directly.
 
 ```tsx
-import { useChat, useSessions } from "@pi-web/ui-react";
+import { useChat, useSessions } from "@pi-web-harness/ui-react";
 import { useState } from "react";
 
 function OwnChat() {

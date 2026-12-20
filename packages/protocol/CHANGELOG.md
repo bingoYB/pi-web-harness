@@ -1,4 +1,4 @@
-# @pi-web/protocol
+# @pi-web-harness/protocol
 
 ## 1.0.0
 

@@ -8,12 +8,12 @@ import {
   resolveCatalogs,
 } from "@a2ui/agent";
 import { ActionMessageSchema } from "@a2ui/web_core/v1_0";
-import type { Part, StructuredInput } from "@pi-web/protocol";
+import type { Part, StructuredInput } from "@pi-web-harness/protocol";
 import type {
   InputDescription,
   ResponseFormat,
   ResponseFormatRun,
-} from "@pi-web/runtime-host";
+} from "@pi-web-harness/runtime-host";
 import { basicCatalogDocument } from "./basic-catalog.js";
 
 export { basicCatalogDocument };

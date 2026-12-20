@@ -10,17 +10,17 @@
 ## 1. 安装
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/chat
+pnpm add @pi-web-harness/adapter-web @pi-web-harness/model-pi-ai @pi-web-harness/chat
 ```
 
-`@pi-web/chat` 自带 React，所以页面不需要 React。如果一切都自己绘制，可以不装
+`@pi-web-harness/chat` 自带 React，所以页面不需要 React。如果一切都自己绘制，可以不装
 它。
 
 ## 2. 启动宿主
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 const harness = createWebHarness({
   ...createDemoModel(), // Answers offline. See step 5 for a real model.
@@ -36,7 +36,7 @@ const { client } = harness;
 ```
 
 ```ts
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), {
   client,
@@ -54,7 +54,7 @@ chat.newSession();
 ```html
 <pi-web-chat layout="floating" locale="zh-CN" theme="dark"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   // What does not fit in an attribute is a property.
   document.querySelector("pi-web-chat").client = client;
 </script>

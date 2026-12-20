@@ -1,8 +1,8 @@
 import {
   connectExtensionClient,
   requestEndpointPermission,
-} from "@pi-web/adapter-webextension/client";
-import { Chat } from "@pi-web/ui-react";
+} from "@pi-web-harness/adapter-webextension/client";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 import { a2ui } from "./a2ui-panel";
 import "./panel.css";

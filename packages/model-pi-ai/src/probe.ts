@@ -1,4 +1,4 @@
-import type { ProbeResult } from "@pi-web/protocol";
+import type { ProbeResult } from "@pi-web-harness/protocol";
 
 type Failure = Extract<ProbeResult, { ok: false }>;
 

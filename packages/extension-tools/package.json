@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/extension-tools",
+  "name": "@pi-web-harness/extension-tools",
   "version": "1.0.0",
   "description": "Ready-made tools for browser extensions built on Pi Web Harness.",
   "keywords": [
@@ -31,8 +31,8 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/client": "workspace:^",
-    "@pi-web/runtime-host": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/runtime-host": "workspace:^"
   },
   "devDependencies": {
     "@types/chrome": "catalog:"

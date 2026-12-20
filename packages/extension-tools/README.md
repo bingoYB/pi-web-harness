@@ -1,4 +1,4 @@
-# @pi-web/extension-tools
+# @pi-web-harness/extension-tools
 
 Ready-made tools for browser extensions built on
 [Pi Web Harness](../../README.md). There are two entries, because an extension
@@ -11,8 +11,11 @@ permission beyond the script's own access to the page.
 
 ```ts
 // content.ts
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
-import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
+import {
+  readPageText,
+  readSelection,
+} from "@pi-web-harness/extension-tools/content";
 
 provideContentTools([readPageText(), readSelection()]);
 ```
@@ -34,7 +37,7 @@ import {
   activateTab,
   captureVisibleTab,
   listTabs,
-} from "@pi-web/extension-tools/background";
+} from "@pi-web-harness/extension-tools/background";
 
 startExtensionHost({ tools: [listTabs(), activateTab()] /* ... */ });
 ```

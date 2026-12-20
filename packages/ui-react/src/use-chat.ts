@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import type {
   A2uiCapabilities,
   Approval,
@@ -6,7 +6,7 @@ import type {
   ModelRef,
   RunInput,
   ThinkingLevel,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHostInfo } from "./use-host-info.js";
 import { messageOf, useSession } from "./use-session.js";

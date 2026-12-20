@@ -1,10 +1,10 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import {
   HarnessError,
   type ModelInfo,
   type ModelRef,
   type ProviderInfo,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { messageOf } from "./use-session.js";
 

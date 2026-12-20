@@ -1,15 +1,15 @@
-# @pi-web/chat
+# @pi-web-harness/chat
 
 The Pi Web Harness chat app for any page. One call, or one custom element,
 puts a complete conversation window into an element you provide. The page needs
 no framework: this package carries its own React.
 
 A React application should use `Chat` from
-[`@pi-web/ui-react`](../ui-react) instead. It is the same chat, on the React
+[`@pi-web-harness/ui-react`](../ui-react) instead. It is the same chat, on the React
 the application already has.
 
 ```ts
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), {
   client, // harness.client, or connectExtensionClient() in an extension page
@@ -28,7 +28,7 @@ Or as an element:
 <pi-web-chat layout="floating" locale="en" theme="auto"></pi-web-chat>
 
 <script type="module">
-  import "@pi-web/chat/element"; // registers <pi-web-chat>
+  import "@pi-web-harness/chat/element"; // registers <pi-web-chat>
   const chat = document.querySelector("pi-web-chat");
   chat.client = client; // an object, so a property and not an attribute
   chat.options = { features: { settings: false } };
@@ -42,14 +42,14 @@ Or as an element:
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `mountChat(element, options)`      | Mount the chat in a shadow root on `element`. Returns a handle.                                                           |
 | handle                             | `open()`, `close()`, `send(text)`, `newSession()`, `select(sessionId)`, `update(options)`, `unmount()`                    |
-| `@pi-web/chat/element`             | Importing it registers `<pi-web-chat>`                                                                                    |
+| `@pi-web-harness/chat/element`     | Importing it registers `<pi-web-chat>`                                                                                    |
 | `defineChatElement(tag?)`          | Register the element yourself, under another name if you like                                                             |
 | `<pi-web-chat>` attributes         | `layout`, `locale`, `theme`, and `open`, which a floating chat keeps in step with its window                              |
 | `<pi-web-chat>` properties         | `client`, and `options` for everything an attribute cannot hold                                                           |
 | `<pi-web-chat>` methods and events | The handle's methods, `pi-open-change` with `detail.open`, and `pi-state-change` with `detail` as `onStateChange` gets it |
 
 The options are those of `Chat`, described in
-[`@pi-web/ui-react`](../ui-react#options): `layout`, `locale`, `labels`,
+[`@pi-web-harness/ui-react`](../ui-react#options): `layout`, `locale`, `labels`,
 `theme`, `tokens`, `features`, `media`, `styles`, `suggestions`,
 `defaultOpen`, `onOpenChange`, `onStateChange`, `providerKinds` and
 `requestAccess`.
@@ -151,7 +151,7 @@ from a message with `textContent`.
 - **The element it is mounted on decides its size.** Give an inline chat's
   element a height.
 - **Generated interface is an entry of its own.** `createA2uiRenderer` from
-  `@pi-web/chat/a2ui` is the renderer of [`@pi-web/a2ui`](../a2ui), built
+  `@pi-web-harness/chat/a2ui` is the renderer of [`@pi-web-harness/a2ui`](../a2ui), built
   against the React in this package. Pass its result as `a2ui`. It adds about
   144 kB gzipped, and only to a page that imports it.
 

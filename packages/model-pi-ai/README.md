@@ -1,4 +1,4 @@
-# @pi-web/model-pi-ai
+# @pi-web-harness/model-pi-ai
 
 Model access for a runtime host: a registry of providers the user configures,
 bindings for a model you configure yourself, and an offline demo model.
@@ -6,8 +6,8 @@ bindings for a model you configure yourself, and an offline demo model.
 ## Providers the user adds
 
 ```ts
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 const models = createProviderRegistry({ kinds: [openAICompatible] });
 
@@ -35,13 +35,13 @@ extension the host tells the registry which endpoints its permissions reach.
 | `passphrase`     | Derives the vault's key from a passphrase instead of storing one             |
 | `probeTimeoutMs` | How long a connection test may take. Default 20 seconds.                     |
 
-| Entry point                                | Brings                                                                 |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| `@pi-web/model-pi-ai`                      | The registry, `createPiModel`, `createDemoModel`                       |
-| `@pi-web/model-pi-ai/openai-compatible`    | `openAICompatible`: endpoints that speak OpenAI's Chat Completions API |
-| `@pi-web/model-pi-ai/anthropic-compatible` | `anthropicCompatible`: endpoints that speak Anthropic's Messages API   |
-| `@pi-web/model-pi-ai/openai-responses`     | `openAIResponses`: endpoints that speak OpenAI's Responses API         |
-| `@pi-web/model-pi-ai/azure-openai`         | `azureOpenAI`: the Responses API of an Azure OpenAI resource           |
+| Entry point                                        | Brings                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| `@pi-web-harness/model-pi-ai`                      | The registry, `createPiModel`, `createDemoModel`                       |
+| `@pi-web-harness/model-pi-ai/openai-compatible`    | `openAICompatible`: endpoints that speak OpenAI's Chat Completions API |
+| `@pi-web-harness/model-pi-ai/anthropic-compatible` | `anthropicCompatible`: endpoints that speak Anthropic's Messages API   |
+| `@pi-web-harness/model-pi-ai/openai-responses`     | `openAIResponses`: endpoints that speak OpenAI's Responses API         |
+| `@pi-web-harness/model-pi-ai/azure-openai`         | `azureOpenAI`: the Responses API of an Azure OpenAI resource           |
 
 A kind is imported only where it is used, so a bundle carries the API
 implementations of the kinds it lists and no others. In a page each one loads on
@@ -83,7 +83,7 @@ pi-ai maps the level. The table is in
 ## A model you configure
 
 ```ts
-import { createDemoModel, createPiModel } from "@pi-web/model-pi-ai";
+import { createDemoModel, createPiModel } from "@pi-web-harness/model-pi-ai";
 
 // From a pi-ai Models collection that you configured:
 const binding = createPiModel(models, "provider-id", "model-id");

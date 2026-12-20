@@ -1,6 +1,6 @@
 import { createModels, createProvider } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { createPiModel } from "@pi-web/model-pi-ai";
+import { createPiModel } from "@pi-web-harness/model-pi-ai";
 
 /** The host's backend issues short-lived credentials scoped to its own gateway. */
 export function createGatewayModel(modelId: string, origin: string) {

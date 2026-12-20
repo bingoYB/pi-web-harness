@@ -24,11 +24,11 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "pnpm -r --if-present run build && pnpm --filter @pi-web/example-extension run build:a2ui",
+    "build": "pnpm -r --if-present run build && pnpm --filter @pi-web-harness/example-extension run build:a2ui",
     "build:packages": "pnpm --filter \"./packages/*\" run build",
     "clean": "node -e \"const fs=require('node:fs');for(const g of ['packages','examples'])for(const d of fs.readdirSync(g))fs.rmSync(g+'/'+d+'/dist',{recursive:true,force:true})\"",
-    "dev:web": "pnpm --filter @pi-web/example-web dev",
-    "build:extension": "pnpm --filter @pi-web/example-extension build",
+    "dev:web": "pnpm --filter @pi-web-harness/example-web dev",
+    "build:extension": "pnpm --filter @pi-web-harness/example-extension build",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",

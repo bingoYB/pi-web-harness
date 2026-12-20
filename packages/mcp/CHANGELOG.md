@@ -1,4 +1,4 @@
-# @pi-web/mcp
+# @pi-web-harness/mcp
 
 ## 1.0.0
 
@@ -11,4 +11,4 @@
 ### Patch Changes
 
 - Updated dependencies [14f544d]
-  - @pi-web/runtime-host@1.0.0
+  - @pi-web-harness/runtime-host@1.0.0

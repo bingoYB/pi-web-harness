@@ -2,8 +2,8 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createMemoryStore } from "@pi-web/persistence";
-import type { Session } from "@pi-web/protocol";
+import { createMemoryStore } from "@pi-web-harness/persistence";
+import type { Session } from "@pi-web-harness/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import { createScriptedModel } from "../../runtime-host/test/scripted-model.js";
 import { startSharedWorkerHost } from "./shared-worker.js";

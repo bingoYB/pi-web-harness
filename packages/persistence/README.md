@@ -1,4 +1,4 @@
-# @pi-web/persistence
+# @pi-web-harness/persistence
 
 Storage behind one `Store` interface: sessions, long-term memory, provider
 profiles, sealed credentials and settings.
@@ -8,7 +8,7 @@ import {
   createCredentialVault,
   createIndexedDBStore,
   createMemoryStore,
-} from "@pi-web/persistence";
+} from "@pi-web-harness/persistence";
 
 const durable = createIndexedDBStore("my-app-agent");
 const ephemeral = createMemoryStore();
@@ -64,7 +64,7 @@ await vault.list(); // [{ providerId: "openai", type: "api_key" }]
 
 The vault keeps one credential per provider id in the store, encrypted with
 AES-GCM. It has the shape of pi-ai's `CredentialStore`, and the provider
-registry in `@pi-web/model-pi-ai` uses it.
+registry in `@pi-web-harness/model-pi-ai` uses it.
 
 - The wrapping key is created as non-extractable and kept in the same database.
   With `{ passphrase }` it is derived with PBKDF2 instead and kept in memory

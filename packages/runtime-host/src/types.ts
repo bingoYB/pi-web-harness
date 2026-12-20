@@ -4,7 +4,7 @@ import type {
   AgentTool,
   StreamFn,
 } from "@earendil-works/pi-agent-core";
-import type { Store } from "@pi-web/persistence";
+import type { Store } from "@pi-web-harness/persistence";
 import type {
   ClientTransport,
   ModelInfo,
@@ -17,7 +17,7 @@ import type {
   StructuredInput,
   TaskRef,
   ThinkingLevel,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import type { TraceEvent } from "./trace.js";
 
 /** Whether a tool call runs at once, waits for the user's yes, or is refused. */
@@ -490,7 +490,7 @@ export interface RuntimeOptions {
 
 /**
  * The host as one client behind a channel sees it: a page's port, an
- * extension page, a WebSocket. `serveWire` from `@pi-web/protocol` serves
+ * extension page, a WebSocket. `serveWire` from `@pi-web-harness/protocol` serves
  * it over anything that carries messages.
  *
  * It gets the events meant for it: a tool invocation only when it provides

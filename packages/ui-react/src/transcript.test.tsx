@@ -5,7 +5,7 @@ import type {
   RunErrorCode,
   Session,
   ToolStatus,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Approvals } from "./approvals.js";

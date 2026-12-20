@@ -1,10 +1,10 @@
-import { createClient, type HarnessClient } from "@pi-web/client";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
 import {
   type ClientTransport,
   type Command,
   connectWire,
   HarnessError,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { LOCK_PREFIX, type PortLike } from "./worker-wire.js";
 
 /** A `SharedWorker`, or anything with its port. */

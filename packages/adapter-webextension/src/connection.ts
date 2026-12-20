@@ -1,5 +1,5 @@
-import { createClient } from "@pi-web/client";
-import { connectWire, HarnessError } from "@pi-web/protocol";
+import { createClient } from "@pi-web-harness/client";
+import { connectWire, HarnessError } from "@pi-web-harness/protocol";
 import { extensionApi, record } from "./wire.js";
 
 export interface ConnectOptions {

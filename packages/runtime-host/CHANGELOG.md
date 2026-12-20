@@ -1,4 +1,4 @@
-# @pi-web/runtime-host
+# @pi-web-harness/runtime-host
 
 ## 1.0.0
 
@@ -11,5 +11,5 @@
 ### Patch Changes
 
 - Updated dependencies [14f544d]
-  - @pi-web/persistence@1.0.0
-  - @pi-web/protocol@1.0.0
+  - @pi-web-harness/persistence@1.0.0
+  - @pi-web-harness/protocol@1.0.0

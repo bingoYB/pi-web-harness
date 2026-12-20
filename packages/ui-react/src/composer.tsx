@@ -3,7 +3,7 @@ import type {
   ModelInfo,
   ModelRef,
   ThinkingLevel,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { type FormEvent, type RefObject, useLayoutEffect, useRef } from "react";
 import { useText } from "./i18n.js";
 import { CloseIcon, ImageIcon, SendIcon, StopIcon } from "./icons.js";

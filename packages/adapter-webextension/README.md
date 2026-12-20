@@ -1,4 +1,4 @@
-# @pi-web/adapter-webextension
+# @pi-web-harness/adapter-webextension
 
 Runs the harness in a browser extension: the host in the background, clients
 in extension pages and content scripts. The background is Chrome's service
@@ -7,7 +7,7 @@ worker, or Firefox's event page in Manifest V2 or V3. See [Firefox](#firefox).
 In the background script, at the top level:
 
 ```ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 const host = startExtensionHost({
   model,
@@ -28,7 +28,7 @@ chrome.contextMenus.onClicked.addListener(async ({ pageUrl }) => {
 In a side panel, popup or options page:
 
 ```ts
-import { connectExtensionClient } from "@pi-web/adapter-webextension/client";
+import { connectExtensionClient } from "@pi-web-harness/adapter-webextension/client";
 
 const client = connectExtensionClient();
 // client.sessions, client.runs, client.tasks, client.providers, client.models, client.memory
@@ -71,7 +71,7 @@ startExtensionHost({
 
 ```ts
 // content.ts, built as one classic script
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
 
 provideContentTools([
   {
@@ -97,7 +97,7 @@ provideContentTools([
 - The host asks the user before it runs one of these tools, unless your
   `toolPolicy` decides otherwise.
 
-[`@pi-web/extension-tools`](../extension-tools) has tools that read the page.
+[`@pi-web-harness/extension-tools`](../extension-tools) has tools that read the page.
 
 ## The chat inside a web page
 
@@ -114,7 +114,7 @@ startExtensionHost({
 
 ```tsx
 // page-chat.tsx, a content script
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
 
 const client = connectContentClient();
 // Draw `Chat` or `mountChat` with it, inside a closed shadow root of your own.
@@ -148,14 +148,14 @@ In Manifest V2 the same patterns go under `optional_permissions`.
 
 ```tsx
 // An extension page, in the click that saves a provider
-import { requestEndpointPermission } from "@pi-web/adapter-webextension/client";
+import { requestEndpointPermission } from "@pi-web-harness/adapter-webextension/client";
 
 const granted = await requestEndpointPermission("https://llm.example.com/v1");
 ```
 
 ```ts
 // The background
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
 
 startExtensionHost({
   databaseName: "my-extension-agent",
@@ -171,11 +171,11 @@ make it the first thing the click does. The host hands its provider registry
 `permission_required` when the grant is missing. Set `canReach` on the host to
 decide otherwise.
 
-| Entry point                               | For                                                                       |
-| ----------------------------------------- | ------------------------------------------------------------------------- |
-| `@pi-web/adapter-webextension/background` | The background. Pulls in the runtime.                                     |
-| `@pi-web/adapter-webextension/client`     | Extension pages. No runtime in the bundle.                                |
-| `@pi-web/adapter-webextension/content`    | Content scripts: tools for the host, and a client for interface in a page |
+| Entry point                                       | For                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| `@pi-web-harness/adapter-webextension/background` | The background. Pulls in the runtime.                                     |
+| `@pi-web-harness/adapter-webextension/client`     | Extension pages. No runtime in the bundle.                                |
+| `@pi-web-harness/adapter-webextension/content`    | Content scripts: tools for the host, and a client for interface in a page |
 
 There is no root entry: each context imports the one that is meant for it.
 

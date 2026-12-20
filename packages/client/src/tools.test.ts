@@ -1,4 +1,4 @@
-import type { ClientTransport, Command } from "@pi-web/protocol";
+import type { ClientTransport, Command } from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createClient } from "./index.js";
 

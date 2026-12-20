@@ -11,17 +11,17 @@ The other guides: [React](./react.md) and [an extension](./extension.md).
 ## 1. Install
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/chat
+pnpm add @pi-web-harness/adapter-web @pi-web-harness/model-pi-ai @pi-web-harness/chat
 ```
 
-`@pi-web/chat` carries its own React, so the page needs none. Leave it out if
+`@pi-web-harness/chat` carries its own React, so the page needs none. Leave it out if
 you draw everything yourself.
 
 ## 2. Start a host
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 const harness = createWebHarness({
   ...createDemoModel(), // Answers offline. See step 5 for a real model.
@@ -37,7 +37,7 @@ const { client } = harness;
 ```
 
 ```ts
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 
 const chat = mountChat(document.querySelector("#assistant"), {
   client,
@@ -55,7 +55,7 @@ Or as an element, where a template is all you have:
 ```html
 <pi-web-chat layout="floating" locale="en" theme="dark"></pi-web-chat>
 <script type="module">
-  import "@pi-web/chat/element";
+  import "@pi-web-harness/chat/element";
   // What does not fit in an attribute is a property.
   document.querySelector("pi-web-chat").client = client;
 </script>

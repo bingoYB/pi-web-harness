@@ -3,7 +3,7 @@ import type {
   Message,
   ProviderProfile,
   Run,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import {
   type DBSchema,
   type IDBPDatabase,

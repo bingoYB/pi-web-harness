@@ -1,4 +1,4 @@
-import { HarnessError } from "@pi-web/protocol";
+import { HarnessError } from "@pi-web-harness/protocol";
 import type {
   ModelBinding,
   ModelResolver,

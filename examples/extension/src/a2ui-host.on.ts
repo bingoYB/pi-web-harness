@@ -1,5 +1,5 @@
-import { createA2uiFormat } from "@pi-web/a2ui/host";
-import type { ResponseFormat } from "@pi-web/runtime-host";
+import { createA2uiFormat } from "@pi-web-harness/a2ui/host";
+import type { ResponseFormat } from "@pi-web-harness/runtime-host";
 import { a2uiDemoReply } from "../../shared/a2ui-demo";
 
 // The host's side of generated interface. This module has no DOM code, so it

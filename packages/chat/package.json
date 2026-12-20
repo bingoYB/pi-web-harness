@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/chat",
+  "name": "@pi-web-harness/chat",
   "version": "1.0.0",
   "description": "The Pi Web Harness chat app for any page: one call or one custom element, with its own copy of React inside.",
   "keywords": [
@@ -34,10 +34,10 @@
     "build": "vite build && tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/a2ui": "workspace:^",
-    "@pi-web/client": "workspace:^",
-    "@pi-web/protocol": "workspace:^",
-    "@pi-web/ui-react": "workspace:^",
+    "@pi-web-harness/a2ui": "workspace:^",
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^",
+    "@pi-web-harness/ui-react": "workspace:^",
     "react": "catalog:",
     "react-dom": "catalog:"
   },

@@ -46,7 +46,7 @@ const lazy = readdirSync(join(chat, "chunks"))
   .filter((file) => !initial.has(file));
 // What a browser loads before the chat can draw: the entry and every module it
 // imports statically. About 60 kB of it is React DOM.
-console.log(`@pi-web/chat first load: ${kB(initialSize)} gzip`);
+console.log(`@pi-web-harness/chat first load: ${kB(initialSize)} gzip`);
 // A graph that found only the entry would report too little.
 assert.ok(initial.size > 1, "the entry's static imports were followed");
 for (const part of ["markdown-view", "highlight", "settings-view"]) {
@@ -100,7 +100,7 @@ assert.deepEqual([...initial, ...element].filter(has), []);
 const chatA2ui = staticGraph(join(chat, "a2ui.js"));
 assert.ok([...chatA2ui].some(has));
 console.log(
-  `@pi-web/chat/a2ui adds ${kB([...chatA2ui].filter((file) => !initial.has(file)).reduce((sum, file) => sum + gzip(file), 0))} gzip, only when imported`,
+  `@pi-web-harness/chat/a2ui adds ${kB([...chatA2ui].filter((file) => !initial.has(file)).reduce((sum, file) => sum + gzip(file), 0))} gzip, only when imported`,
 );
 const web = join(root, "examples/web/dist");
 // index.html is the tool site; react.html is the React example with a document.
@@ -199,7 +199,7 @@ console.log(
 );
 
 // What each package ships, gzipped: every JavaScript file of its build. The
-// packages are not bundled, so this is their own code. `@pi-web/chat` is the
+// packages are not bundled, so this is their own code. `@pi-web-harness/chat` is the
 // exception: it carries React and the A2UI renderer.
 /** Every file under a directory. */
 function walk(dir) {
@@ -213,7 +213,7 @@ const sizes = readdirSync(join(root, "packages"))
     const files = walk(join(root, "packages", name, "dist")).filter((file) =>
       file.endsWith(".js"),
     );
-    assert.ok(files.length > 0, `@pi-web/${name} is built`);
+    assert.ok(files.length > 0, `@pi-web-harness/${name} is built`);
     return `${name} ${kB(files.reduce((sum, file) => sum + gzip(file), 0))}`;
   });
 console.log(`Packages, gzip: ${sizes.join(", ")}.`);

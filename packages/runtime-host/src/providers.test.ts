@@ -1,8 +1,15 @@
-import { createClient } from "@pi-web/client";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { createMemoryStore } from "@pi-web/persistence";
-import type { Command, ProviderProfile, Session } from "@pi-web/protocol";
+import { createClient } from "@pi-web-harness/client";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import { createMemoryStore } from "@pi-web-harness/persistence";
+import type {
+  Command,
+  ProviderProfile,
+  Session,
+} from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createOpenAIEndpoint } from "../../../test/fixtures/openai-endpoint.js";
 import {

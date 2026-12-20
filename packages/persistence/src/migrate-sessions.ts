@@ -4,7 +4,7 @@ import type {
   Run,
   RunStatus,
   ToolCallRecord,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import type { IDBPDatabase } from "idb";
 import type { Database, UpgradeTransaction } from "./indexeddb-store.js";
 import { sessionTitle } from "./shared.js";

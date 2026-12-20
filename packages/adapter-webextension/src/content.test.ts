@@ -1,4 +1,4 @@
-import type { HarnessEvent } from "@pi-web/protocol";
+import type { HarnessEvent } from "@pi-web-harness/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   CONTENT_CLIENT_REFUSED,
@@ -15,7 +15,7 @@ const hostListeners = vi.hoisted(
   () => new Set<(event: HarnessEvent) => void>(),
 );
 // A host that records the commands it gets, with the connection rules of the real one.
-vi.mock("@pi-web/runtime-host", async () => {
+vi.mock("@pi-web-harness/runtime-host", async () => {
   const { createConnections } = await import(
     "../../runtime-host/src/connection.js"
   );

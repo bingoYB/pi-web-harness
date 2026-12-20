@@ -14,7 +14,7 @@ import {
   createCredentialVault,
   type Store,
   type VaultOptions,
-} from "@pi-web/persistence";
+} from "@pi-web-harness/persistence";
 import {
   HarnessError,
   isModelRef,
@@ -25,7 +25,7 @@ import {
   type ProviderInfo,
   type ProviderKind,
   type ProviderProfile,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import type { EndpointKind } from "./endpoint.js";
 import { classify, observe, watchPolicyViolations } from "./probe.js";
 
@@ -378,7 +378,7 @@ export function createProviderRegistry(options: ProviderRegistryOptions = {}) {
      * data in that host's store, unless it was created with a store of its
      * own, and asks that host whether a URL can be reached, unless it was
      * created with `canReach`. The parameter has the shape of
-     * `HostEnvironment` in `@pi-web/runtime-host`.
+     * `HostEnvironment` in `@pi-web-harness/runtime-host`.
      */
     attach(environment: {
       store: Store;

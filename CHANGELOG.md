@@ -9,16 +9,16 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 
 ### Removed
 
-- The root entry of `@pi-web/adapter-webextension`, because it repeated
+- The root entry of `@pi-web-harness/adapter-webextension`, because it repeated
   `/client`. Import from there:
-  `import { connectExtensionClient } from "@pi-web/adapter-webextension"` →
-  `import { connectExtensionClient } from "@pi-web/adapter-webextension/client"`,
+  `import { connectExtensionClient } from "@pi-web-harness/adapter-webextension"` →
+  `import { connectExtensionClient } from "@pi-web-harness/adapter-webextension/client"`,
   and the same for `requestEndpointPermission`.
-- `EndpointKind` from `@pi-web/ui-react`, because `@pi-web/model-pi-ai`
+- `EndpointKind` from `@pi-web-harness/ui-react`, because `@pi-web-harness/model-pi-ai`
   exports another thing by that name. Use `Exclude<ProviderKind, "builtin">`
-  from `@pi-web/protocol`.
+  from `@pi-web-harness/protocol`.
 - `chatStyles`, `modelKey`, `parseModelKey`, `usageText`, `applyToSessions`
-  and `invalidateModels` from `@pi-web/ui-react`. They were internal and
+  and `invalidateModels` from `@pi-web-harness/ui-react`. They were internal and
   documented nowhere. `Chat`, `chatRoot` and `adoptChatStyles` apply the
   chat's styles, and a model reference is `{ providerId, modelId }`.
 - `StopProviding.announce`, because the client announces its tools again by
@@ -27,9 +27,9 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   `reconnected()` once the channel is open again: `stop.announce()` →
   `wire.reconnected()`.
 
-- `SessionPanel` and `@pi-web/ui-react/styles.css`, as announced. `Chat`
+- `SessionPanel` and `@pi-web-harness/ui-react/styles.css`, as announced. `Chat`
   replaces the panel. A `ProviderSettings` placed outside the chat takes its
-  styles from `@pi-web/ui-react/provider-settings.css`.
+  styles from `@pi-web-harness/ui-react/provider-settings.css`.
 
 ### Fixed
 
@@ -82,6 +82,9 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 
 ### Changed
 
+- Every package is renamed to the `@pi-web-harness` scope, because `@pi-web` was
+  taken on npm: `@pi-web/client` → `@pi-web-harness/client`, and the same for
+  the other eleven. Nothing was ever published under `@pi-web`.
 - A provider registry keeps its data in the store of the host it is given to,
   and asks that host whether an endpoint can be reached. So an application
   names its database once, on the adapter, and creates no store of its own.
@@ -94,7 +97,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   `createProviderRegistry` and give the adapter `databaseName` alone:
   `createWebHarness({ store, models: createProviderRegistry({ store, kinds }) })`
   → `createWebHarness({ databaseName: "my-app", models: createProviderRegistry({ kinds }) })`.
-  `@pi-web/persistence` is then needed only by an application that creates a
+  `@pi-web-harness/persistence` is then needed only by an application that creates a
   store itself.
 - `startExtensionHost` gives its provider registry `hasEndpointPermission` as
   `canReach`, unless the application sets `canReach` on the host. Drop
@@ -115,7 +118,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   `connectSharedWorker`, `connectExtensionClient` and `connectContentClient`
   return `HarnessClient & { disconnect(): void }`. Nothing changes at run
   time.
-- `HarnessClient` is a declared interface in `@pi-web/client`, and
+- `HarnessClient` is a declared interface in `@pi-web-harness/client`, and
   `createClient(transport)` returns it. Editors, type errors and the API
   reference show the name instead of the whole object. Nothing to do.
 - The chat's settings offer the kinds of endpoint the host reports in
@@ -188,7 +191,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   pi-ai does for its own catalog, less where the context window leaves less
   room. And the host keeps up to a quarter of the context window free for the
   reply before it summarizes, where it kept 4,096 tokens.
-- `@pi-web/mcp` labels a tool by its display name in the order the MCP
+- `@pi-web-harness/mcp` labels a tool by its display name in the order the MCP
   specification gives: `title`, then `annotations.title`, then the tool's name
   as the host knows it, `<server>_<tool>`.
 - A run that was told to stop ends as `cancelled`, also when the provider
@@ -232,7 +235,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   page of the chat. The extension keeps its options page as well.
 - `ProviderSettings` takes its labels from the label catalog. Outside a
   `Chat` they are Chinese as before, until a `TextContext` says otherwise.
-- `@pi-web/ui-react` has `react-dom` as a peer dependency.
+- `@pi-web-harness/ui-react` has `react-dom` as a peer dependency.
 - `HarnessEvent` includes `{ kind: "providers.changed" }`, which has neither a
   `sessionId` nor a `taskId`. Code that tells events apart by those two fields
   has a third case to handle.
@@ -278,7 +281,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 - The extension example's service worker carries the OpenAI-compatible API and
   is larger for it.
 - Example apps moved from `apps/` to `examples/web` and `examples/extension`,
-  and are now named `@pi-web/example-web` and `@pi-web/example-extension`.
+  and are now named `@pi-web-harness/example-web` and `@pi-web-harness/example-extension`.
 - Browser smoke tests moved from `scripts/` to `e2e/`. The test now finds an
   installed Chromium, Chrome or Edge on Linux, macOS and Windows when
   `CHROMIUM_PATH` is not set.
@@ -301,14 +304,14 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   reports them. A host with a fixed model or a resolver that is no registry,
   and a host from before this field, leave it out. The protocol version stays
   2.
-- `RuntimeHost.connect()` in `@pi-web/runtime-host` returns a
+- `RuntimeHost.connect()` in `@pi-web-harness/runtime-host` returns a
   `HostConnection`: the host as one client behind a channel sees it. A tool
   invocation reaches only the connection that provides the tool, a task's
   progress only the connection that waits for it, and every other event every
   connection. Tools of a provider that another connection provides are
   refused with `FORBIDDEN`. `close()` withdraws its tools, cancels the tasks
   it waits for and stops its events. Its runs go on.
-- `serveWire` and `connectWire` in `@pi-web/protocol`, with `WireMessage`,
+- `serveWire` and `connectWire` in `@pi-web-harness/protocol`, with `WireMessage`,
   `WireServer` and `WireTransport`: both ends of the message wire the adapters
   use, for a host behind anything else that carries messages, such as a
   WebSocket or an iframe. `docs/architecture.md` has a sample. The messages
@@ -320,10 +323,10 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   again: a request in flight at the loss rejects with `DISCONNECTED`. A
   `snapshot` event is made by the client and never sent by a host.
 - `HostEnvironment`, `ModelResolver.attach` and `RuntimeOptions.canReach` in
-  `@pi-web/runtime-host`: a host hands its resolver its store and its reach
+  `@pi-web-harness/runtime-host`: a host hands its resolver its store and its reach
   check once, when it is created.
 - The types `WebHarness`, `SharedWorkerHost` and `ExtensionHost`, and in
-  `@pi-web/ui-react` and `@pi-web/chat` the types `Labels` and `LabelKey`.
+  `@pi-web-harness/ui-react` and `@pi-web-harness/chat` the types `Labels` and `LabelKey`.
 
 - A task can be retried. With `retries` in what `prepare` returns, a result
   that is refused is not the end: the host asks the model again, in the same
@@ -343,13 +346,13 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   its own that holds these sheets, so they style it and not the chat, and the
   chat's rules do not reach it. `::part()` from the page no longer reaches
   into it. Without `styles` nothing changes.
-- `@pi-web/chat` exports the `ChatStyles` and `ChatTokens` types.
+- `@pi-web-harness/chat` exports the `ChatStyles` and `ChatTokens` types.
 - The live test retries a task in the host with the task's own check.
 - Two more endpoint kinds. `openAIResponses`, from
-  `@pi-web/model-pi-ai/openai-responses`, speaks OpenAI's Responses API: a
+  `@pi-web-harness/model-pi-ai/openai-responses`, speaks OpenAI's Responses API: a
   reasoning model's reasoning comes back sealed and goes with the next step of
   a run, which Chat Completions drops, and models offered only there can be
-  used. `azureOpenAI`, from `@pi-web/model-pi-ai/azure-openai`, speaks the
+  used. `azureOpenAI`, from `@pi-web-harness/model-pi-ai/azure-openai`, speaks the
   Responses API of an Azure OpenAI resource: the base URL is the resource's
   endpoint, the key goes in the `api-key` header, and a model id is a
   deployment name, which the user enters because Azure does not list
@@ -424,8 +427,8 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   its `onSelect`. In React each slot is a component, given to `Chat`. With
   `mountChat` and `<pi-web-chat>` it is a function that fills an element, like
   a renderer, and a control in it keeps the focus when it is drawn again.
-  `@pi-web/ui-react` exports `ChatSlots`, `SlotProps`, `AnswerSlotProps`,
-  `ChatSuggestion` and `ChatState`, and `@pi-web/chat` exports `DomSlots`.
+  `@pi-web-harness/ui-react` exports `ChatSlots`, `SlotProps`, `AnswerSlotProps`,
+  `ChatSuggestion` and `ChatState`, and `@pi-web-harness/chat` exports `DomSlots`.
   The slots and suggestions add 1.0 kB gzipped to the chat's first load, now
   91.3 kB of the 92 kB budget, which stays where it was.
 - What the chat is doing, for a launcher of the application's own.
@@ -445,7 +448,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 - Screenshots in `README.md` and `README.zh-CN.md`, in each one's language,
   and `pnpm screenshots`, which retakes them from the built web example with
   the offline demo model, at a fixed size, clock and time zone, as WebP.
-  `@pi-web/ui-react`'s README shows the chat on its own: an empty
+  `@pi-web-harness/ui-react`'s README shows the chat on its own: an empty
   conversation, an answer, the question before a tool, the dark theme, the
   chat restyled with custom properties, and the settings.
 - Browser checks of the example tool site: the tools the page provides, the
@@ -489,14 +492,14 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 - `renderers.approval` for `Chat` and `mountChat`: the application draws the
   question with its own card. It gets `armed` and `decide`, and an answer given
   in the first 400 milliseconds is ignored, as on the default card.
-  `ApprovalProps` is exported from `@pi-web/ui-react` and `@pi-web/chat`.
+  `ApprovalProps` is exported from `@pi-web-harness/ui-react` and `@pi-web-harness/chat`.
 - `waiting` on `ToolProps`: true while the call waits for the user's answer to
   its approval prompt, so that a tool card of `renderers.toolCall` or
   `renderers.tools`, in `Chat` and in `mountChat`, can say so instead of that
   it runs.
 - A content script can be a client of the extension host, to draw the chat
   inside a web page: `contentClients` on `startExtensionHost`, off by default,
-  and `connectContentClient` from `@pi-web/adapter-webextension/content`. It is
+  and `connectContentClient` from `@pi-web-harness/adapter-webextension/content`. It is
   refused the commands in `refuse`, by default `CONTENT_CLIENT_REFUSED`: every
   change to a provider, a key or the default model. It reconnects only while
   its page is visible, and stops once the extension was updated or removed.
@@ -505,7 +508,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   example draws the chat in the page from its context menu or a shortcut, and
   the browser test runs it under a strict Content Security Policy.
 - Firefox, for extensions in Manifest V2 and V3 and for the web app.
-  `@pi-web/adapter-webextension` and `@pi-web/extension-tools` call `browser`
+  `@pi-web-harness/adapter-webextension` and `@pi-web-harness/extension-tools` call `browser`
   where it exists, because Firefox's `chrome` returns no promises in Manifest
   V2, and the host runs in Firefox's event page as in Chrome's service worker.
   The keep-alive holds an event page too: Firefox suspends one after 30 idle
@@ -548,9 +551,9 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   tool call.
 
 - The host in a SharedWorker for web applications:
-  `startSharedWorkerHost(options)` from `@pi-web/adapter-web/shared-worker` in
+  `startSharedWorkerHost(options)` from `@pi-web-harness/adapter-web/shared-worker` in
   the worker's script, and `connectSharedWorker(worker)` from
-  `@pi-web/adapter-web/shared-worker-client` in the page. A run goes on while
+  `@pi-web-harness/adapter-web/shared-worker-client` in the page. A run goes on while
   any tab of the application is open.
 - Input during a run. `run.start` has `whenBusy`: `"steer"`, the default,
   hands the input to the run before the model's next request, `"follow-up"`
@@ -584,7 +587,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   `client.approvals.resolve(id, "allow" | "deny", { remember: "session" })`
   answers. A no reaches the model as a tool error and the run goes on. A
   cancel answers no.
-- `Approvals` in `@pi-web/ui-react`, shown by `Chat` above the composer, and
+- `Approvals` in `@pi-web-harness/ui-react`, shown by `Chat` above the composer, and
   `approvals` and `decide` from `useChat`. Its buttons work a moment after it
   appears, and it does not take the focus.
 - Tools a client provides: `client.tools.provide([...])` lends the host tools
@@ -592,16 +595,16 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   user before it runs one unless the policy says otherwise, passes an abort on,
   and fails a call when the client leaves or does not answer in time
   (`providedToolTimeoutMs`, 60 seconds).
-- Content scripts as tool providers in `@pi-web/adapter-webextension`:
+- Content scripts as tool providers in `@pi-web-harness/adapter-webextension`:
   `contentTools` on the host, and `provideContentTools` from the new
   `/content` entry. The script connects when a run starts, for the tab in
   front, and its port is refused every command but tool provision. With
   `contentTools: { inject }` the adapter puts the script into the tab itself,
   which works with `activeTab`.
-- `@pi-web/extension-tools`: `readPageText` and `readSelection` for a content
+- `@pi-web-harness/extension-tools`: `readPageText` and `readSelection` for a content
   script, `captureVisibleTab`, `listTabs` and `activateTab` for the
   background, each with the permissions it needs.
-- `@pi-web/mcp`: `createMcpTools` turns MCP servers that are reachable over
+- `@pi-web-harness/mcp`: `createMcpTools` turns MCP servers that are reachable over
   HTTP into tools, with a client of its own on `fetch`.
 - `toolSources` on the host: tools that are found at run time, asked for when
   a run starts and waited for a bounded time (`toolSourceTimeoutMs`).
@@ -615,12 +618,12 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   page provides and an optional MCP server.
 
 - Generated interface through [A2UI](https://a2ui.org), opt-in at both ends.
-  `createA2uiFormat()` of the new `@pi-web/a2ui/host` goes into the host's
+  `createA2uiFormat()` of the new `@pi-web-harness/a2ui/host` goes into the host's
   `responseFormats`: the model learns to write interface blocks, and the host
   checks each block against the catalogs before any client sees it. A block
   that is not valid is dropped and the model is told why, at most twice a run.
-  `createA2uiRenderer()` of `@pi-web/a2ui/react` goes to `Chat` as `a2ui` and
-  draws the surfaces in the transcript. `@pi-web/chat/a2ui` is the same
+  `createA2uiRenderer()` of `@pi-web-harness/a2ui/react` goes to `Chat` as `a2ui` and
+  draws the surfaces in the transcript. `@pi-web-harness/chat/a2ui` is the same
   renderer for `mountChat` and the element. What the user presses on a surface
   is the input of the next run. Media loads only from origins the application
   allows, and a link is shown for the user to open, never opened. With neither
@@ -634,20 +637,20 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   (types `RunInput`, `StructuredInput`, `A2uiCapabilities`), `a2ui` in the
   answer to `hello`, and the error code `INVALID_INPUT`.
 - `useChat` takes the client's A2UI capabilities and sends structured input.
-  `Transcript` takes `a2ui`, `interactive` and `onAction`. `@pi-web/ui-react`
+  `Transcript` takes `a2ui`, `interactive` and `onAction`. `@pi-web-harness/ui-react`
   exports `Markdown`, `imageSource`, `safeLink` and the `A2uiRenderer` types.
 - `createDemoModel({ reply })` lets an application give the offline demo model
   an answer of its own.
-- `examples/web/a2ui.html`, and `pnpm --filter @pi-web/example-extension
+- `examples/web/a2ui.html`, and `pnpm --filter @pi-web-harness/example-extension
   build:a2ui` for the extension with generated interface in `dist-a2ui`.
 - The status element of the chat carries the id of the run in `data-run`.
-- A chat app to embed. `Chat` in `@pi-web/ui-react` is a complete conversation
+- A chat app to embed. `Chat` in `@pi-web-harness/ui-react` is a complete conversation
   window: a list of sessions with search, rename and delete, a transcript with
   streaming Markdown, code blocks, thinking, tool calls and usage, a composer
   with a model picker, and provider settings. It has an inline and a floating
   layout, light and dark themes, and labels in English and Simplified Chinese
   that an application can replace.
-- `@pi-web/chat`, a new package for applications that are not written in React:
+- `@pi-web-harness/chat`, a new package for applications that are not written in React:
   `mountChat(element, options)` and the `<pi-web-chat>` custom element. It
   carries its own React.
 - The chat renders into a shadow root. Page styles do not change it and it adds
@@ -673,7 +676,7 @@ the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
   Content Security Policy, use with the keyboard alone, an accessibility check
   by axe-core in both themes, and a transcript that follows output.
 - `pnpm check:bundle`, run in CI: a size budget for the first load of
-  `@pi-web/chat`, and a check that the React example has one copy of React.
+  `@pi-web-harness/chat`, and a check that the React example has one copy of React.
 - `session.rename` and `session.delete`, as `client.sessions.rename` and
   `client.sessions.delete`. A session is named after its first input until it
   is renamed.

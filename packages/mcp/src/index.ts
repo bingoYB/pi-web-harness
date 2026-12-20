@@ -1,4 +1,8 @@
-import type { HostTool, ToolPolicy, ToolSource } from "@pi-web/runtime-host";
+import type {
+  HostTool,
+  ToolPolicy,
+  ToolSource,
+} from "@pi-web-harness/runtime-host";
 import {
   createMcpConnection,
   type McpConnection,

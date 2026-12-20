@@ -11,10 +11,10 @@
 ## 1. 安装
 
 ```bash
-pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/runtime-host @pi-web/ui-react
+pnpm add @pi-web-harness/adapter-web @pi-web-harness/model-pi-ai @pi-web-harness/runtime-host @pi-web-harness/ui-react
 ```
 
-`react` 和 `react-dom`（18 或 19）是 peer 依赖。请让所有 `@pi-web/*` 包保持
+`react` 和 `react-dom`（18 或 19）是 peer 依赖。请让所有 `@pi-web-harness/*` 包保持
 同一版本。
 
 ## 2. 启动宿主
@@ -24,8 +24,8 @@ pnpm add @pi-web/adapter-web @pi-web/model-pi-ai @pi-web/runtime-host @pi-web/ui
 
 ```ts
 // agent.ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel } from "@pi-web/model-pi-ai";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import { createDemoModel } from "@pi-web-harness/model-pi-ai";
 
 export const harness = createWebHarness({
   ...createDemoModel(),
@@ -40,7 +40,7 @@ service worker 里，它都是同一个对象，所以移动宿主时下面的�
 ## 3. 显示聊天
 
 ```tsx
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 import { client } from "./agent";
 
 export function Assistant() {
@@ -59,10 +59,13 @@ export function Assistant() {
 的某种类型的端点，以及密钥。注册表把它们存在 harness 的数据库里。
 
 ```ts
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 export const harness = createWebHarness({
   databaseName: "my-app-agent",
@@ -96,7 +99,7 @@ export const harness = createWebHarness({
 宿主拥有的工具在宿主运行的地方运行：
 
 ```ts
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 
 const readDocument: HostTool = {
   name: "read_document",
@@ -181,7 +184,7 @@ useEffect(
 ```
 
 ```tsx
-import type { ToolProps } from "@pi-web/ui-react";
+import type { ToolProps } from "@pi-web-harness/ui-react";
 
 function DocumentCard({ call, result, waiting }: ToolProps) {
   // `call.args`, `result.text` and `result.details` (what a tool with
@@ -210,7 +213,7 @@ function DocumentCard({ call, result, waiting }: ToolProps) {
 所以它可以显示工具找到了什么：
 
 ```tsx
-import type { AnswerSlotProps } from "@pi-web/ui-react";
+import type { AnswerSlotProps } from "@pi-web-harness/ui-react";
 
 function Sources({ turn }: AnswerSlotProps) {
   const searched = turn
@@ -242,7 +245,7 @@ const slots = { afterAnswer: Sources };
 聊天应用是用 hooks 搭出来的，你可以直接使用这些 hooks。
 
 ```tsx
-import { useChat, useSessions } from "@pi-web/ui-react";
+import { useChat, useSessions } from "@pi-web-harness/ui-react";
 import { useState } from "react";
 
 function OwnChat() {

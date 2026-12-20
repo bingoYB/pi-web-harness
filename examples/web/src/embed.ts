@@ -1,4 +1,4 @@
-import { mountChat } from "@pi-web/chat";
+import { mountChat } from "@pi-web-harness/chat";
 import { documentTool, startHarness } from "./harness";
 
 // A page without a framework. `mountChat` brings what the chat draws with.
@@ -15,7 +15,7 @@ const { client } = await startHarness({
     ? {
         database: "embed-a2ui",
         responseFormats: [
-          (await import("@pi-web/a2ui/host")).createA2uiFormat(),
+          (await import("@pi-web-harness/a2ui/host")).createA2uiFormat(),
         ],
         demoReply: (await import("../../shared/a2ui-demo")).a2uiDemoReply,
       }
@@ -26,7 +26,7 @@ const chat = mountChat(target, {
   client,
   // The renderer comes from the chat package, built against the React it carries.
   a2ui: generated
-    ? (await import("@pi-web/chat/a2ui")).createA2uiRenderer()
+    ? (await import("@pi-web-harness/chat/a2ui")).createA2uiRenderer()
     : undefined,
   layout: "inline",
   locale: "zh-CN",

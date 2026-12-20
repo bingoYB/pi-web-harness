@@ -1,5 +1,5 @@
-import { connectSharedWorker } from "@pi-web/adapter-web/shared-worker-client";
-import { Chat } from "@pi-web/ui-react";
+import { connectSharedWorker } from "@pi-web-harness/adapter-web/shared-worker-client";
+import { Chat } from "@pi-web-harness/ui-react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -21,7 +21,7 @@ async function connect() {
       }),
     );
   const [{ createWebHarness }, { hostOptions }] = await Promise.all([
-    import("@pi-web/adapter-web"),
+    import("@pi-web-harness/adapter-web"),
     import("./shared-options"),
   ]);
   return createWebHarness(hostOptions()).client;

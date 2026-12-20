@@ -1,5 +1,5 @@
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createIndexedDBStore } from "@pi-web/persistence";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createIndexedDBStore } from "@pi-web-harness/persistence";
 import {
   type ClientTransport,
   HarnessError,
@@ -7,8 +7,11 @@ import {
   isCommand,
   isHarnessEvent,
   PROTOCOL_VERSION,
-} from "@pi-web/protocol";
-import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
+} from "@pi-web-harness/protocol";
+import {
+  createRuntimeHost,
+  type RuntimeOptions,
+} from "@pi-web-harness/runtime-host";
 
 export type WebHarnessOptions = RuntimeOptions & {
   /**

@@ -108,7 +108,7 @@ five minutes.
 The default build has no A2UI code. To try the extension with it:
 
 ```sh
-pnpm --filter @pi-web/example-extension build:a2ui
+pnpm --filter @pi-web-harness/example-extension build:a2ui
 ```
 
 Load `examples/extension/dist-a2ui` the same way. The service worker then

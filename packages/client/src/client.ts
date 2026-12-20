@@ -36,7 +36,7 @@ import {
   type TaskRef,
   type TaskResult,
   type ThinkingLevel,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { applyEvent } from "./session-state.js";
 import { type ClientTool, provideTools, type StopProviding } from "./tools.js";
 

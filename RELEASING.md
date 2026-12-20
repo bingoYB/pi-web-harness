@@ -5,7 +5,7 @@ that a maintainer makes, in order.
 
 ## Before the first release
 
-- **The npm scope.** The packages are named `@pi-web/*`. Publishing needs an
+- **The npm scope.** The packages are named `@pi-web-harness/*`. Publishing needs an
   npm organization of that name which you control. If the name is taken, the
   packages have to be renamed before anything is published, and that is a
   change to every import in the documentation.
@@ -23,7 +23,7 @@ pnpm changeset
 ```
 
 It asks which packages changed and how, and writes a file to `.changeset/`.
-Commit it with the change. All `@pi-web/*` packages are versioned together, so
+Commit it with the change. All `@pi-web-harness/*` packages are versioned together, so
 the release takes the largest bump any changeset asks for.
 
 ## Cutting a release

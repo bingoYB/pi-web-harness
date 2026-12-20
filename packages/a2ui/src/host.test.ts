@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import type { Part } from "@pi-web/protocol";
+import type { Part } from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import {
   A2UI_VERSION,

@@ -8,7 +8,7 @@ for the people who use them.
 pnpm changeset
 ```
 
-Every `@pi-web/*` package is released together and carries the same version,
+Every `@pi-web-harness/*` package is released together and carries the same version,
 because they speak one protocol and are tested as one set. So a changeset bumps
 all of them, by the largest bump any of them needs.
 

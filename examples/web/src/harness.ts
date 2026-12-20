@@ -1,14 +1,17 @@
-import { createWebHarness } from "@pi-web/adapter-web";
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { azureOpenAI } from "@pi-web/model-pi-ai/azure-openai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import { openAIResponses } from "@pi-web/model-pi-ai/openai-responses";
+import { createWebHarness } from "@pi-web-harness/adapter-web";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { azureOpenAI } from "@pi-web-harness/model-pi-ai/azure-openai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import { openAIResponses } from "@pi-web-harness/model-pi-ai/openai-responses";
 import type {
   HostTool,
   ResponseFormat,
   RuntimeOptions,
-} from "@pi-web/runtime-host";
+} from "@pi-web-harness/runtime-host";
 
 export interface HarnessOptions {
   /** The host's own tools. */

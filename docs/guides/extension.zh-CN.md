@@ -25,10 +25,10 @@ CORS 限制；密钥位于扩展的源中，任何网页都碰不到。
 ## 1. 安装
 
 ```bash
-pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/ui-react
+pnpm add @pi-web-harness/adapter-webextension @pi-web-harness/model-pi-ai @pi-web-harness/ui-react
 ```
 
-需要现成的读取页面或操作标签页的工具时，再加上 `@pi-web/extension-tools`。
+需要现成的读取页面或操作标签页的工具时，再加上 `@pi-web-harness/extension-tools`。
 
 ## 2. 清单
 
@@ -57,9 +57,9 @@ pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/ui-react
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 startExtensionHost({
   databaseName: "my-extension-agent",
@@ -86,8 +86,8 @@ chrome.runtime.onInstalled.addListener(() => {
 import {
   connectExtensionClient,
   requestEndpointPermission,
-} from "@pi-web/adapter-webextension/client";
-import { Chat } from "@pi-web/ui-react";
+} from "@pi-web-harness/adapter-webextension/client";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(
@@ -102,7 +102,7 @@ createRoot(document.getElementById("root")!).render(
 设置页提供的是 service worker 中注册表所支持的端点类型，用 `providerKinds` 可以
 只提供其中一部分。给侧边栏的根元素一个高度（`height: 100vh`），因为聊天会填满它
 的父元素。不用
-React 的话，用 `@pi-web/chat` 的 `mountChat` 和同一个客户端。
+React 的话，用 `@pi-web-harness/chat` 的 `mountChat` 和同一个客户端。
 
 Chrome 停掉 service worker 之后，客户端会自己重新连接，聊天会重新加载会话。
 弹出页、选项页或扩展的标签页用同样的方式连接，它们看到的是同一批会话。
@@ -123,8 +123,11 @@ startExtensionHost({
 
 ```ts
 // content.ts
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
-import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
+import {
+  readPageText,
+  readSelection,
+} from "@pi-web-harness/extension-tools/content";
 
 provideContentTools([readPageText({ maxChars: 12_000 }), readSelection()]);
 ```
@@ -139,7 +142,7 @@ provideContentTools([readPageText({ maxChars: 12_000 }), readSelection()]);
 只需要 `chrome.*`、不需要页面的工具在 worker 中运行：
 
 ```ts
-import { listTabs } from "@pi-web/extension-tools/background";
+import { listTabs } from "@pi-web-harness/extension-tools/background";
 
 startExtensionHost({ /* ... */ tools: [listTabs()] });
 ```
@@ -162,8 +165,8 @@ startExtensionHost({
 
 ```tsx
 // page-chat.tsx，一个内容脚本
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
-import { Chat } from "@pi-web/ui-react";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 
 const host = document.createElement("my-extension-chat");
@@ -190,7 +193,7 @@ root.render(
 // 面板关闭时：root.unmount()、client.disconnect()、host.remove()。
 ```
 
-不用 React 时，`@pi-web/chat` 的 `mountChat(container, { client, layout: "floating" })`
+不用 React 时，`@pi-web-harness/chat` 的 `mountChat(container, { client, layout: "floating" })`
 效果相同。使用 WXT 时，`createShadowRootUi` 接受 `mode: "closed"` 和
 `isolateEvents`，把 `Chat` 放进它的容器即可。
 
@@ -258,7 +261,7 @@ Manifest V3 用 `"background": { "scripts": ["background.js"] }`，用 `action`
 - **后台是同一个文件。** 和 Chrome 一样构建成一个经典脚本，并在顶层启动宿主。
 - **用 `browser`，不用 `chrome`。** 在 Manifest V2 中，Firefox 的 `chrome`
   接受回调，不返回 promise。`browser` 在两个版本中都返回 promise。适配器和
-  `@pi-web/extension-tools` 在有 `browser` 时使用它；你自己的后台代码也应如此：
+  `@pi-web-harness/extension-tools` 在有 `browser` 时使用它；你自己的后台代码也应如此：
   `const ext = globalThis.browser ?? chrome`。
 - **用侧栏代替侧边栏面板。** `sidebar_action` 显示同一个页面。没有
   `chrome.sidePanel`，所以从工具栏按钮打开侧栏；按钮点击是用户操作，这是

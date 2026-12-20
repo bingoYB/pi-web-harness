@@ -1,4 +1,4 @@
-import type { HostTool } from "@pi-web/runtime-host";
+import type { HostTool } from "@pi-web-harness/runtime-host";
 
 /**
  * Tools for an extension's background. Give them to the host as `tools`.

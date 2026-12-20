@@ -1,4 +1,4 @@
-import type { HarnessClient } from "@pi-web/client";
+import type { HarnessClient } from "@pi-web-harness/client";
 import type {
   HostInfo,
   ModelProfile,
@@ -6,7 +6,7 @@ import type {
   ProviderInfo,
   ProviderKind,
   ProviderProfile,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { type LabelKey, type Translate, useText } from "./i18n.js";
 import { useHostInfo } from "./use-host-info.js";

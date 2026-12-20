@@ -135,7 +135,7 @@ host has one fixed model.
 
 ## Generated interface
 
-`/a2ui.html` is the only page that imports `@pi-web/a2ui`, so the other pages
+`/a2ui.html` is the only page that imports `@pi-web-harness/a2ui`, so the other pages
 carry none of its code. Send any message: the offline demo model answers with a
 form, and what you submit comes back as the next answer. With a provider of
 your own, ask for something that needs several values.
@@ -160,7 +160,7 @@ never calls it. A model of your own does when you ask it to highlight
 something.
 
 `/tools.html?mcp=/path` adds the tools of an MCP server at that path of the
-page's own origin, through `@pi-web/mcp`. This is the only page that imports
+page's own origin, through `@pi-web-harness/mcp`. This is the only page that imports
 that package.
 
 ## A run that outlives its tab

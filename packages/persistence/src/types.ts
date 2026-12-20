@@ -4,7 +4,7 @@ import type {
   ModelRef,
   ProviderProfile,
   Run,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 
 /**
  * One session as the store keeps it. Its messages, model history, runs and

@@ -2,8 +2,8 @@ import type {
   ApprovalPrompt,
   RuntimeOptions,
   ToolCallInfo,
-} from "@pi-web/runtime-host";
-import type { ChatOptions } from "@pi-web/ui-react";
+} from "@pi-web-harness/runtime-host";
+import type { ChatOptions } from "@pi-web-harness/ui-react";
 import { getLang } from "./i18n";
 import { getRoute, navigate } from "./router";
 import { getState, setField, setOptions } from "./store";

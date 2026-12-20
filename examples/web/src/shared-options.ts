@@ -1,7 +1,10 @@
-import { createDemoModel, createProviderRegistry } from "@pi-web/model-pi-ai";
-import { anthropicCompatible } from "@pi-web/model-pi-ai/anthropic-compatible";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
-import type { RuntimeOptions } from "@pi-web/runtime-host";
+import {
+  createDemoModel,
+  createProviderRegistry,
+} from "@pi-web-harness/model-pi-ai";
+import { anthropicCompatible } from "@pi-web-harness/model-pi-ai/anthropic-compatible";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
+import type { RuntimeOptions } from "@pi-web-harness/runtime-host";
 
 /** What the offline demo model answers on this page. */
 function reply(input: string) {

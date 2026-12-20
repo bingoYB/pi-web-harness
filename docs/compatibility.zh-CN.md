@@ -229,7 +229,7 @@ BiDi 打不开 `moz-extension:` 页面，所以侧栏、选项页和提供方设
 所以在 Firefox 中和 Chrome 一样，让运行持续的是保活，而不是别的什么。
 Playwright 的 BiDi 连接没有让页面保持存活：第一行就是对照。
 
-**Firefox 比 Chrome 多需要什么。** 适配器和 `@pi-web/extension-tools` 在有
+**Firefox 比 Chrome 多需要什么。** 适配器和 `@pi-web-harness/extension-tools` 在有
 `browser` 时调用它：在 Manifest V2 中，Firefox 的 `chrome` 接受回调，不返回
 promise。其余都在扩展自己的代码和清单里，
 [扩展指南](./guides/extension.zh-CN.md#8-firefox)列出了这些：事件页、用侧栏代替

@@ -26,10 +26,10 @@ in the extension's origin, where no web page can reach them.
 ## 1. Install
 
 ```bash
-pnpm add @pi-web/adapter-webextension @pi-web/model-pi-ai @pi-web/ui-react
+pnpm add @pi-web-harness/adapter-webextension @pi-web-harness/model-pi-ai @pi-web-harness/ui-react
 ```
 
-Add `@pi-web/extension-tools` for ready-made tools that read a page or work
+Add `@pi-web-harness/extension-tools` for ready-made tools that read a page or work
 with tabs.
 
 ## 2. The manifest
@@ -59,9 +59,9 @@ an `await`, so that Chrome can wake the worker with a message for it.
 
 ```ts
 // background.ts
-import { startExtensionHost } from "@pi-web/adapter-webextension/background";
-import { createProviderRegistry } from "@pi-web/model-pi-ai";
-import { openAICompatible } from "@pi-web/model-pi-ai/openai-compatible";
+import { startExtensionHost } from "@pi-web-harness/adapter-webextension/background";
+import { createProviderRegistry } from "@pi-web-harness/model-pi-ai";
+import { openAICompatible } from "@pi-web-harness/model-pi-ai/openai-compatible";
 
 startExtensionHost({
   databaseName: "my-extension-agent",
@@ -89,8 +89,8 @@ Build the worker as one file. It cannot import chunks at run time.
 import {
   connectExtensionClient,
   requestEndpointPermission,
-} from "@pi-web/adapter-webextension/client";
-import { Chat } from "@pi-web/ui-react";
+} from "@pi-web-harness/adapter-webextension/client";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(
@@ -104,7 +104,7 @@ createRoot(document.getElementById("root")!).render(
 
 The settings offer the kinds the service worker's registry was given, and
 `providerKinds` offers fewer. Give the panel's root element a height
-(`height: 100vh`), because the chat fills its parent. Without React, use `mountChat` from `@pi-web/chat` with the
+(`height: 100vh`), because the chat fills its parent. Without React, use `mountChat` from `@pi-web-harness/chat` with the
 same client.
 
 The client reconnects by itself when Chrome has stopped the service worker,
@@ -128,8 +128,11 @@ startExtensionHost({
 
 ```ts
 // content.ts
-import { provideContentTools } from "@pi-web/adapter-webextension/content";
-import { readPageText, readSelection } from "@pi-web/extension-tools/content";
+import { provideContentTools } from "@pi-web-harness/adapter-webextension/content";
+import {
+  readPageText,
+  readSelection,
+} from "@pi-web-harness/extension-tools/content";
 
 provideContentTools([readPageText({ maxChars: 12_000 }), readSelection()]);
 ```
@@ -146,7 +149,7 @@ read.
 Tools that need `chrome.*` and no page run in the worker:
 
 ```ts
-import { listTabs } from "@pi-web/extension-tools/background";
+import { listTabs } from "@pi-web-harness/extension-tools/background";
 
 startExtensionHost({ /* ... */ tools: [listTabs()] });
 ```
@@ -170,8 +173,8 @@ startExtensionHost({
 
 ```tsx
 // page-chat.tsx, a content script
-import { connectContentClient } from "@pi-web/adapter-webextension/content";
-import { Chat } from "@pi-web/ui-react";
+import { connectContentClient } from "@pi-web-harness/adapter-webextension/content";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 
 const host = document.createElement("my-extension-chat");
@@ -199,7 +202,7 @@ root.render(
 ```
 
 Without React, `mountChat(container, { client, layout: "floating" })` from
-`@pi-web/chat` does the same. With WXT, `createShadowRootUi` takes
+`@pi-web-harness/chat` does the same. With WXT, `createShadowRootUi` takes
 `mode: "closed"` and `isolateEvents`, and `Chat` goes into its container.
 
 - **The same client as a page**, except that the background refuses what
@@ -277,7 +280,7 @@ of the patterns under `optional_permissions`.
   Chrome, and start the host at its top level.
 - **`browser`, not `chrome`.** In Manifest V2, Firefox's `chrome` takes
   callbacks and returns no promise. `browser` returns promises in both
-  versions. The adapter and `@pi-web/extension-tools` use `browser` where it
+  versions. The adapter and `@pi-web-harness/extension-tools` use `browser` where it
   exists; do the same in your own background code:
   `const ext = globalThis.browser ?? chrome`.
 - **A sidebar for the side panel.** `sidebar_action` shows the same page.

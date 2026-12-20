@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/adapter-webextension",
+  "name": "@pi-web-harness/adapter-webextension",
   "version": "1.0.0",
   "description": "Browser extension adapter for Pi Web Harness: a background host for Chrome's service worker and Firefox's event page, and reconnecting clients for extension pages and content scripts.",
   "keywords": [
@@ -34,10 +34,10 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/client": "workspace:^",
-    "@pi-web/persistence": "workspace:^",
-    "@pi-web/protocol": "workspace:^",
-    "@pi-web/runtime-host": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/persistence": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^",
+    "@pi-web-harness/runtime-host": "workspace:^"
   },
   "devDependencies": {
     "@types/chrome": "catalog:"

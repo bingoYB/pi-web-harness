@@ -1,4 +1,4 @@
-import { createMemoryStore } from "@pi-web/persistence";
+import { createMemoryStore } from "@pi-web-harness/persistence";
 import {
   HarnessError,
   type HarnessEvent,
@@ -7,7 +7,7 @@ import {
   isThinkingLevel,
   PROTOCOL_VERSION,
   type StorageUsage,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { createConnections } from "./connection.js";
 import { modelResolver, providerRegistry } from "./models.js";
 import { createRuns } from "./runs.js";

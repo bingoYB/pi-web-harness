@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/client",
+  "name": "@pi-web-harness/client",
   "version": "1.0.0",
   "description": "Framework-free client SDK for Pi Web Harness sessions, runs and memory over any transport.",
   "keywords": [
@@ -30,7 +30,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/protocol": "workspace:^"
+    "@pi-web-harness/protocol": "workspace:^"
   },
   "publishConfig": {
     "exports": {

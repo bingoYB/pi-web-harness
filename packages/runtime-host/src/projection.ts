@@ -6,7 +6,7 @@ import type {
   SessionEvent,
   ToolStatus,
   Usage,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 
 // The one place that knows what pi-agent-core's messages look like. A change
 // upstream lands here.

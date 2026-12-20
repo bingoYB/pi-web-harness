@@ -1,4 +1,4 @@
-import { Chat } from "@pi-web/ui-react";
+import { Chat } from "@pi-web-harness/ui-react";
 import { createRoot } from "react-dom/client";
 import "./pages.css";
 import { documentTool, startHarness } from "./harness";

@@ -1,4 +1,4 @@
-import type { MemoryEntry, Message, Run } from "@pi-web/protocol";
+import type { MemoryEntry, Message, Run } from "@pi-web-harness/protocol";
 import {
   DEFAULT_PAGE_SIZE,
   decodeCursor,

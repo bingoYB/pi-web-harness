@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/mcp",
+  "name": "@pi-web-harness/mcp",
   "version": "1.0.0",
   "description": "MCP servers over HTTP as tools for Pi Web Harness.",
   "keywords": [
@@ -30,12 +30,12 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/runtime-host": "workspace:^"
+    "@pi-web-harness/runtime-host": "workspace:^"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/client": "workspace:^",
-    "@pi-web/persistence": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/persistence": "workspace:^"
   },
   "publishConfig": {
     "access": "public",

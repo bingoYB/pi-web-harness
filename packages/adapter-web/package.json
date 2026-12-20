@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/adapter-web",
+  "name": "@pi-web-harness/adapter-web",
   "version": "1.0.0",
   "description": "Web application adapter for Pi Web Harness: an in-page runtime host coordinated across tabs.",
   "keywords": [
@@ -33,14 +33,14 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/client": "workspace:^",
-    "@pi-web/persistence": "workspace:^",
-    "@pi-web/protocol": "workspace:^",
-    "@pi-web/runtime-host": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/persistence": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^",
+    "@pi-web-harness/runtime-host": "workspace:^"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/model-pi-ai": "workspace:^"
+    "@pi-web-harness/model-pi-ai": "workspace:^"
   },
   "publishConfig": {
     "exports": {

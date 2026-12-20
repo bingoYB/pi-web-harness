@@ -5,18 +5,18 @@
   "commit": false,
   "fixed": [
     [
-      "@pi-web/a2ui",
-      "@pi-web/adapter-web",
-      "@pi-web/adapter-webextension",
-      "@pi-web/chat",
-      "@pi-web/client",
-      "@pi-web/extension-tools",
-      "@pi-web/mcp",
-      "@pi-web/model-pi-ai",
-      "@pi-web/persistence",
-      "@pi-web/protocol",
-      "@pi-web/runtime-host",
-      "@pi-web/ui-react"
+      "@pi-web-harness/a2ui",
+      "@pi-web-harness/adapter-web",
+      "@pi-web-harness/adapter-webextension",
+      "@pi-web-harness/chat",
+      "@pi-web-harness/client",
+      "@pi-web-harness/extension-tools",
+      "@pi-web-harness/mcp",
+      "@pi-web-harness/model-pi-ai",
+      "@pi-web-harness/persistence",
+      "@pi-web-harness/protocol",
+      "@pi-web-harness/runtime-host",
+      "@pi-web-harness/ui-react"
     ]
   ],
   "linked": [],

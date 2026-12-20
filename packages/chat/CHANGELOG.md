@@ -1,4 +1,4 @@
-# @pi-web/chat
+# @pi-web-harness/chat
 
 ## 1.0.0
 
@@ -11,7 +11,7 @@
 ### Patch Changes
 
 - Updated dependencies [14f544d]
-  - @pi-web/a2ui@1.0.0
-  - @pi-web/client@1.0.0
-  - @pi-web/protocol@1.0.0
-  - @pi-web/ui-react@1.0.0
+  - @pi-web-harness/a2ui@1.0.0
+  - @pi-web-harness/client@1.0.0
+  - @pi-web-harness/protocol@1.0.0
+  - @pi-web-harness/ui-react@1.0.0

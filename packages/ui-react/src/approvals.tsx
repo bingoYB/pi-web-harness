@@ -1,4 +1,4 @@
-import type { Approval } from "@pi-web/protocol";
+import type { Approval } from "@pi-web-harness/protocol";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { useText } from "./i18n.js";
 import { Own } from "./own.js";

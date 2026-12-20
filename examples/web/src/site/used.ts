@@ -1,4 +1,4 @@
-import type { AnswerSlotProps } from "@pi-web/ui-react";
+import type { AnswerSlotProps } from "@pi-web-harness/ui-react";
 import { isToolId, type ToolId } from "./tools";
 
 /** The assistant's tools that read or change a tool of the site. */

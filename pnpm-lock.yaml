@@ -77,22 +77,22 @@ importers:
 
   examples/extension:
     dependencies:
-      '@pi-web/a2ui':
+      '@pi-web-harness/a2ui':
         specifier: workspace:*
         version: link:../../packages/a2ui
-      '@pi-web/adapter-webextension':
+      '@pi-web-harness/adapter-webextension':
         specifier: workspace:*
         version: link:../../packages/adapter-webextension
-      '@pi-web/extension-tools':
+      '@pi-web-harness/extension-tools':
         specifier: workspace:*
         version: link:../../packages/extension-tools
-      '@pi-web/model-pi-ai':
+      '@pi-web-harness/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:*
         version: link:../../packages/runtime-host
-      '@pi-web/ui-react':
+      '@pi-web-harness/ui-react':
         specifier: workspace:*
         version: link:../../packages/ui-react
       react:
@@ -120,25 +120,25 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
-      '@pi-web/a2ui':
+      '@pi-web-harness/a2ui':
         specifier: workspace:*
         version: link:../../packages/a2ui
-      '@pi-web/adapter-web':
+      '@pi-web-harness/adapter-web':
         specifier: workspace:*
         version: link:../../packages/adapter-web
-      '@pi-web/chat':
+      '@pi-web-harness/chat':
         specifier: workspace:*
         version: link:../../packages/chat
-      '@pi-web/mcp':
+      '@pi-web-harness/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
-      '@pi-web/model-pi-ai':
+      '@pi-web-harness/model-pi-ai':
         specifier: workspace:*
         version: link:../../packages/model-pi-ai
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:*
         version: link:../../packages/runtime-host
-      '@pi-web/ui-react':
+      '@pi-web-harness/ui-react':
         specifier: workspace:*
         version: link:../../packages/ui-react
       react:
@@ -169,13 +169,13 @@ importers:
       '@a2ui/web_core':
         specifier: 0.17.0
         version: 0.17.0
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:^
         version: link:../runtime-host
-      '@pi-web/ui-react':
+      '@pi-web-harness/ui-react':
         specifier: workspace:^
         version: link:../ui-react
     devDependencies:
@@ -194,38 +194,38 @@ importers:
 
   packages/adapter-web:
     dependencies:
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/persistence':
+      '@pi-web-harness/persistence':
         specifier: workspace:^
         version: link:../persistence
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:^
         version: link:../runtime-host
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
-      '@pi-web/model-pi-ai':
+      '@pi-web-harness/model-pi-ai':
         specifier: workspace:^
         version: link:../model-pi-ai
 
   packages/adapter-webextension:
     dependencies:
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/persistence':
+      '@pi-web-harness/persistence':
         specifier: workspace:^
         version: link:../persistence
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:^
         version: link:../runtime-host
     devDependencies:
@@ -235,16 +235,16 @@ importers:
 
   packages/chat:
     dependencies:
-      '@pi-web/a2ui':
+      '@pi-web-harness/a2ui':
         specifier: workspace:^
         version: link:../a2ui
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
-      '@pi-web/ui-react':
+      '@pi-web-harness/ui-react':
         specifier: workspace:^
         version: link:../ui-react
       react:
@@ -266,16 +266,16 @@ importers:
 
   packages/client:
     dependencies:
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
 
   packages/extension-tools:
     dependencies:
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:^
         version: link:../runtime-host
     devDependencies:
@@ -285,17 +285,17 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@pi-web/runtime-host':
+      '@pi-web-harness/runtime-host':
         specifier: workspace:^
         version: link:../runtime-host
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/persistence':
+      '@pi-web-harness/persistence':
         specifier: workspace:^
         version: link:../persistence
 
@@ -304,16 +304,16 @@ importers:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
-      '@pi-web/persistence':
+      '@pi-web-harness/persistence':
         specifier: workspace:^
         version: link:../persistence
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
 
   packages/persistence:
     dependencies:
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
       idb:
@@ -330,29 +330,29 @@ importers:
       '@earendil-works/pi-schema':
         specifier: 'catalog:'
         version: 1.8.0
-      '@pi-web/persistence':
+      '@pi-web-harness/persistence':
         specifier: workspace:^
         version: link:../persistence
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
     devDependencies:
       '@earendil-works/pi-ai':
         specifier: 'catalog:'
         version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.1)(zod@3.25.76)
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/model-pi-ai':
+      '@pi-web-harness/model-pi-ai':
         specifier: workspace:^
         version: link:../model-pi-ai
 
   packages/ui-react:
     dependencies:
-      '@pi-web/client':
+      '@pi-web-harness/client':
         specifier: workspace:^
         version: link:../client
-      '@pi-web/protocol':
+      '@pi-web-harness/protocol':
         specifier: workspace:^
         version: link:../protocol
     devDependencies:

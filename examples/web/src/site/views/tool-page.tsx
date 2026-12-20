@@ -1,4 +1,8 @@
-import { createTranslator, Markdown, TextContext } from "@pi-web/ui-react";
+import {
+  createTranslator,
+  Markdown,
+  TextContext,
+} from "@pi-web-harness/ui-react";
 import { useEffect, useMemo, useState } from "react";
 import { useLang, useT } from "../i18n";
 import { CopyIcon } from "../icons";

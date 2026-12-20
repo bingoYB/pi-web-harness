@@ -116,14 +116,15 @@ function builtEntry(specifier) {
   return join(dir, file);
 }
 for (const name of ["runtime-host", "model-pi-ai", "persistence", "client"]) {
-  if (!existsSync(builtEntry(`@pi-web/${name}`))) {
+  if (!existsSync(builtEntry(`@pi-web-harness/${name}`))) {
     console.error("live-model: run `pnpm build:packages` first.");
     process.exit(1);
   }
 }
 registerHooks({
   resolve(specifier, context, next) {
-    if (!specifier.startsWith("@pi-web/")) return next(specifier, context);
+    if (!specifier.startsWith("@pi-web-harness/"))
+      return next(specifier, context);
     return {
       url: pathToFileURL(builtEntry(specifier)).href,
       shortCircuit: true,
@@ -132,14 +133,16 @@ registerHooks({
 });
 
 await import("fake-indexeddb/auto");
-const { createRuntimeHost, defineTask } = await import("@pi-web/runtime-host");
-const { createProviderRegistry } = await import("@pi-web/model-pi-ai");
+const { createRuntimeHost, defineTask } = await import(
+  "@pi-web-harness/runtime-host"
+);
+const { createProviderRegistry } = await import("@pi-web-harness/model-pi-ai");
 const [kindEntry, kindExport] = KINDS[config.kind];
-const endpointKind = (await import(`@pi-web/model-pi-ai/${kindEntry}`))[
+const endpointKind = (await import(`@pi-web-harness/model-pi-ai/${kindEntry}`))[
   kindExport
 ];
-const { createIndexedDBStore } = await import("@pi-web/persistence");
-const { createClient } = await import("@pi-web/client");
+const { createIndexedDBStore } = await import("@pi-web-harness/persistence");
+const { createClient } = await import("@pi-web-harness/client");
 
 // --- Count what reaches the provider ---------------------------------------
 

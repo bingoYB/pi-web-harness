@@ -161,7 +161,7 @@ gives your own code times, outcomes and token counts, and no content.
 need, has an advisory about memory use when a very large collection is
 validated
 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
-It is installed only with `@pi-web/a2ui`, and the host refuses an oversized
+It is installed only with `@pi-web-harness/a2ui`, and the host refuses an oversized
 block before it is validated. Whether that is enough was reasoned, not tested.
 
 What is protected, from whom, and what is not, is written out in the

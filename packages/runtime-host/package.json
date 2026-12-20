@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/runtime-host",
+  "name": "@pi-web-harness/runtime-host",
   "version": "1.0.0",
   "description": "Agent runtime for Pi Web Harness: drives pi-agent-core runs with ownership locks, idempotent admission and recovery.",
   "keywords": [
@@ -32,13 +32,13 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "catalog:",
     "@earendil-works/pi-schema": "catalog:",
-    "@pi-web/persistence": "workspace:^",
-    "@pi-web/protocol": "workspace:^"
+    "@pi-web-harness/persistence": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "catalog:",
-    "@pi-web/client": "workspace:^",
-    "@pi-web/model-pi-ai": "workspace:^"
+    "@pi-web-harness/client": "workspace:^",
+    "@pi-web-harness/model-pi-ai": "workspace:^"
   },
   "publishConfig": {
     "exports": {

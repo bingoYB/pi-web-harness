@@ -1,4 +1,4 @@
-import type { Message, Session, SessionEvent } from "@pi-web/protocol";
+import type { Message, Session, SessionEvent } from "@pi-web-harness/protocol";
 import { describe, expect, it } from "vitest";
 import { createClient } from "./client.js";
 import { applyEvent } from "./session-state.js";

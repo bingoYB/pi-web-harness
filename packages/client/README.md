@@ -1,4 +1,4 @@
-# @pi-web/client
+# @pi-web-harness/client
 
 The SDK that application code calls. It wraps any `ClientTransport` in a typed
 API, validates what the host returns, and keeps a session's state up to date
@@ -8,7 +8,7 @@ It is framework-free and contains no agent runtime, so it is safe to bundle into
 a UI.
 
 ```ts
-import { createClient } from "@pi-web/client";
+import { createClient } from "@pi-web-harness/client";
 
 const client = createClient(transport);
 
@@ -126,8 +126,8 @@ await client.sessions.delete(session.id); // SESSION_BUSY while a run is active
 `sessions.list` returns summaries without messages, the session used last
 first.
 
-You rarely call `createClient` yourself. `@pi-web/adapter-web` and
-`@pi-web/adapter-webextension` return a ready client. Its type is
+You rarely call `createClient` yourself. `@pi-web-harness/adapter-web` and
+`@pi-web-harness/adapter-webextension` return a ready client. Its type is
 `HarnessClient`, for code of your own that takes a client.
 
 A transport that can lose its host and reach it again, such as the extension's,
@@ -135,7 +135,7 @@ says so through `onReconnect`. The client then restores itself: it loads each
 session it follows again and reports it as a `snapshot` event, to that
 session's listeners and to those of `client.subscribe`, and announces the tools
 it provides again. It sends no other command again, so a request in flight at
-the loss rejects with `DISCONNECTED`. `connectWire` from `@pi-web/protocol` is
+the loss rejects with `DISCONNECTED`. `connectWire` from `@pi-web-harness/protocol` is
 such a transport for a channel of your own.
 
 Tasks are single-purpose model calls that the host defines. Call one by name,

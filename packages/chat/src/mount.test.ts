@@ -2,7 +2,7 @@ import {
   type AnswerSlotProps,
   ChatView,
   type SlotProps,
-} from "@pi-web/ui-react";
+} from "@pi-web-harness/ui-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";

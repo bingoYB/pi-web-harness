@@ -1,5 +1,5 @@
 {
-  "name": "@pi-web/persistence",
+  "name": "@pi-web-harness/persistence",
   "version": "1.0.0",
   "description": "Session and memory stores for Pi Web Harness, backed by IndexedDB or process memory.",
   "keywords": [
@@ -30,7 +30,7 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@pi-web/protocol": "workspace:^",
+    "@pi-web-harness/protocol": "workspace:^",
     "idb": "8.0.3"
   },
   "publishConfig": {

@@ -1,7 +1,10 @@
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createIndexedDBStore } from "@pi-web/persistence";
-import { serveWire } from "@pi-web/protocol";
-import { createRuntimeHost, type RuntimeOptions } from "@pi-web/runtime-host";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createIndexedDBStore } from "@pi-web-harness/persistence";
+import { serveWire } from "@pi-web-harness/protocol";
+import {
+  createRuntimeHost,
+  type RuntimeOptions,
+} from "@pi-web-harness/runtime-host";
 import { LOCK_PREFIX, type PortLike, record } from "./worker-wire.js";
 
 export type SharedWorkerHostOptions = RuntimeOptions & {

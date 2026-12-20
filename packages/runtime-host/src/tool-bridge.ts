@@ -1,4 +1,8 @@
-import { HarnessError, type HostEvent, type ToolSpec } from "@pi-web/protocol";
+import {
+  HarnessError,
+  type HostEvent,
+  type ToolSpec,
+} from "@pi-web-harness/protocol";
 import type { HostTool, RuntimeOptions } from "./types.js";
 
 const DEFAULT_TIMEOUT = 60_000;

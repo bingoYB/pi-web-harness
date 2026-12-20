@@ -1,4 +1,4 @@
-# @pi-web/adapter-web
+# @pi-web-harness/adapter-web
 
 ## 1.0.0
 
@@ -11,7 +11,7 @@
 ### Patch Changes
 
 - Updated dependencies [14f544d]
-  - @pi-web/client@1.0.0
-  - @pi-web/persistence@1.0.0
-  - @pi-web/protocol@1.0.0
-  - @pi-web/runtime-host@1.0.0
+  - @pi-web-harness/client@1.0.0
+  - @pi-web-harness/persistence@1.0.0
+  - @pi-web-harness/protocol@1.0.0
+  - @pi-web-harness/runtime-host@1.0.0

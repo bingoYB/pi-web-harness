@@ -2,7 +2,7 @@ import {
   HarnessError,
   type HarnessEvent,
   type Session,
-} from "@pi-web/protocol";
+} from "@pi-web-harness/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   type ExtensionHostOptions,
@@ -24,7 +24,7 @@ const hostOptions = vi.hoisted(
   () => ({}) as { onBusy?: (busy: boolean) => void },
 );
 // A host that records the commands it gets, with the connection rules of the real one.
-vi.mock("@pi-web/runtime-host", async () => {
+vi.mock("@pi-web-harness/runtime-host", async () => {
   const { createConnections } = await import(
     "../../runtime-host/src/connection.js"
   );

@@ -2,9 +2,9 @@ import {
   fauxAssistantMessage,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { createClient, type HarnessClient } from "@pi-web/client";
-import { createMemoryStore, type Store } from "@pi-web/persistence";
-import type { Session } from "@pi-web/protocol";
+import { createClient, type HarnessClient } from "@pi-web-harness/client";
+import { createMemoryStore, type Store } from "@pi-web-harness/persistence";
+import type { Session } from "@pi-web-harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { createScriptedModel } from "../test/scripted-model.js";
 import { createRuntimeHost, type HostTool } from "./index.js";

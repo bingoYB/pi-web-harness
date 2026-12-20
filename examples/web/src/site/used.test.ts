@@ -1,4 +1,4 @@
-import type { AnswerSlotProps } from "@pi-web/ui-react";
+import type { AnswerSlotProps } from "@pi-web-harness/ui-react";
 import { describe, expect, it } from "vitest";
 import { toolsUsed } from "./used";
 

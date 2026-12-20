@@ -1,5 +1,5 @@
-import type { HarnessClient } from "@pi-web/client";
-import type { Session } from "@pi-web/protocol";
+import type { HarnessClient } from "@pi-web-harness/client";
+import type { Session } from "@pi-web-harness/protocol";
 import { useEffect, useState } from "react";
 
 export function messageOf(error: unknown) {
