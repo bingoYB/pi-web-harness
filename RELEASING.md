@@ -7,11 +7,16 @@ that a maintainer makes, in order.
 
 - **The npm scope.** The packages are named `@pi-web-harness/*`, after the npm
   organization the maintainer owns. `@pi-web` was taken.
-- **A token.** The release workflow reads `NPM_TOKEN` from the repository's
-  secrets: an npm granular access token that may read and write the scope and
-  bypasses two-factor authentication. Without the bypass npm asks for a
-  one-time password, which the workflow cannot give. npm ends such tokens on
-  2027-02-28, so set up trusted publishing on npm before the next release.
+- **Trusted publishing.** Every package names this repository and the
+  workflow file `release.yml` as its trusted publisher, under Settings →
+  Trusted publishing on the package's npm page. The workflow then publishes
+  with the short-lived OIDC token GitHub gives the run, and no npm token is
+  stored anywhere. The setting belongs to a package, so a package that is not
+  on npm yet has none: its first version needs a granular token, as 1.0.0 did.
+  A trusted publisher that is added and does not publish within two days
+  expires; delete it and add it again.
+- **A public repository.** npm signs provenance only for a package built from
+  a public repository, and the workflow fails rather than publish without it.
 - **What v1.0 promises.** Read [docs/versioning.md](./docs/versioning.md).
   The first release freezes the public API under it.
 
@@ -62,8 +67,8 @@ the release takes the largest bump any changeset asks for.
    The extension half of the browser test only runs locally, so run it there.
 
 3. **Publish.** Start the workflow again with "Publish" on. It publishes the
-   packages whose version is not on npm yet, tags the commit and pushes the
-   tags.
+   packages whose version is not on npm yet, each with a provenance
+   statement, tags the commit and pushes the tags.
 
 ## After a bad release
 
@@ -79,9 +84,11 @@ said they would:
 - **Tags.** `changeset publish` makes lightweight tags, which
   `git push --follow-tags` leaves behind. They were pushed by hand, and the
   workflow now runs `git push origin --tags`.
-- **Provenance.** `NPM_CONFIG_PROVENANCE` was set, but the archives carry no
-  provenance statement, and why is not known yet. Trusted publishing attaches
-  one by itself.
+- **Provenance.** The archives carry none. The repository was private, and
+  npm signs provenance only for public ones. pnpm 11 also ignored
+  `NPM_CONFIG_PROVENANCE`, because it reads `pnpm_config_*` variables. The
+  workflow now publishes through trusted publishing and sets
+  `PNPM_CONFIG_PROVENANCE`.
 
 npm also lists a `0.0.0-stage` version for every package, which it added when it
 created the package.

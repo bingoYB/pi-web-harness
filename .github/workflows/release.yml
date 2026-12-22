@@ -24,7 +24,8 @@ jobs:
     permissions:
       # For the release tags.
       contents: write
-      # For npm provenance: the registry records which workflow run built the package.
+      # For npm trusted publishing: npm takes the run's OIDC token instead of a
+      # stored one, and the same token signs the provenance statement.
       id-token: write
     steps:
       - uses: actions/checkout@v5
@@ -33,7 +34,6 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
       # A release is cut from versions that `pnpm version-packages` already
       # wrote and a person reviewed. A changeset left over means that step was skipped.
@@ -52,8 +52,11 @@ jobs:
         if: ${{ inputs.publish }}
         run: pnpm exec changeset publish
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "true"
+          # No token: each package on npm names this workflow as a trusted
+          # publisher. Provenance is required, so a run that cannot sign the
+          # packages fails instead of publishing them unsigned. pnpm reads
+          # pnpm_config_* variables, not npm_config_* ones.
+          PNPM_CONFIG_PROVENANCE: "true"
       - name: Push the release tags
         if: ${{ inputs.publish }}
         run: git push origin --tags

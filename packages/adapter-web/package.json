@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/adapter-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Web application adapter for Pi Web Harness: an in-page runtime host coordinated across tabs.",
   "keywords": [
     "pi",

@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/protocol",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Wire protocol for Pi Web Harness: session and run types, commands, events and runtime validation.",
   "keywords": [
     "pi",

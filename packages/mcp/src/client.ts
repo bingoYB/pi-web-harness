@@ -198,7 +198,7 @@ export function createMcpConnection(options: McpConnectionOptions) {
         {
           protocolVersion: MCP_PROTOCOL_VERSION,
           capabilities: {},
-          clientInfo: { name: "pi-web-harness", version: "1.0.0" },
+          clientInfo: { name: "pi-web-harness", version: "1.0.1" },
         },
         signal,
       );

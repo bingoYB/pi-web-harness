@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/adapter-webextension",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Browser extension adapter for Pi Web Harness: a background host for Chrome's service worker and Firefox's event page, and reconnecting clients for extension pages and content scripts.",
   "keywords": [
     "pi",

@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MCP servers over HTTP as tools for Pi Web Harness.",
   "keywords": [
     "pi",

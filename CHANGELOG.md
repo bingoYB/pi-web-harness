@@ -5,6 +5,13 @@ Notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/) from 1.0.0 on, and the protocol and
 the stored data follow the policy in [docs/versioning.md](./docs/versioning.md).
 
+## 1.0.1 - 2026-12-22
+
+### Changed
+
+- The packages are published through npm trusted publishing and carry a
+  provenance statement, which 1.0.0 lacks. The code is the same as in 1.0.0.
+
 ## 1.0.0 - 2026-12-20
 
 ### Removed

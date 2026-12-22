@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/extension-tools",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Ready-made tools for browser extensions built on Pi Web Harness.",
   "keywords": [
     "pi",

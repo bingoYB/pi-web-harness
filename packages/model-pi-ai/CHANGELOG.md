@@ -1,5 +1,14 @@
 # @pi-web-harness/model-pi-ai
 
+## 1.0.1
+
+### Patch Changes
+
+- Published through npm trusted publishing, with a provenance statement. The code is the same as in 1.0.0.
+- Updated dependencies
+  - @pi-web-harness/persistence@1.0.1
+  - @pi-web-harness/protocol@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

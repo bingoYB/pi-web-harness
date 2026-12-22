@@ -1,6 +1,6 @@
 {
   "name": "@pi-web-harness/model-pi-ai",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Model access for Pi Web Harness: a registry of providers the user configures, bindings for pi-ai models, and an offline demo model.",
   "keywords": [
     "pi",

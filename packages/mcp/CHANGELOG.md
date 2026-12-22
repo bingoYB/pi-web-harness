@@ -1,5 +1,13 @@
 # @pi-web-harness/mcp
 
+## 1.0.1
+
+### Patch Changes
+
+- Published through npm trusted publishing, with a provenance statement. The code is the same as in 1.0.0.
+- Updated dependencies
+  - @pi-web-harness/runtime-host@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

@@ -1,5 +1,11 @@
 # @pi-web-harness/protocol
 
+## 1.0.1
+
+### Patch Changes
+
+- Published through npm trusted publishing, with a provenance statement. The code is the same as in 1.0.0.
+
 ## 1.0.0
 
 ### Major Changes
