@@ -79,7 +79,7 @@ flowchart LR
 | 供应用使用的追踪钩子，没有遥测                                       | 有：`onTrace` 报告时间、结果和 token 数，不含内容                                                                                                                                      |
 | 说明什么可能变化的策略、API 参考、威胁模型                           | 有：[版本策略](./docs/versioning.zh-CN.md)、[docs/api](./docs/api)、[威胁模型](./docs/threat-model.zh-CN.md)                                                                           |
 | 浏览器                                                               | Chrome 和 Firefox：[运行过什么](./docs/compatibility.zh-CN.md#浏览器)。Safari 没有运行过。                                                                                             |
-| npm 包                                                               | 已发布：十二个包的 1.0.0，由发布流程在检查过压缩包之后发布                                                                                                                             |
+| npm 包                                                               | 已发布：十二个包的 1.0.1，由发布流程通过 npm trusted publishing 发布，附带来源证明                                                                                                     |
 
 后续做什么、按什么顺序做，见 [docs/roadmap.zh-CN.md](./docs/roadmap.zh-CN.md)。
 

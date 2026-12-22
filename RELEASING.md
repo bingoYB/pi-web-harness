@@ -76,19 +76,23 @@ A published version cannot be replaced. Deprecate it with `npm deprecate` and
 publish a fixed patch version. Do not unpublish: other people's lockfiles may
 already name it.
 
-## The first release
+## The first releases
 
-The workflow published 1.0.0 on 2026-12-20. Two steps did not do what this file
-said they would:
+The workflow published 1.0.0 on 2026-12-20 and 1.0.1 on 2026-12-22. 1.0.1 has
+the same code and exists to carry the provenance that 1.0.0 lacks. Two steps
+did not do what this file said they would:
 
-- **Tags.** `changeset publish` makes lightweight tags, which
-  `git push --follow-tags` leaves behind. They were pushed by hand, and the
-  workflow now runs `git push origin --tags`.
-- **Provenance.** The archives carry none. The repository was private, and
-  npm signs provenance only for public ones. pnpm 11 also ignored
-  `NPM_CONFIG_PROVENANCE`, because it reads `pnpm_config_*` variables. The
-  workflow now publishes through trusted publishing and sets
-  `PNPM_CONFIG_PROVENANCE`.
+- **Tags.** The runner made none, for either release. `changeset publish`
+  makes annotated tags, which need a committer, and the runner had no git
+  identity. `git tag` failed, changesets ignored the failure and still
+  printed "Created git tags", and the push found nothing to send. The tags
+  were made and pushed by hand. The workflow now sets a committer before it
+  publishes and fails when the commit has no tag.
+- **Provenance.** The 1.0.0 archives carry none. The repository was private,
+  and npm signs provenance only for public ones. pnpm 11 also ignored
+  `NPM_CONFIG_PROVENANCE`, because it reads `pnpm_config_*` variables. 1.0.1
+  was published from the public repository through trusted publishing, with
+  `PNPM_CONFIG_PROVENANCE` set, and every archive carries a statement.
 
 npm also lists a `0.0.0-stage` version for every package, which it added when it
 created the package.

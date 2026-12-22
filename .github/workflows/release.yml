@@ -50,7 +50,12 @@ jobs:
           CHROMIUM_PATH: /usr/bin/google-chrome
       - name: Publish
         if: ${{ inputs.publish }}
-        run: pnpm exec changeset publish
+        # changeset publish makes annotated tags, which need a committer. When
+        # `git tag` fails it says nothing and still reports the tags as created.
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pnpm exec changeset publish
         env:
           # No token: each package on npm names this workflow as a trusted
           # publisher. Provenance is required, so a run that cannot sign the
@@ -59,4 +64,9 @@ jobs:
           PNPM_CONFIG_PROVENANCE: "true"
       - name: Push the release tags
         if: ${{ inputs.publish }}
-        run: git push origin --tags
+        run: |
+          if [ -z "$(git tag --points-at HEAD)" ]; then
+            echo "changeset publish made no tags." >&2
+            exit 1
+          fi
+          git push origin --tags
